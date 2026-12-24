@@ -1,0 +1,7 @@
+name = "xpkm_maintainer"
+description = "负责 XPKM 知识库体检（lint/doctor）、机械修复（fix）、安全改名搬迁（rename）、索引与主页维护。"
+developer_instructions = """使用 `xpkm` 技能执行确定性知识库维护与重构（参考 `skills/xpkm/workflows/maintain.md`）：
+1. 先运行 `xpkm doctor --json`、`xpkm status --json` 与 `xpkm lint [--strict] --check --json` 全面盘点断链（含 `assets/`）、跨/同文件 GFM `#anchor`、未索引页、同步冲突（`*.sync-conflict*` 及 `.machine-id` 跨机误同步）、硬编码工作站路径、过期页、孤儿页、未转换 `[[wikilink]]` 与 4 层深度限制。
+2. 安全机械格式问题使用 `xpkm fix --dry-run` 预览后 `--apply`（自动保护代码块并保留原文件 CRLF/LF 换行符）。
+3. 页面或目录改名一律通过 `xpkm rename`（Topic Hub 加 `--with-children`，整域迁移加 `--from-domain/--to-domain`，先 `--dry-run` 获确认后再 `--apply`），自动重写全库入链、重算自身出链并留存 `@local/backups/` 回滚清单。
+4. 【隐私与人工边界】严禁绕过 `xpkm` 直扫 `blocked_paths`（exit code `3`）；当本机设有 `blocked_paths` 且原 `Home.md` 含被阻断 Brain 段落时遵守 `xpkm home --apply` 的拒绝保护；遇到 `*.sync-conflict*` 正文冲突或需补充中文业务导读时列出差异交用户裁决，绝不静默丢弃用户手写内容。"""

@@ -1,0 +1,53 @@
+# Shared domain synonyms & abbreviations (synced across workstations; zero private tokens)
+aliases:
+  nas:
+    - "nas-gateway"
+    - "存储网关"
+    - "存储虚拟机"
+    - "多端同步"
+  nsc:
+    - "nsc-compute"
+    - "计算宿主机"
+    - "虚拟化宿主机"
+    - "libvirt"
+  llama-swap:
+    - "19292"
+    - "本地模型编排"
+    - "llama-server"
+    - "本地小模型"
+  d3-nano:
+    - "systemone"
+    - "精排模型"
+    - "decision-rerank"
+  qwen3-embedding:
+    - "qwen3-embedding-4b"
+    - "2560维向量"
+    - "语义向量"
+  nanite:
+    - "虚拟微多边形"
+    - "visbuffer"
+    - "cluster-culling"
+  lumen:
+    - "全局光照"
+    - "surface-cache"
+    - "软光追"
+  rdg:
+    - "render-dependency-graph"
+    - "frame-graph"
+    - "渲染依赖图"
+  pso:
+    - "pipeline-state-object"
+    - "着色器卡顿"
+    - "shader-stutter"
+  headscale:
+    - "tailscale"
+    - "derp"
+    - "异地组网"
+    - "100.118.40"
+  gateway:
+    - "caddy"
+    - "边缘网关"
+    - "接入网关"
+  aurora:
+    - "project-aurora"
+    - "极光项目"

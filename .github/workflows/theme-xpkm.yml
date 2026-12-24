@@ -1,0 +1,105 @@
+name: Theme · XPKM
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        required: true
+      draft_tags:
+        type: string
+        default: '{}'
+
+permissions:
+  contents: read
+
+env:
+  SOURCE_REF: ${{ github.sha }}
+
+jobs:
+  prepare:
+    name: Resolve version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_REF }}
+          persist-credentials: false
+      - name: Resolve and verify theme version
+        id: version
+        run: |
+          python3 scripts/versions.py xpkm --sync
+          echo "version=$(python3 scripts/versions.py xpkm)" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: Validate theme assets
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_REF }}
+          persist-credentials: false
+      - name: Verify manifest, CSS, and Blue Topaz attribution
+        env:
+          THEME_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          root = Path("themes/xpkm")
+          manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+          assert manifest["name"] == "XPKM", "Unexpected theme name"
+          assert manifest["version"] == os.environ["THEME_VERSION"], "manifest.json version mismatch"
+          css = (root / "theme.css").read_text(encoding="utf-8")
+          assert len(css) > 10000 and "@settings" in css, "theme.css appears incomplete"
+          cover = root / "screenshot.png"
+          assert cover.is_file() and cover.stat().st_size > 10000, "Missing theme cover screenshot.png"
+          readme = (root / "README.md").read_text(encoding="utf-8")
+          assert "https://github.com/pkm-er/Blue-Topaz_Obsidian-css" in readme
+          print(f"Theme XPKM {manifest['version']} validated ({len(css)} chars).")
+          PY
+
+  build:
+    name: Package theme
+    needs: [prepare, check]
+    if: inputs.mode != 'check'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_REF }}
+          persist-credentials: false
+      - name: Stamp version and package theme artifacts
+        env:
+          THEME_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          python3 scripts/versions.py xpkm --sync
+          mkdir -p themes/xpkm/dist
+          cp themes/xpkm/manifest.json themes/xpkm/dist/manifest.json
+          cp themes/xpkm/theme.css themes/xpkm/dist/theme.css
+          cp themes/xpkm/screenshot.png themes/xpkm/dist/screenshot.png
+          python3 - <<'PY'
+          import os, zipfile
+          from pathlib import Path
+          ver = os.environ["THEME_VERSION"]
+          out = Path(f"themes/xpkm/dist/xpkm-theme-{ver}.zip")
+          with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+              zf.write("themes/xpkm/manifest.json", "XPKM/manifest.json")
+              zf.write("themes/xpkm/theme.css", "XPKM/theme.css")
+              zf.write("themes/xpkm/screenshot.png", "XPKM/screenshot.png")
+          print("Built", out)
+          PY
+      - name: Upload theme packages to temporary draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_TAGS: ${{ inputs.draft_tags }}
+        run: python3 scripts/draft_releases.py upload xpkm --directory themes/xpkm/dist

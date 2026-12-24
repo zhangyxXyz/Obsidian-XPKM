@@ -1,0 +1,30 @@
+{
+  "name": "xpkm-suite",
+  "version": "1.0.0",
+  "description": "Modular Obsidian frontend suite for XPKM Personal Knowledge Manager",
+  "author": "seiunzhang",
+  "license": "MIT",
+  "homepage": "https://github.com/zhangyxXyz/Obsidian-XPKM/tree/main/plugins/xpkm-suite",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zhangyxXyz/Obsidian-XPKM.git",
+    "directory": "plugins/xpkm-suite"
+  },
+  "bugs": {
+    "url": "https://github.com/zhangyxXyz/Obsidian-XPKM/issues"
+  },
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc --noEmit && node esbuild.config.mjs production",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.24.0",
+    "obsidian": "^1.7.2",
+    "typescript": "^5.7.2"
+  }
+}

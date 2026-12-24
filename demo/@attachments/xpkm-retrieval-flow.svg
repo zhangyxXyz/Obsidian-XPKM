@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 280" width="880" height="280">
+  <defs>
+    <style>
+      .bg { fill: #151e28; }
+      .tt { fill: #f1f5f9; font: 700 17px 'Segoe UI', Inter, sans-serif; }
+      .mo { fill: #94a3b8; font: 400 12px 'JetBrains Mono', Consolas, monospace; }
+      .b1 { fill: #223042; stroke: #38bdf8; stroke-width: 1.5; rx: 9; }
+      .b2 { fill: #1e352f; stroke: #10b981; stroke-width: 1.5; rx: 9; }
+      .b3 { fill: #33263a; stroke: #c084fc; stroke-width: 1.5; rx: 9; }
+      .bt { fill: #f8fafc; font: 600 13px 'Segoe UI', Inter, sans-serif; }
+      .ln { stroke: #64748b; stroke-width: 2; fill: none; marker-end: url(#a4); }
+    </style>
+    <marker id="a4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    </marker>
+  </defs>
+  <rect width="880" height="280" rx="14" class="bg"/>
+  <text x="28" y="36" class="tt">XPKM Single-SQLite Hybrid Retrieval &amp; d3-nano Decision Pipeline</text>
+  <text x="28" y="56" class="mo">Contextual Header + FTS5 CJK Phrase + 2560-d Cosine + RRF(k=60) + d3-nano + 1-Hop Graph</text>
+
+  <rect x="28" y="88" width="175" height="68" class="b1"/>
+  <text x="42" y="116" class="bt">FTS5 BM25 + Aliases</text>
+  <text x="42" y="138" class="mo">CJK Phrase + Exact IP</text>
+
+  <rect x="28" y="178" width="175" height="68" class="b1"/>
+  <text x="42" y="206" class="bt">Vector KNN (2560-d)</text>
+  <text x="42" y="228" class="mo">qwen3-embedding-4b</text>
+
+  <rect x="245" y="132" width="175" height="72" class="b2"/>
+  <text x="260" y="160" class="bt">RRF Fusion (k=60)</text>
+  <text x="260" y="182" class="mo">Max 3 chunks/page -> 20</text>
+
+  <rect x="462" y="132" width="185" height="72" class="b3"/>
+  <text x="477" y="160" class="bt">d3-nano Rerank</text>
+  <text x="477" y="182" class="mo">0.6*noul + 0.2*score</text>
+
+  <rect x="688" y="132" width="164" height="72" class="b2"/>
+  <text x="702" y="160" class="bt">Top-6 + 1-Hop Graph</text>
+  <text x="702" y="182" class="mo">Raw low_conf Gate</text>
+
+  <path d="M 203 122 L 245 155" class="ln"/>
+  <path d="M 203 212 L 245 180" class="ln"/>
+  <path d="M 420 168 L 462 168" class="ln"/>
+  <path d="M 647 168 L 688 168" class="ln"/>
+</svg>

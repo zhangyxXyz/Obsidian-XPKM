@@ -1,0 +1,49 @@
+# Shared non-sensitive synonym and abbreviation groups for XPKM retrieval (0.6x damped expansion)
+aliases:
+  nsc:
+    - "compute-host"
+    - "计算宿主机"
+    - "宿主机"
+    - "hypervisor"
+  nas:
+    - "nas-gateway"
+    - "存储网关"
+    - "存储虚拟机"
+    - "多端同步"
+  gateway:
+    - "edge-gateway"
+    - "caddy"
+    - "反向代理"
+    - "内网反代"
+  relay:
+    - "edge-relay-north"
+    - "云端中继"
+    - "中继节点"
+  tailscale:
+    - "headscale"
+    - "derp"
+    - "异地组网"
+  llama-swap:
+    - "llama.cpp"
+    - "llama-server"
+    - "本地小模型"
+    - "19292"
+  cocoindex-code:
+    - "ccc"
+    - "cocoindex"
+    - "代码向量索引"
+  codegraph:
+    - "代码图谱"
+    - "调用图谱"
+  nanite:
+    - "虚拟微多边形"
+    - "visbuffer"
+  lumen:
+    - "全局光照"
+    - "surface-cache"
+  rdg:
+    - "render-dependency-graph"
+    - "frame-graph"
+  pso:
+    - "pipeline-state-object"
+    - "着色器卡顿"

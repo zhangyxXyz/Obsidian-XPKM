@@ -1,0 +1,32 @@
+{
+  "useMarkdownLinks": true,
+  "newLinkFormat": "relative",
+  "alwaysUpdateLinks": true,
+  "attachmentFolderPath": "@attachments",
+  "propertiesInDocument": "visible",
+  "readableLineLength": true,
+  "strictLineBreaks": false,
+  "showLineNumber": false,
+  "showInlineTitle": false,
+  "foldHeading": true,
+  "foldIndent": true,
+  "livePreview": true,
+  "autoPairMarkdown": true,
+  "smartIndentList": true,
+  "showIndentGuide": true,
+  "tabSize": 4,
+  "useTab": true,
+  "spellcheck": false,
+  "defaultViewMode": "source",
+  "showUnsupportedFiles": true,
+  "promptDelete": true,
+  "trashOption": "system",
+  "pdfExportSettings": {
+    "pageSize": "A4",
+    "landscape": false,
+    "margin": "2",
+    "downscalePercent": 100
+  },
+  "showFrontmatter": false,
+  "userIgnoreFilters": null
+}

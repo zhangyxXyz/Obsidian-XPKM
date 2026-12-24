@@ -1,0 +1,27 @@
+name: Cleanup old releases
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  cleanup:
+    name: Retain current releases and prune stale drafts/artifacts
+    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: xpkm-release-maintenance
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Delete orphaned temporary drafts and expired Actions artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/cleanup_releases.py

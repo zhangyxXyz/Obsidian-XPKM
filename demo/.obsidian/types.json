@@ -1,0 +1,16 @@
+{
+  "types": {
+    "aliases": "aliases",
+    "cssclasses": "multitext",
+    "tags": "tags",
+    "created": "text",
+    "updated": "text",
+    "review_after": "date",
+    "type": "text",
+    "status": "text",
+    "summary": "text",
+    "banner": "text",
+    "view-mode": "text",
+    "noyaml": "checkbox"
+  }
+}

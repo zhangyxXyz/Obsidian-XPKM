@@ -1,0 +1,107 @@
+schema_version: 1
+
+vault:
+  root: ""                         # Resolved via --vault -> XPKM_ROOT -> desktop fallback -> upward discovery
+  layout_mode: "strict"            # 4-level Brain / Domain / Topic hierarchy enforcement
+  blocked_paths: []                # Overridden per machine in @local/config.yaml (see @local/config.company-demo.yaml)
+  exclude_dirs:
+    - ".obsidian"
+    - "@raw"
+    - "@example"
+    - "@attachments"
+    - "@templates"
+    - "@template"
+    - "@logs"
+    - "@config"
+    - "@local"
+    - "setup/skills"
+    - "setup/agents"
+    - "setup/tools"
+    - "setup/obsidian"
+  exclude_root_files:
+    - "Home.md"
+    - "SHOWCASE-GUIDE.md"
+  index_filenames: ["INDEX.md"]
+  ignore_globs: ["*.sync-conflict*", ".fnos*", ".DS_Store", "Thumbs.db"]
+
+home:
+  home_brains:
+    - "infra"
+    - "study"
+    - "work"
+    - "shared"
+    - "life"
+    - "inbox"
+  exclude_brains: []
+
+index:
+  db_path: "@local/wiki.db"
+  lock_timeout_s: 5
+  aliases_file: "@config/aliases.yaml"
+  aliases_local_file: "@local/aliases.yaml"
+  auto_sync_on_query: true
+  inline_embed_max_pages: 10
+  settle_seconds: 2
+
+chunking:
+  target_chars: 600
+  max_chars: 1400
+  overlap_chars: 80
+  repeat_table_header: true
+
+embedding:
+  enabled: true
+  base_url: "http://127.0.0.1:19292"
+  model: "qwen3-embedding-4b"
+  api_key_env: "XPKM_EMBEDDING_API_KEY"   # Secret sk-... must live in @local/config.yaml or this env var!
+  dimensions: 2560
+  normalize: true
+  max_batch_items: 8
+  max_batch_chars: 3200
+  timeout_s: 120
+  unload_after_index: false
+  query_instruction: "Given a technical personal wiki query, retrieve relevant markdown sections that directly answer the query"
+
+judge:
+  enabled: true
+  base_url: "http://127.0.0.1:19292"
+  model: "d3-nano"
+  protocol: "auto"                        # auto | systemone (d3-nano) | rerank (OpenAI/Cohere /v1/rerank)
+  api_key_env: "XPKM_JUDGE_API_KEY"       # Secret sk-... must live in @local/config.yaml or this env var!
+  fallback_urls: []
+  timeout_s: 60
+  max_state_chars: 1800
+  min_success_ratio: 0.5
+  top_k_in: 20
+  top_k_out: 6
+  max_chunks_per_page: 3
+  low_conf_noul: 0.15
+  low_conf_score: 0.80
+  unload_after_query: false
+
+retrieval:
+  rrf_k: 60
+  alias_damp: 0.6
+  neighbors_limit: 8
+
+clip:
+  max_bytes: 5242880
+  timeout_s: 20
+
+lint:
+  stale_after_days: 180
+  max_slug_length: 40
+
+diary:
+  enabled: true
+  dir_name: "diary"
+  split_period: "month"
+  template: "@templates/diary.md"
+  roots:
+    - "work/diary"
+    - "life/diary"
+    - "study/diary"
+  only_diary_roots:
+    - "work/diary"
+    - "life/diary"
+  exempt_paths: []

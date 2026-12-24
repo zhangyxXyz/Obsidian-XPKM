@@ -1,0 +1,20 @@
+# Active local machine override (excluded from FnOS / Git sync via @local/)
+# Default showcase mode: no blocked_paths so all 6 Brains are visible out of the box.
+# To test company-workstation privacy isolation, copy config.company-demo.yaml over config.yaml.
+
+vault:
+  blocked_paths: []
+
+embedding:
+  enabled: true
+  base_url: "http://127.0.0.1:19292"
+  model: "qwen3-embedding-4b"
+  dimensions: 2560
+  api_key_env: "XPKM_EMBEDDING_API_KEY"
+
+judge:
+  enabled: true
+  base_url: "http://127.0.0.1:19292"
+  model: "d3-nano"
+  protocol: "auto"
+  api_key_env: "XPKM_JUDGE_API_KEY"

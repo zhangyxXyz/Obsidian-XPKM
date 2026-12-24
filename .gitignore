@@ -1,0 +1,40 @@
+# Dependencies & build caches
+node_modules/
+**/node_modules/
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+dist/
+**/dist/
+*.tsbuildinfo
+
+# Plugin source compiled artifacts (assembled copy lives in demo/.obsidian/plugins/)
+plugins/*/main.js
+plugins/*/main.js.map
+
+# Demo vault machine-local & volatile runtime files
+demo/@local/wiki.db
+demo/@local/wiki.db-wal
+demo/@local/wiki.db-shm
+demo/@local/.index.lock
+demo/@local/.machine-id
+demo/@local/obsidian-state.json
+demo/@local/backups/
+demo/.obsidian/workspace.json
+demo/.obsidian/workspace-mobile.json
+demo/.obsidian/cache
+demo/.trash/
+
+# Engine local scratch
+engine/xpkm/_local/
+engine/xpkm/@local/
+
+# Sync conflict & OS noise
+**/*.sync-conflict*
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.bak

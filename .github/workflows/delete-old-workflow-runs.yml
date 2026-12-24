@@ -1,0 +1,44 @@
+name: Delete old workflow runs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/delete-old-workflow-runs.yml
+      - .github/scripts/cleanup-workflow-runs.cjs
+      - .github/scripts/cleanup-workflow-runs.test.cjs
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview eligible runs without deleting them
+        type: boolean
+        default: true
+  schedule:
+    - cron: '0 0 * * 0' # Sunday 08:00 Asia/Shanghai
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: cleanup-workflow-runs
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test retention rules
+        run: node --test .github/scripts/cleanup-workflow-runs.test.cjs
+      - name: Clean up old workflow runs
+        uses: actions/github-script@v8
+        env:
+          DRY_RUN: ${{ github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || inputs.dry_run) }}
+        with:
+          script: |
+            const { cleanup } = require('./.github/scripts/cleanup-workflow-runs.cjs');
+            await cleanup({ github, context, core, dryRun: process.env.DRY_RUN !== 'false' });

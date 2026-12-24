@@ -1,0 +1,105 @@
+name: Plugin · XPKM Suite
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        required: true
+      draft_tags:
+        type: string
+        default: '{}'
+
+permissions:
+  contents: read
+
+env:
+  SOURCE_REF: ${{ github.sha }}
+
+jobs:
+  prepare:
+    name: Resolve version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_REF }}
+          persist-credentials: false
+      - name: Resolve and verify plugin version
+        id: version
+        run: |
+          python3 scripts/versions.py xpkm-suite --sync
+          echo "version=$(python3 scripts/versions.py xpkm-suite)" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: Typecheck and unit tests
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: plugins/xpkm-suite
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_REF }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: plugins/xpkm-suite/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck and run node:test suites
+        run: |
+          npm run typecheck
+          npm test
+
+  build:
+    name: Build and package plugin
+    needs: [prepare, check]
+    if: inputs.mode != 'check'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_REF }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: plugins/xpkm-suite/package-lock.json
+      - name: Stamp version and build production bundle
+        env:
+          PLUGIN_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          python3 scripts/versions.py xpkm-suite --sync
+          npm --prefix plugins/xpkm-suite ci
+          npm --prefix plugins/xpkm-suite run build
+          mkdir -p plugins/xpkm-suite/dist
+          cp plugins/xpkm-suite/manifest.json plugins/xpkm-suite/dist/manifest.json
+          cp plugins/xpkm-suite/main.js plugins/xpkm-suite/dist/main.js
+          cp plugins/xpkm-suite/styles.css plugins/xpkm-suite/dist/styles.css
+          python3 - <<'PY'
+          import os, zipfile
+          from pathlib import Path
+          ver = os.environ["PLUGIN_VERSION"]
+          out = Path(f"plugins/xpkm-suite/dist/xpkm-suite-{ver}.zip")
+          with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+              for fn in ("manifest.json", "main.js", "styles.css"):
+                  zf.write(f"plugins/xpkm-suite/{fn}", f"xpkm-suite/{fn}")
+          print("Built", out)
+          PY
+      - name: Upload plugin packages to temporary draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_TAGS: ${{ inputs.draft_tags }}
+        run: python3 scripts/draft_releases.py upload xpkm-suite --directory plugins/xpkm-suite/dist

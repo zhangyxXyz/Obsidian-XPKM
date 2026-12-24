@@ -1,0 +1,14 @@
+# Company Workstation Isolation Showcase Profile
+# Copy this file to @local/config.yaml to enforce 6-layer hard blocking
+# across xpkm CLI (index/query/read/grep/lint/rename/home) AND Obsidian XPKM Suite
+# (Home Brain grid, Todo Timeline [私人] track, Recent Notes, and Quick Search).
+
+vault:
+  blocked_paths:
+    - "life"
+    - "infra/home-lab"
+
+# Optional remote judge fallback on lab subnet:
+# judge:
+#   fallback_urls:
+#     - "http://172.29.40.50:8080"

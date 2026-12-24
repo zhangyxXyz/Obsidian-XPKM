@@ -1,0 +1,35 @@
+{
+  "xpkm": {
+    "type": "theme",
+    "display_name": "XPKM Theme",
+    "directory": "themes/xpkm",
+    "workflow": ".github/workflows/theme-xpkm.yml",
+    "manifest": "themes/xpkm/manifest.json",
+    "demo_target": "demo/.obsidian/themes/XPKM",
+    "artifacts": [
+      "manifest.json",
+      "theme.css"
+    ]
+  },
+  "xpkm-suite": {
+    "type": "plugin",
+    "display_name": "XPKM Suite",
+    "directory": "plugins/xpkm-suite",
+    "workflow": ".github/workflows/plugin-xpkm-suite.yml",
+    "manifest": "plugins/xpkm-suite/manifest.json",
+    "package_json": "plugins/xpkm-suite/package.json",
+    "demo_target": "demo/.obsidian/plugins/xpkm-suite",
+    "artifacts": [
+      "manifest.json",
+      "main.js",
+      "styles.css"
+    ]
+  },
+  "xpkm-engine": {
+    "type": "engine",
+    "display_name": "XPKM Engine",
+    "directory": "engine/xpkm",
+    "workflow": ".github/workflows/engine-xpkm.yml",
+    "demo_target": "demo/setup/tools/xpkm"
+  }
+}

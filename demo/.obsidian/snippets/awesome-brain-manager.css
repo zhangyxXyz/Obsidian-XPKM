@@ -1,0 +1,285 @@
+/* Standalone Tag Badge & ::after Emoji Snippet (ported from legacy MindNotes awesome-brain-manager.css)
+ * Kept strictly as an independent Obsidian CSS snippet (NOT inside themes/XPKM/theme.css).
+ * Add `tag-default` to body / Style Settings if you ever want to disable custom tag decorations.
+ */
+
+:root {
+  --font-size-tag: 0.85em;
+  --font-family-special-tag: "Lucida Handwriting", "0xProto Nerd Font Mono", "Segoe Print", "Bradley Hand", cursive, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji";
+}
+
+/* Seamless two-part CM6 hashtag pill join (`#` + `tag`) for decorated special tags */
+body:not(.tag-default) span.cm-hashtag.cm-hashtag-begin:is(
+  .cm-tag-todo,
+  .cm-tag-inprogress,
+  .cm-tag-important,
+  .cm-tag-ideas,
+  .cm-tag-questions,
+  .cm-tag-complete,
+  .cm-tag-principle,
+  .cm-tag-abandon,
+  .cm-tag-review,
+  .cm-tag-flashcards,
+  .cm-tag-dev,
+  .cm-tag-bug,
+  .cm-tag-fixme
+) {
+  border-top-left-radius: 999px !important;
+  border-bottom-left-radius: 999px !important;
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+  padding-left: 9px !important;
+  padding-right: 0 !important;
+  border-right: none !important;
+}
+
+body:not(.tag-default) span.cm-hashtag.cm-hashtag-end:is(
+  .cm-tag-todo,
+  .cm-tag-inprogress,
+  .cm-tag-important,
+  .cm-tag-ideas,
+  .cm-tag-questions,
+  .cm-tag-complete,
+  .cm-tag-principle,
+  .cm-tag-abandon,
+  .cm-tag-review,
+  .cm-tag-flashcards,
+  .cm-tag-dev,
+  .cm-tag-bug,
+  .cm-tag-fixme
+) {
+  border-top-right-radius: 999px !important;
+  border-bottom-right-radius: 999px !important;
+  border-top-left-radius: 0 !important;
+  border-bottom-left-radius: 0 !important;
+  padding-left: 0 !important;
+  padding-right: 9px !important;
+  border-left: none !important;
+}
+
+body:not(.tag-default) .tag:is(
+  [href^="#todo"],
+  [href^="#inprogress"],
+  [href^="#important"],
+  [href^="#ideas"],
+  [href^="#questions"],
+  [href^="#complete"],
+  [href^="#principle"],
+  [href^="#abandon"],
+  [href^="#review"],
+  [href^="#flashcards"],
+  [href^="#dev"],
+  [href^="#bug"],
+  [href^="#fixme"]
+):not(.token) {
+  border-radius: 999px !important;
+  padding: 2px 10px !important;
+  border: none !important;
+}
+
+/* Generic Reading View tag & #work tag decoration */
+body:not(.tag-default) span.cm-tag-work:not(.cm-formatting-hashtag):not(.cm-hashtag-begin)::after,
+body:not(.tag-default) .tag:not(.token)::after {
+  content: " 🪁";
+  font-style: normal;
+  filter: hue-rotate(0deg) !important;
+}
+
+body:not(.tag-default) span.cm-tag-work:not(.cm-formatting-hashtag),
+body:not(.tag-default) .tag:not(.token) {
+  font-style: italic;
+}
+
+/* #inprogress */
+body:not(.tag-default) span.cm-tag-inprogress:not(.cm-formatting-hashtag):not(.cm-hashtag-begin)::after,
+body:not(.tag-default) .tag[href^="#inprogress"]::after {
+  content: " 🕯️";
+  font-style: normal;
+}
+body:not(.tag-default) .tag:is([href^="#inprogress"]):not(.token),
+body:not(.tag-default) span:is(.cm-tag-inprogress) {
+  font-weight: lighter;
+  font-size: var(--font-size-tag);
+  font-family: var(--font-family-special-tag) !important;
+  color: white !important;
+  background-color: rgb(172, 103, 0) !important;
+  filter: hue-rotate(0deg) !important;
+}
+
+/* #important */
+body:not(.tag-default) span.cm-tag-important:not(.cm-formatting-hashtag):not(.cm-hashtag-begin)::after,
+body:not(.tag-default) .tag[href^="#important"]::after {
+  content: "";
+}
+body:not(.tag-default) .tag:is([href^="#important"]):not(.token),
+body:not(.tag-default) span:is(.cm-tag-important) {
+  font-weight: lighter;
+  font-size: var(--font-size-tag);
+  font-family: var(--font-family-special-tag) !important;
+  color: white !important;
+  background-color: rgb(189, 25, 25) !important;
+  filter: hue-rotate(0deg) !important;
+}
+
+/* #ideas */
+body:not(.tag-default) span.cm-tag-ideas:not(.cm-formatting-hashtag):not(.cm-hashtag-begin)::after,
+body:not(.tag-default) .tag[href^="#ideas"]::after {
+  content: " 💡";
+  font-style: normal;
+}
+body:not(.tag-default) .tag:is([href^="#ideas"]):not(.token),
+body:not(.tag-default) span:is(.cm-tag-ideas) {
+  font-weight: lighter;
+  font-size: var(--font-size-tag);
+  font-family: var(--font-family-special-tag) !important;
+  color: white !important;
+  background-color: rgba(86, 86, 86, 0.847) !important;
+  filter: hue-rotate(0deg) !important;
+}
+
+/* #questions */
+body:not(.tag-default) span.cm-tag-questions:not(.cm-formatting-hashtag):not(.cm-hashtag-begin)::after,
+body:not(.tag-default) .tag[href^="#questions"]::after {
+  content: " ❓";
+  font-style: normal;
+}
+body:not(.tag-default) .tag:is([href^="#questions"]):not(.token),
+body:not(.tag-default) span:is(.cm-tag-questions) {
+  font-weight: lighter;
+  font-size: var(--font-size-tag);
+  font-family: var(--font-family-special-tag) !important;
+  color: white !important;
+  background-color: rgb(102, 64, 174) !important;
+  filter: hue-rotate(0deg) !important;
+}
+
+/* #complete */
+body:not(.tag-default) span.cm-tag-complete:not(.cm-formatting-hashtag):not(.cm-hashtag-begin)::after,
+body:not(.tag-default) .tag[href^="#complete"]::after {
+  content: "";
+}
+body:not(.tag-default) .tag:is([href^="#complete"]):not(.token),
+body:not(.tag-default) span:is(.cm-tag-complete) {
+  font-weight: lighter;
+  font-size: var(--font-size-tag);
+  font-family: var(--font-family-special-tag) !important;
+  color: white !important;
+  background-color: rgb(5, 140, 28) !important;
+  filter: hue-rotate(0deg) !important;
+}
+
+/* #principle */
+body:not(.tag-default) span.cm-tag-principle:not(.cm-formatting-hashtag):not(.cm-hashtag-begin)::after,
+body:not(.tag-default) .tag[href^="#principle"]::after {
+  content: " 📌";
+  font-style: normal;
+}
+body:not(.tag-default) .tag:is([href^="#principle"]):not(.token),
+body:not(.tag-default) span:is(.cm-tag-principle) {
+  font-weight: lighter;
+  font-size: var(--font-size-tag);
+  font-family: var(--font-family-special-tag) !important;
+  color: red !important;
+  background-color: rgb(255, 182, 185) !important;
+  filter: hue-rotate(0deg) !important;
+}
+
+/* #abandon */
+body:not(.tag-default) span.cm-tag-abandon:not(.cm-formatting-hashtag):not(.cm-hashtag-begin)::after,
+body:not(.tag-default) .tag[href^="#abandon"]::after {
+  content: " 🏁";
+  font-style: normal;
+}
+body:not(.tag-default) .tag:is([href^="#abandon"]):not(.token),
+body:not(.tag-default) span:is(.cm-tag-abandon) {
+  font-weight: lighter;
+  font-size: var(--font-size-tag);
+  font-family: var(--font-family-special-tag) !important;
+  color: white !important;
+  background-color: rgb(50, 50, 50) !important;
+  filter: hue-rotate(0deg) !important;
+}
+
+/* #review & #flashcards */
+body:not(.tag-default) span.cm-tag-review:not(.cm-formatting-hashtag):not(.cm-hashtag-begin)::after,
+body:not(.tag-default) .tag[href^="#review"]::after,
+body:not(.tag-default) span.cm-tag-flashcards:not(.cm-formatting-hashtag):not(.cm-hashtag-begin)::after,
+body:not(.tag-default) .tag[href^="#flashcards"]::after {
+  content: " 🌱";
+  font-style: normal;
+}
+body:not(.tag-default) .tag:is([href^="#review"], [href^="#flashcards"]):not(.token),
+body:not(.tag-default) span:is(.cm-tag-review, .cm-tag-flashcards) {
+  font-weight: lighter;
+  font-size: var(--font-size-tag);
+  font-family: var(--font-family-special-tag) !important;
+  color: #1f4e3d !important;
+  background-color: rgb(234, 255, 208) !important;
+  filter: hue-rotate(0deg) !important;
+}
+
+/* #dev */
+body:not(.tag-default) span.cm-tag-dev:not(.cm-formatting-hashtag):not(.cm-hashtag-begin)::after,
+body:not(.tag-default) .tag[href^="#dev"]::after {
+  content: " 👨‍💻";
+  font-style: normal;
+}
+body:not(.tag-default) .tag:is([href^="#dev"]):not(.token),
+body:not(.tag-default) span:is(.cm-tag-dev) {
+  font-weight: lighter;
+  font-size: var(--font-size-tag);
+  font-family: var(--font-family-special-tag) !important;
+  color: white !important;
+  background-color: rgb(166, 227, 233) !important;
+  filter: hue-rotate(0deg) !important;
+}
+
+/* #todo (Signature cyan cursive pill + 📥 inbox tray badge) */
+body:not(.tag-default) span.cm-tag-todo:not(.cm-formatting-hashtag):not(.cm-hashtag-begin)::after,
+body:not(.tag-default) .tag[href^="#todo"]::after {
+  content: " 📥";
+  font-style: normal;
+}
+body:not(.tag-default) .tag:is([href^="#todo"]):not(.token),
+body:not(.tag-default) span:is(.cm-tag-todo) {
+  font-weight: 600;
+  font-style: italic;
+  font-size: var(--font-size-tag);
+  font-family: var(--font-family-special-tag) !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 2px rgba(17, 74, 84, 0.28);
+  background-color: rgb(166, 227, 233) !important;
+  filter: hue-rotate(0deg) !important;
+}
+
+/* #bug */
+body:not(.tag-default) span.cm-tag-bug:not(.cm-formatting-hashtag):not(.cm-hashtag-begin)::after,
+body:not(.tag-default) .tag[href^="#bug"]::after {
+  content: " 🐛";
+  font-style: normal;
+}
+body:not(.tag-default) .tag:is([href^="#bug"]):not(.token),
+body:not(.tag-default) span:is(.cm-tag-bug) {
+  font-weight: lighter;
+  font-size: var(--font-size-tag);
+  font-family: var(--font-family-special-tag) !important;
+  color: white !important;
+  background-color: rgb(226, 62, 87) !important;
+  filter: hue-rotate(0deg) !important;
+}
+
+/* #fixme */
+body:not(.tag-default) span.cm-tag-fixme:not(.cm-formatting-hashtag):not(.cm-hashtag-begin)::after,
+body:not(.tag-default) .tag[href^="#fixme"]::after {
+  content: " 🛠️";
+  font-style: normal;
+}
+body:not(.tag-default) .tag:is([href^="#fixme"]):not(.token),
+body:not(.tag-default) span:is(.cm-tag-fixme) {
+  font-weight: 600;
+  font-size: var(--font-size-tag);
+  font-family: var(--font-family-special-tag) !important;
+  color: #3d3400 !important;
+  background-color: rgb(249, 237, 105) !important;
+  filter: hue-rotate(0deg) !important;
+}

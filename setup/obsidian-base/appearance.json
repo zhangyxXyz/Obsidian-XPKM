@@ -1,0 +1,8 @@
+{
+  "cssTheme": "XPKM",
+  "theme": "obsidian",
+  "showRibbon": true,
+  "enabledCssSnippets": [
+    "awesome-brain-manager"
+  ]
+}

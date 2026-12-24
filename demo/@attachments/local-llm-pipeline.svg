@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 360" width="860" height="360">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#161f29"/>
+      <stop offset="100%" stop-color="#202d3c"/>
+    </linearGradient>
+    <style>
+      .h { fill: #f0f6fc; font: 700 18px 'Segoe UI', Inter, sans-serif; }
+      .m { fill: #94a3b8; font: 400 12px 'JetBrains Mono', Consolas, monospace; }
+      .card { fill: #233244; stroke: #5294e2; stroke-width: 1.5; rx: 10; }
+      .card-hot { fill: #2a283b; stroke: #e9546b; stroke-width: 1.5; rx: 10; }
+      .card-ttl { fill: #1c3330; stroke: #1fac8b; stroke-width: 1.5; rx: 10; }
+      .t { fill: #f8fafc; font: 600 14px 'Segoe UI', Inter, sans-serif; }
+      .p { fill: #fbbf24; font: 500 12px 'JetBrains Mono', Consolas, monospace; }
+      .ln { stroke: #7dd3fc; stroke-width: 2; fill: none; marker-end: url(#ar2); }
+    </style>
+    <marker id="ar2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7dd3fc"/>
+    </marker>
+  </defs>
+  <rect width="860" height="360" rx="14" fill="url(#bg2)"/>
+  <text x="30" y="38" class="h">Workstation Local Small-Model Orchestration (RTX 16 GiB Budget)</text>
+  <text x="30" y="58" class="m">prism-gw :3425 (Aggregator) vs llama-swap :19292 (Direct Inference Mux, swap: false)</text>
+
+  <rect x="30" y="95" width="190" height="95" class="card"/>
+  <text x="46" y="125" class="t">XPKM CLI &amp; Suite</text>
+  <text x="46" y="148" class="m">Direct Serial Client</text>
+  <text x="46" y="168" class="p">-> 127.0.0.1:19292</text>
+
+  <rect x="30" y="215" width="190" height="95" class="card"/>
+  <text x="46" y="245" class="t">IDE / Desktop Tools</text>
+  <text x="46" y="268" class="m">Via Local Gateway</text>
+  <text x="46" y="288" class="p">-> 127.0.0.1:3425/v1</text>
+
+  <rect x="285" y="145" width="215" height="115" class="card-hot"/>
+  <text x="302" y="175" class="t">llama-swap Router</text>
+  <text x="302" y="198" class="p">Listen: 127.0.0.1:19292</text>
+  <text x="302" y="218" class="m">Group: swap=false, np=1</text>
+  <text x="302" y="238" class="m">Internal ports: 19293+</text>
+
+  <rect x="570" y="75" width="260" height="75" class="card"/>
+  <text x="586" y="102" class="t">hy-mt3-1.8b (Q4_K_M)</text>
+  <text x="586" y="122" class="m">ttl: 0 (Preloaded ~1.26 GiB)</text>
+  <text x="586" y="140" class="m">/v1/chat/completions</text>
+
+  <rect x="570" y="168" width="260" height="75" class="card-ttl"/>
+  <text x="586" y="195" class="t">qwen3-embedding-4b (Q4_K_M)</text>
+  <text x="586" y="215" class="m">ttl: 120s | 2560-dim | fit: 512M</text>
+  <text x="586" y="233" class="m">/v1/embeddings (batch &lt;= 3200c)</text>
+
+  <rect x="570" y="261" width="260" height="75" class="card-ttl"/>
+  <text x="586" y="288" class="t">d3-nano (Q8_0 · 2.21B)</text>
+  <text x="586" y="308" class="m">ttl: 120s | output_tokens: 0</text>
+  <text x="586" y="326" class="m">/v1/systemone ("criteria" judge)</text>
+
+  <path d="M 220 142 L 285 185" class="ln"/>
+  <path d="M 220 262 L 285 220" class="ln"/>
+  <path d="M 500 180 L 570 115" class="ln"/>
+  <path d="M 500 202 L 570 205" class="ln"/>
+  <path d="M 500 225 L 570 295" class="ln"/>
+</svg>

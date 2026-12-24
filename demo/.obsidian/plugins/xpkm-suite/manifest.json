@@ -1,0 +1,10 @@
+{
+  "id": "xpkm-suite",
+  "name": "XPKM Suite",
+  "version": "1.0.0",
+  "minAppVersion": "1.8.0",
+  "description": "Lightweight modular workspace suite for XPKM: Home Dashboard, Calendar & Todo Timeline, Floating TOC, Editing Toolbar, Workspace Plus, Codeblock Lite, Web/Media Embeds, Config Code View, XPKM CLI Bridge, Editor QoL, and Image Paste Rename & Lightbox.",
+  "author": "seiunzhang",
+  "authorUrl": "https://github.com/zhangyxXyz/Obsidian-XPKM",
+  "isDesktopOnly": false
+}

@@ -1,0 +1,19 @@
+# Synthetic Lab Subnet Port Scan Snapshot (2026-12-15, Read-Only Audit)
+# Subnet: 172.29.40.0/24 (lab.example.org — 100% fictional demo inventory)
+# Untrusted raw inventory file stored in @raw/files/
+
+HOST              IP              PORT/PROTO   SERVICE               STATE
+rt-core01         172.29.40.1     53/udp       coredns-dhcp          open
+gw-edge01         172.29.40.2     443/tcp      caddy-ingress         open
+gw-edge01         172.29.40.2     8443/tcp     gateway-admin         open
+gw-edge01         172.29.40.2     41641/udp    tailscaled-mesh       open
+nsc-compute       172.29.40.10    22/tcp       openssh-host          open
+nsc-compute       172.29.40.10    9000/tcp     minio-s3-api          open
+nsc-compute       172.29.40.10    9001/tcp     minio-console         open
+nsc-compute       172.29.40.10    9090/tcp     prometheus-metrics    open
+nsc-compute       172.29.40.10    11434/tcp    ollama-shared         open
+nas-gateway       172.29.40.20    8088/tcp     webdav-tls            open
+nas-gateway       172.29.40.20    8085/tcp     nextcloud-web         open
+nas-gateway       172.29.40.20    22000/tcp    syncthing-transfer    open
+bld-win01         172.29.40.30    3389/tcp     rdp-internal-only     open
+ai-workstation    172.29.40.50    8080/tcp     rerank-fallback       open

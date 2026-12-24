@@ -1,0 +1,91 @@
+name: Engine · XPKM
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        required: true
+      draft_tags:
+        type: string
+        default: '{}'
+
+permissions:
+  contents: read
+
+env:
+  SOURCE_REF: ${{ github.sha }}
+
+jobs:
+  prepare:
+    name: Resolve version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_REF }}
+          persist-credentials: false
+      - name: Resolve engine version
+        id: version
+        run: echo "version=$(python3 scripts/versions.py xpkm-engine)" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: Unit tests and syntax check
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_REF }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Run engine unittest suite
+        run: |
+          python3 -m py_compile engine/xpkm/xpkm.py engine/xpkm/mcp_server.py
+          python3 -m unittest discover -s engine/xpkm/tests -t engine/xpkm
+
+  build:
+    name: Package engine runtime
+    needs: [prepare, check]
+    if: inputs.mode != 'check'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_REF }}
+          persist-credentials: false
+      - name: Package Python engine archive
+        env:
+          ENGINE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          mkdir -p engine/xpkm/dist
+          python3 - <<'PY'
+          import os, zipfile
+          from pathlib import Path
+          ver = os.environ["ENGINE_VERSION"]
+          src = Path("engine/xpkm")
+          out = src / "dist" / f"xpkm-engine-{ver}.zip"
+          with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+              for fn in ("xpkm.py", "mcp_server.py", "README.md"):
+                  if (src / fn).is_file():
+                      zf.write(src / fn, f"xpkm-engine/{fn}")
+              for sub in ("xpkm_core", "@config"):
+                  for p in sorted((src / sub).rglob("*")):
+                      if p.is_file() and "__pycache__" not in p.parts:
+                          zf.write(p, f"xpkm-engine/{p.relative_to(src).as_posix()}")
+          print("Built", out)
+          PY
+      - name: Upload engine package to temporary draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_TAGS: ${{ inputs.draft_tags }}
+        run: python3 scripts/draft_releases.py upload xpkm-engine --directory engine/xpkm/dist

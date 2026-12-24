@@ -1,0 +1,126 @@
+{
+  "enableVaultFonts": true,
+  "workspaceBgPreset": "default",
+  "workspaceBgCustomPath": "",
+  "modules": {
+    "home-dashboard": true,
+    "todo-timeline": true,
+    "editing-toolbar": true,
+    "workspace-plus": true,
+    "floating-toc": true,
+    "codeblock-lite": true,
+    "link-embeds": true,
+    "xpkm-bridge": true,
+    "editor-qol": true,
+    "image-tools": true,
+    "frontmatter-touch": true,
+    "recent-files": true
+  },
+  "homeClearOtherTabsOnStartup": false,
+  "homeTakeoverEmptyTab": false,
+  "homeKeepPinnedOnWorkspaceSwitch": false,
+  "homeRecentDoneDays": 7,
+  "homeKanbanPageSize": 8,
+  "excludedSystemDirs": [
+    ".obsidian",
+    "@raw",
+    "@example",
+    "@attachments",
+    "@logs",
+    "@config",
+    "@local",
+    "setup",
+    "meta",
+    "@templates",
+    "@template"
+  ],
+  "todoTracks": [
+    {
+      "id": "work",
+      "label": "工作",
+      "path": "work",
+      "paths": [
+        "work"
+      ],
+      "onlyDiary": true
+    },
+    {
+      "id": "life",
+      "label": "私人",
+      "path": "life/diary",
+      "paths": [
+        "life/diary"
+      ],
+      "onlyDiary": true
+    },
+    {
+      "id": "study",
+      "label": "研学",
+      "path": "study",
+      "paths": [
+        "study"
+      ]
+    }
+  ],
+  "workTimelinePath": "work",
+  "lifeTimelinePath": "life/diary",
+  "timelineUseDiaryShards": true,
+  "timelineSplitPeriod": "month",
+  "timelinePageSize": 10,
+  "todoFeedPageSize": 7,
+  "archiveThresholdLines": 2000,
+  "includeCurrentYearArchiveInStats": false,
+  "toolbarPosition": "statusbar-brush",
+  "workspaceDefaultMode": "locked",
+  "workspaceModes": {
+    "Default": "locked",
+    "Daily Research": "locked"
+  },
+  "workspaceSaveOnSwitch": false,
+  "workspaceSaveOnChange": false,
+  "tocDockSide": "left",
+  "tocCopyAsLinks": true,
+  "showTocOnTimeline": false,
+  "codeblockCollapseThreshold": 10,
+  "compactCodeblockMaxLines": 3,
+  "embedInLivePreview": true,
+  "autoEmbedExternalLinks": false,
+  "narrowSidebarWidth": 860,
+  "fileTreeIndentCh": 2.2,
+  "hideSystemDirsInExplorer": true,
+  "hiddenExplorerDirs": [
+    "@local",
+    "@config"
+  ],
+  "autoRevealActiveFile": true,
+  "rememberCursorPosition": true,
+  "threeStateCheckboxClick": true,
+  "showStatusBarPath": true,
+  "imagePasteTarget": "attachments",
+  "imagePasteSubfolder": "",
+  "confirmBeforeImagePaste": true,
+  "imageLightboxEnabled": true,
+  "bannerEnabled": true,
+  "bannerFolders": [
+    "@attachments/banners"
+  ],
+  "bannerStyle": "gradient",
+  "bannerHeight": 210,
+  "bannerShowInPopover": true,
+  "bannerPopoverHeight": 130,
+  "bannerAllowShiftDrag": true,
+  "frontmatterTouchDebounceMs": 2500,
+  "frontmatterTimestampWithSeconds": true,
+  "frontmatterAutoInitOnCreate": true,
+  "recentMaxFiles": 50,
+  "recentPageSize": 20,
+  "recentOmittedPaths": [
+    "@local",
+    "@config",
+    "@logs"
+  ],
+  "recentOmittedTags": [],
+  "recentOmitBookmarks": false,
+  "recentUpdateOn": "file-open",
+  "diaryTemplatePath": "@templates/diary.md"
+}
