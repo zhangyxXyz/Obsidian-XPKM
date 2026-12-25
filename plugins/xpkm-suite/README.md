@@ -2,7 +2,9 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-A lightweight, modular, zero-runtime-dependency Obsidian workspace plugin (`id: "xpkm-suite"`, desktop & mobile compatible) built for [**Obsidian-XPKM**](https://github.com/zhangyxXyz/Obsidian-XPKM). It consolidates daily knowledge workflows into **12 independently toggleable feature modules**, a built-in **Code & Config File View**, and **5 core platform services**—eliminating heavy community plugin bloat and multi-device `.obsidian/` sync conflicts.
+**XPKM Suite** is the workspace plugin for [Obsidian-XPKM](../../README.md). Its 12 configurable modules cover daily tasks, memos, folder navigation, editing and search. On desktop, you can also edit Draw.io diagrams and connect to the XPKM Python engine. Mobile readers can view the saved diagrams directly.
+
+[Download the plugin](https://github.com/zhangyxXyz/Obsidian-XPKM/releases) · [Installation](#installation) · [Try the demo](../../README.md#quick-start)
 
 ---
 
@@ -27,41 +29,130 @@ Every module can be enabled or disabled independently in **Settings → XPKM Sui
 | Module | ID | Platform | Key Capabilities |
 | :-: | --- | :-: | --- |
 | **M1** | `home-dashboard` | All | Native `XPKM Home` dashboard (`ItemView`) with KPI bar, quick search, multi-track 3-column task Kanban, inline Today Summary (`> [!summary]`), zero-hardcode dynamic Brain grid, and recent notes |
-| **M2** | `todo-timeline` | All | Collapsible sidebar calendar (`Wxx` week gutter, 4 status micro-dots, 14-day pure-CSS trend chart), Live-Preview Timeline Composer card & popout modal, multi-track & daily diary sharding (`month`/`quarter`/`year`/`flat`), paginated dynamic timeline view, 3-state checkbox cycling (`[ ]` → `[/]` → `[x]`), rollover, daily summary draft, and yearly archiving (`archive/todo-YYYY.md`) |
+| **M2** | `todo-timeline` | All | Collapsible calendar (`Wxx` weeks, activity markers, 14-day trend), task and memo composer, multiple diary tracks (`month`/`quarter`/`year`/`flat`), paginated timeline, memo list and counts, three-state checkboxes (`[ ]` → `[/]` → `[x]`), rollover, daily summaries and yearly archives (`archive/todo-YYYY.md`) |
 | **M3** | `editing-toolbar` | All | Selection-preserving 5-section frosted popover (`statusbar-brush`, `floating-aa`, `top-docked`, or `bottom-docked`) with heading/block/inline formatting, 5 text colors, and 5 highlight brushes |
 | **M4** | `workspace-plus` | All | Status-bar workspace manager with in-place rename, per-workspace `locked` vs `live` persistence mode, archive/reset snapshot commands, and dynamic `Workspace: Load <name>` commands |
 | **M5** | `floating-toc` | All | Edge-docked (left/right) frosted-glass Floating TOC with `H1–H6` badges, `Alt+F` heading search, scroll-spy active chapter highlight, dual-view jump, pin/copy-as-links/collapse bar, and auto-hide on timeline pages |
 | **M6** | `codeblock-lite` | All | Dual-view macOS-style codeblock headers, borderless compact 1–3 line mode, long-block semi-collapse, gutter sub-block folding, hover scope guide line, `Ctrl+Click` inline code copy, legacy `ad-*` Callouts, plus built-in **`XpkmCodeView`** for viewing/editing 70+ code & config extensions (`.yaml`, `.toml`, `.json`, `.ini`, `.sh`, `.ps1`, `.py`, `.ts`, `.cpp`, `.hlsl`, `.uproject`, etc.) |
 | **M7** | `xpkm-bridge` | Desktop | Safe `execFile` bridge to the local XPKM Python engine (`xpkm.py`): hybrid search modal (`FTS5 + Vector + d3-nano` rerank, 1-hop graph neighbors, line jump), `lint`, `doctor`, `index --incremental`, and status-bar privacy shield |
-| **M8** | `editor-qol` | All | Narrow-viewport sidebar auto-collapse, `view-mode` frontmatter switching, automatic MOC top navigation bar, controlled explorer folder hiding (`@local`, `@config`), file-tree auto-reveal, relative `.md#anchor` link copy, 3-state checkbox click, and cursor/scroll memory |
-| **M9** | `image-tools` | All | Interactive image paste/drop archive & rename modal (generates depth-aware relative links into `@attachments/` or local assets with alignment/width modifiers), Reading-view zoom/pan lightbox, and **Native Page Banners** (folder picker, gradient/solid style, popover preview, Shift-drag vertical focal positioning) |
-| **M10** | `frontmatter-touch` | All | Debounced frontmatter `updated` timestamp refresh (optional second-level precision & auto-init on file creation) with re-entrancy protection |
+| **M8** | `editor-qol` | All | Narrow-viewport sidebar auto-collapse, `view-mode` frontmatter switching, MOC navigation bar, double-click folder names to open `@INDEX.md`, controlled explorer folder hiding (`@local`, `@config`), file-tree auto-reveal, relative `.md#anchor` link copy, 3-state checkbox click, and cursor/scroll memory |
+| **M9** | `image-tools` | All | Paste/drop and rename images with relative links and layout modifiers. In Reading view and Live Preview, click an illustration to open the note gallery. Use thumbnails, arrow keys or a swipe to navigate, scroll or pinch to zoom, drag to pan, and use the toolbar for actual size, reset and rotation. Press Esc to close. **Native Page Banners** support a folder picker, gradient/solid styles, popover preview and Shift-drag focal positioning. |
+| **M10** | `frontmatter-touch` | All | Debounced `updated` timestamps with optional auto-init and second-level precision. Preserves existing timestamps on `status: archived` pages. Skips directory indexes, templates, installed tools and bundled guides. |
 | **M11** | `link-embeds` | All | Rich web preview cards and native video/media embeds (Bilibili, YouTube, Vimeo, X/Twitter) in Reading and Live Preview modes |
 | **M12** | `recent-files` | All | Lightweight left-sidebar Recent Files view (`ItemView`) with pagination, omitted paths/tags filtering, and optional bookmark exclusion |
 
-### 5 Core Platform Services
+With M8 enabled, add `view-mode: preview` to a note’s frontmatter to open it in Reading view. Use `live` for Live Preview or `source` for Source mode. A manual mode switch persists when you change tabs. Clicking the note again in File Explorer reapplies its declared mode.
+
+### Home shortcuts (M1)
+
+- **Refresh indexes** updates the folder pages (`@INDEX.md`) through M8 while preserving their descriptions. On desktop, M7 then runs `index --incremental` for full-text and vector search over eligible notes. The notification reports pending vectors. If the local CLI is unavailable, only the directory pages are updated.
+- The **↻** button in the top corner reloads configuration and dashboard data without running an index command.
+- The task and memo shortcuts prefill the timestamp and matching tag on diary tracks. The **Memos** section between the task board and daily summary shows the current track's entries, newest first. Browse older pages, filter pending memos, create a task or jump to the original entry. The completed-task date range does not filter memos.
+- Mobile offers **Refresh directories** and local quick search. Once the notes have synced, use **Refresh indexes** on desktop to update full-text and vector search.
+
+### Narrow panes and touch
+
+The three task columns share the height of the tallest list, between 144 and 360 px. In panes up to 660 px wide, they stack and size independently up to 420 px each. Only overflowing task lists scroll, keeping their headings and counts visible.
+
+Home shows the full daily summary. Its preview and editor grow and shrink with the text up to 240 px, or 200 px in panes up to 660 px wide. Longer text scrolls inside the card while the heading and controls stay visible.
+
+Home, Timeline and the calendar sidebar adapt to their own pane widths. Timeline statistics wrap independently below the controls. On mobile, tap tags to select multiple filters and tap again to remove a filter. **All tags** clears the selection. On desktop use Ctrl-click or Cmd-click to select multiple tags.
+
+### Tasks, memos and daily summaries (M2)
+
+For daily diary tracks the sidebar and timeline share one Markdown file per day. Put `#todo` and `#memo` on separate lines under their respective headings. Write timestamps on their own lines without a bullet.
+
+```markdown
+## 📋 待办清单
+
+#todo
+
+2026-12-24 09:00:00 #xpkm
+
+- [ ] Check the diary template
+
+## 💡 MEMO
+
+#memo
+
+2026-12-24 11:30:00 #idea #待整理
+
+- Add source links to reference cards
+- Keep the capture date as well
+
+## 每日总结
+```
+
+This example produces one task and one memo flagged for review. All lines under one memo timestamp belong to the same entry. A new timestamp keeps section tags and clears local tags such as `#idea`. Blank lines simply separate paragraphs. Legacy timestamps such as `- 09:15 #todo` still work. A timestamp, tags or an empty checkbox alone never produces a task.
+
+- For **quick entry**, choose 待办 (task) or 速记 (memo) to insert a timestamp and the corresponding mode tag. Use `#` to add categories, then press `Ctrl+Enter`. The plugin appends to the appropriate section, creating it if missing, and omits tags already declared there. The tag chips below the composer only filter the list.
+- For **untimed submissions**, the composer compares category tags with the last group in the target section. Matching tags, including two empty sets, continue that group. A mismatch starts a new group using the selected diary date and current time. An empty section can start with an untimed list.
+- To **review memos**, look for a purple dot on the calendar. Open 速记 to filter by date or tag, or search the text on the timeline page. Only entries marked `#待整理` count as pending review. Memos are excluded from task progress and rollover. 转为待办 creates a task, keeps the original memo, removes `#待整理` and adds `#已转待办` to prevent duplicate conversion.
+
+### Directory navigation and maintenance (M8)
+
+A single click keeps Obsidian’s native expand/collapse behavior. Double-click the folder name to open its `@INDEX.md`. The plugin creates missing indexes on demand in managed folders, including Topics and diary periods. Each directory lists only direct Markdown files and child indexes, e.g. `- [Materials](materials.md)` and `- [Rendering](rendering/@INDEX.md)`. Diary periods and dates are ordered newest first.
+
+In a configured XPKM vault the `autoMaintainIndexes` setting is on by default. After the workspace is ready, creating, moving, renaming or deleting a note updates the affected directories and their ancestors. Changing a note’s `title` or H1 updates the matching previous label. Keep custom labels, descriptions and section headings in ordinary Markdown. Use one link per top-level bullet, optionally in bold. Multi-link prose and code examples are left alone.
+
+Run **刷新知识库目录 @INDEX.md** (`xpkm-suite:refresh-indexes`) to fill gaps after an offline edit. Startup does not rebuild the vault. The command checks up to three directory levels, skips blocked and system paths, and handles only direct notes in `meta/` and `setup/`. It leaves hand-written rows with unknown targets intact. Disable automatic maintenance and double-click navigation separately in Editor QoL.
+
+### Desktop advanced search (M7)
+
+Press `Ctrl+Alt+K` (`Cmd+Option+K` on macOS) to open advanced search. The bridge tries the configured local script first, then `setup/tools/xpkm/xpkm.py` and `xpkm.py` in the active vault. Relative overrides resolve from that vault. To use a trusted external script, specify its absolute path. Requests target the open vault. Discovery skips sibling workspaces. Quick search remains available when no suitable script is found.
+
+Advanced search displays explicit links separately from semantic recommendations. The latter are grouped by Topic and Domain when the engine returns `related_pages`. Hover over a recommendation to see its path and query similarity.
+
+When vectors are unavailable, the engine can use the `@INDEX.md` hierarchy to rank full-text matches. The results header then shows `fts5+tree`. When no usable database is available, it can also search local Markdown through that hierarchy. For empty or low-confidence results, up to three eligible directory hints appear under the notices. Click a hint to check the original note. Hints are excluded from the direct hit count. The bridge filters blocked paths and requires a fresh query after a policy change.
+
+### Shared services
 
 1. **Native Dynamic Template & User-Script Engine (`TemplateScriptEngine`)**: Evaluates `<% tp.* %>` dynamic templates (Moment-style date formatting, prompts, suggesters, cursor placement) and custom scripts under `@templates/scripts/` without requiring Templater.
 2. **Zero-Install Vault Font Loader (`VaultFontLoader`)**: Dynamically resolves `.obsidian/fonts/*.woff2` on first frame via `adapter.getResourcePath()` (`local(...)` priority + `woff2` fallback) with desktop symlink realpath boundary checks.
 3. **Fail-Closed Privacy Isolation (`LocalConfigService`)**: Reads `@local/config.yaml` (`blocked_paths`) and hides sensitive folders across Home Dashboard, Todo tracks, Recent Files, Quick Search, Link Copy, and CLI Bridge; fails closed conservatively if YAML syntax is malformed.
 4. **Machine-Local Volatile State (`LocalStateService`)**: Writes high-churn UI state (cursor/scroll offsets, active track, calendar collapse, TOC pin, recent file list) to `@local/obsidian-state.json` instead of `.obsidian/plugins/xpkm-suite/data.json`, preventing multi-device sync conflicts.
 5. **Unified Timeline Store (`TimelineStoreService`)**: Supports both single-file timelines and sharded daily diary trees (`work/diary/YYYY-MM/YYYY-MM-DD.md`), indented subtask fingerprint writebacks, and yearly archive rollups.
+   Diary parsing respects section tags and local timestamp tags. Plain bullets with text still count as tasks under `#todo`.
+6. **Directory maintenance** uses `directory-index.ts` to update links in `@INDEX.md`. `IndexRefresh` coordinates the directory and desktop search updates.
+7. **Diary entries** use `diary-scope.ts` and `diary-writer.ts` to separate task and memo sections and preserve timestamp groups.
 
 ---
 
 ## Requirements
 
 - **Obsidian**: `1.8.0+` (tested on `1.12.x`, desktop & mobile)
-- **Building & Unit Tests** *(source development only)*: Node.js `v22.6+` (uses native TypeScript type-stripping for `node --test`) and npm `10+`
+- For development, use the latest Node.js 22.x patch release and npm 10 or later. The tests rely on native TypeScript support in `node --test`.
 - **Optional `xpkm-bridge` (`M7`)**: Python `3.10+` with the XPKM CLI engine (`xpkm.py`)
 
 ---
+
+## Diagrams and reading cards
+
+### Pasting and dropping images
+
+By default M9 mirrors the note path below `@attachments/` and drops the final `.md`. For example, `study/cs/ue/actors.md` uses `@attachments/study/cs/ue/actors/`. This works with or without a topic, for root notes and for diaries. New images pasted into example notes default to `@example/custom/@attachments/` to keep personal images separate from the official kit.
+
+The dialog lets you switch between the note folder, a shared folder (`@attachments/shared/` by default), and the base folder. Descriptive filenames survive cleanup. Clipboard screenshots and numeric names use `actors-01.png`, `actors-02.png` and so on, or `image-01.png` for a date-only note. Edit the suggestion to preview the final relative link. Batch pastes reserve unique names and preserve `.drawio.svg` extensions.
+
+These rules also apply when confirmation is disabled. Settings still support fixed subfolders, templates such as `{brain}/screenshots`, and a sibling `assets/` folder. Changes affect future pastes and drops only.
+
+### Draw.io and reading cards
+
+Settings → XPKM Suite → Draw.io controls the SVG folder, embed width, appearance, double-click behavior and offline resources. Try the [editable diagrams](../../demo/@example/07-drawio.md).
+
+Use `drawio-insert` to embed or create an editable SVG. Double-click an embedded diagram or run `drawio-edit` on desktop. Save writes the preview and editable model to the same file. Mobile readers can view the SVG directly.
+
+Embedded `.svg` images with light and dark palettes follow the Obsidian theme, including in the gallery. Printing uses the light palette. The Draw.io appearance setting applies only to `.drawio.svg`. Single-palette images keep their original colors.
+
+The built-in editor loads the official [diagrams.net web app](https://github.com/jgraph/drawio) offline. Use `drawio-client` to download the pinned ZIP or import it from disk. The plugin verifies the package and extracted files. Vaults using the same version share `~/.xpkm/drawio/` and one temporary loopback port per OS user. Closing the last editor stops the service. No additional Obsidian plugin is required. The upstream editor is downloaded separately under its own license.
+
+Use `reading-capture` for an offline card or explicitly fetch public metadata by ISBN or Douban URL. The `reading-status` command updates progress tags. The command palette also includes `canvas-copy-selection`, `table-export-csv` and `copilot-split`.
 
 ## Installation
 
 ### From Release / Built Artifacts
 
-1. Download `manifest.json`, `main.js`, and `styles.css` from [GitHub Releases](https://github.com/zhangyxXyz/Obsidian-XPKM/releases) (or build from [`plugins/xpkm-suite/`](https://github.com/zhangyxXyz/Obsidian-XPKM/tree/main/plugins/xpkm-suite)) into:
+1. Download `xpkm-suite-1.0.1.zip` from the **XPKM Suite** entry in [Releases](https://github.com/zhangyxXyz/Obsidian-XPKM/releases). Extract the included `xpkm-suite/` folder into your vault's `.obsidian/plugins/` directory. The following folder should directly contain `manifest.json`, `main.js` and `styles.css`.
    ```text
    <your-vault>/.obsidian/plugins/xpkm-suite/
    ```
@@ -69,7 +160,7 @@ Every module can be enabled or disabled independently in **Settings → XPKM Sui
 
 ### Automated Vault Setup
 
-Run the cross-platform installer (`install-obsidian.ps1` / `install-obsidian.sh`) from the repository root/setup directory to install `XPKM` theme, `XPKM Suite`, bundled fonts, and baseline `.obsidian/` settings together.
+To install the theme, plugin, fonts, templates and search tools together, follow the [vault setup instructions](../../README.md#quick-start). The installer can preview changes before writing to your vault.
 
 ---
 
@@ -87,7 +178,7 @@ Run the cross-platform installer (`install-obsidian.ps1` / `install-obsidian.sh`
 
 ```bash
 cd plugins/xpkm-suite
-npm install
+npm ci
 npm run typecheck   # Run tsc --noEmit
 npm test            # Run Node native test suites (tests/*.test.ts)
 npm run build       # Typecheck + build minified production main.js via esbuild
@@ -108,8 +199,11 @@ plugins/xpkm-suite/
 │   ├── context.ts             # Shared host interface for modules
 │   ├── types.ts               # Settings schema, module IDs, track normalization
 │   ├── settings-tab.ts        # Full interactive settings UI
-│   ├── services/              # font-loader, local-config, local-state, template-engine, timeline-store
-│   ├── modules/               # 12 toggleable modules + code-view
+│   ├── drawio*.ts             # Diagram editor, SVG format and offline resources
+│   ├── reading*.ts            # Book and film cards
+│   ├── workspace-tools*.ts    # Canvas, CSV export and Copilot commands
+│   ├── services/              # Diary, timeline, directory indexes, templates, fonts and local state
+│   ├── modules/               # 12 toggleable modules, code view and image gallery
 │   └── utils/                 # markdown, module-logic, thino-composer, ui
 └── tests/                     # Node native node:test unit test suites
 ```

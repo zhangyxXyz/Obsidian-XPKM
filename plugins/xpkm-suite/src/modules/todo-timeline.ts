@@ -20,8 +20,10 @@ import {
 } from "obsidian";
 import type { XpkmSuiteHost } from "../context.ts";
 import {
+  TIMELINE_TABS,
   VIEW_TYPE_TIMELINE_PAGE,
   VIEW_TYPE_TODO,
+  isTodoFilterTab,
   type TimelineSplitPeriod,
   type TimelineTrack,
   type TodoFilterTab,
@@ -33,7 +35,7 @@ import {
   computeDiaryDailyPath,
   computeDiaryRootDir,
   isDiaryDailyFilePath,
-  parseStandaloneTimestampLine,
+  type MemoEntry,
   type ParsedStandaloneTimestamp,
   type SummaryBlock,
   type TimelineDaySection,
@@ -54,6 +56,7 @@ import {
   CODE_CONTEXT_SELECTOR,
   computeNextSelectedTags,
   isInsideCodeContext,
+  literalTimelineField,
   matchesSelectedTags,
   offsetToEditorPos,
   paginateItems,
@@ -66,6 +69,7 @@ import {
   runTimelineArchiveAction,
   type ThinoComposerHandle,
 } from "../utils/thino-composer.ts";
+import { clockPrefix } from "../utils/composer-entry.ts";
 import {
   bindDeferredViewRefresh,
   div,
@@ -129,6 +133,7 @@ function renderMultiSelectTagBar(
 ): void {
   if (allTags.length === 0) return;
   const tagRow = div(parent, cls);
+  const touch = tagRow.ownerDocument.body.classList.contains("is-mobile");
   const allBtn = mkBtn(
     tagRow,
     `xpkm-tag-chip ${selectedTags.length === 0 ? "is-active" : ""}`.trim(),
@@ -163,14 +168,14 @@ function renderMultiSelectTagBar(
     }
     setTip(
       chip,
-      isSelected
+      touch ? "点按标签可多选，再次点按取消" : isSelected
         ? "单击仅保留此标签（若仅选中此项则取消），Ctrl+单击取消此项"
         : "单击切换至此标签，Ctrl+单击追加多选",
     );
     on(chip, "mousedown", halt);
     on(chip, "click", (ev: MouseEvent) => {
       halt(ev);
-      const isMulti = Boolean(ev.ctrlKey || ev.metaKey);
+      const isMulti = touch || (ev as PointerEvent).pointerType === "touch" || ev.ctrlKey || ev.metaKey;
       onUpdate(computeNextSelectedTags(selectedTags, tag, isMulti), matchAll);
     });
   }
@@ -181,7 +186,7 @@ function renderMultiSelectTagBar(
       "xpkm-tag-chip xpkm-tag-match-mode",
       matchAll ? "匹配：同时包含" : "匹配：满足任一",
       () => onUpdate([...selectedTags], !matchAll),
-      matchAll ? "当前要求任务同时包含全部已选标签，点击切换为满足任一标签" : "当前匹配包含任一已选标签的任务，点击切换为同时包含",
+      matchAll ? "当前要求同时包含全部已选标签，点击切换为满足任一标签" : "当前匹配包含任一已选标签的记录，点击切换为同时包含",
     );
     modeBtn.setAttr("type", "button");
   }
@@ -190,6 +195,7 @@ function renderMultiSelectTagBar(
 function formatTagDisplayLabel(tag: string): string {
   const low = tag.toLowerCase();
   if (low === "#todo") return "#todo 📥";
+  if (low === "#memo") return "#memo 💡";
   if (tag === "#工作日志") return "#工作日志 📓";
   return tag;
 }
@@ -467,6 +473,37 @@ class TimelineTaskEditModal extends Modal {
   }
 }
 
+const summaryTemplate = [
+  "**今日完成 (0)**：暂无记录",
+  "**进行中 (0)**：无",
+  "**今日速记 (0)**：待整理 0 条",
+  "**核心推进 / 卡点**：",
+  "**明日计划 (0)**：待补充",
+];
+
+// Old summaries may contain hand-edited plans, prose and code samples.
+// Refresh generated memo counts only, plus untouched placeholders on request.
+function refreshSummaryLines(lines: string[], generated: string[], fillPlaceholders = false): string[] {
+  const memoStats = /^\*\*今日速记 \(\d+\)\*\*：待整理 \d+ 条$/;
+  const newStats = generated.find(line => memoStats.test(line));
+  let fence = "";
+  return lines.map(line => {
+    const marker = line.trim().match(/^(`{3,}|~{3,})/)?.[0];
+    if (marker) {
+      if (!fence) fence = marker;
+      else if (marker.startsWith(fence)) fence = "";
+      return line;
+    }
+    if (fence) return line;
+    if (newStats && memoStats.test(line)) return newStats;
+    if (fillPlaceholders && summaryTemplate.includes(line)) {
+      const prefix = line.split(" (")[0];
+      return generated.find(candidate => candidate.startsWith(prefix)) ?? line;
+    }
+    return line;
+  });
+}
+
 class DailySummaryEditModal extends Modal {
   #h: XpkmSuiteHost;
   #tp: string;
@@ -488,16 +525,8 @@ class DailySummaryEditModal extends Modal {
     });
     const contentEl = openGuardedModal(this, `✨ 每日总结 · ${this.#dt}`);
     const existing = this.#doc?.days.find((d) => d.date === this.#dt)?.summaries[0];
-    const draftLines =
-      existing?.bodyLines ??
-      (this.#doc
-        ? buildDailySummaryDraftLines(this.#doc, this.#dt)
-        : [
-            "**今日完成 (0)**：暂无记录",
-            "**进行中 (0)**：无",
-            "**核心推进 / 卡点**：",
-            "**明日计划 (0)**：待补充",
-          ]);
+    const generated = this.#doc ? buildDailySummaryDraftLines(this.#doc, this.#dt) : summaryTemplate;
+    const draftLines = existing ? refreshSummaryLines(existing.bodyLines, generated) : generated;
     const area = el(contentEl, "textarea", "xpkm-textarea", undefined, { rows: "8" });
     area.value = draftLines.join("\n");
 
@@ -511,11 +540,10 @@ class DailySummaryEditModal extends Modal {
     hint.style.marginTop = "6px";
 
     const actions = div(contentEl, "xpkm-modal-actions");
-    mkBtn(actions, "", "↻ 按当日任务重新汇总", () => {
-      if (this.#doc) {
-        area.value = buildDailySummaryDraftLines(this.#doc, this.#dt).join("\n");
-      }
-    });
+    mkBtn(actions, "", "↻ 补全任务与速记统计", () => {
+      const lines = area.value.trim() ? refreshSummaryLines(area.value.split(/\r?\n/), generated, true) : generated;
+      area.value = lines.join("\n");
+    }, "只填充模板空项和标准速记统计，保留手写内容。清空编辑框后可重新生成完整草稿。");
     mkBtn(actions, "", "取消", () => this.close());
     const expectedExisting = existing?.bodyLines.join("\n");
     mkBtn(actions, "mod-cta", "保存至当日日记末尾", async () => {
@@ -567,6 +595,8 @@ function renderCalendarGrid(
       hasTodo: boolean;
       hasDoing: boolean;
       allDone: boolean;
+      memoCount: number;
+      pendingCount: number;
       hasSummary: boolean;
       headingLine?: number;
       sourcePath?: string;
@@ -579,6 +609,8 @@ function renderCalendarGrid(
         hasTodo: activeTasks.some((t) => t.status === "todo"),
         hasDoing: activeTasks.some((t) => t.status === "doing"),
         allDone: activeTasks.length > 0 && activeTasks.every((t) => t.status === "done"),
+        memoCount: d.memos.length,
+        pendingCount: d.memos.filter((m) => m.pending).length,
         hasSummary: d.summaries.length > 0,
         headingLine: d.headingLine,
         sourcePath: d.sourceFilePath ?? doc.filePath,
@@ -660,9 +692,13 @@ function renderCalendarGrid(
       if (info?.hasTodo) setTip(span(dots, "xpkm-dot is-todo"), "有待办任务");
       if (info?.hasDoing) setTip(span(dots, "xpkm-dot is-doing"), "有进行中任务");
       if (info?.allDone) setTip(span(dots, "xpkm-dot is-done"), "当日任务已全部完成");
+      const memoText = info?.memoCount ? `速记 ${info.memoCount} 条，待整理 ${info.pendingCount} 条` : "";
+      if (memoText) setTip(span(dots, "xpkm-dot is-memo"), memoText);
       if (info?.hasSummary) setTip(span(dots, "xpkm-dot is-summary"), "有每日总结 ✨");
 
-      setTip(cell, `${dateISO}（单击筛选待办，双击打开或按模板创建该轨道当日日记）`);
+      const label = memoText ? `${dateISO} · ${memoText}` : dateISO;
+      cell.setAttr("aria-label", label);
+      setTip(cell, `${label}（单击筛选当日记录，双击打开或按模板创建当日日记）`);
 
       const openOrCreateDiary = async () => {
         const existing = host.tl.findDiaryFileForDate(trackPath, dateISO);
@@ -775,6 +811,95 @@ function render14DayTrendChart(container: HTMLElement, doc: TimelineDocument | n
   }
 }
 
+function formatMemoCount(entries: readonly MemoEntry[]): string {
+  return `速记 ${entries.length} 条 · 待整理 ${entries.filter((m) => m.pending).length} 条`;
+}
+
+function filterMemos(
+  day: TimelineDaySection,
+  tab: TodoFilterTab,
+  tags: readonly string[],
+  matchAll: boolean,
+  query = "",
+): MemoEntry[] {
+  if (tab !== "all" && tab !== "memo") return [];
+  return day.memos.filter((memo) =>
+    matchesSelectedTags(memo.tags, tags, matchAll) &&
+    (!query || [memo.sourceFilePath, memo.timestamp ?? "", ...memo.tags, ...memo.bodyLines]
+      .some((value) => value.toLowerCase().includes(query))),
+  );
+}
+
+export function renderMemoCard(
+  parent: HTMLElement,
+  memo: MemoEntry,
+  host: XpkmSuiteHost,
+  compact: boolean,
+  showDate = false,
+): void {
+  const openMemo = () => void host.go(memo.sourceFilePath, memo.lineNumber);
+  const card = div(parent, `xpkm-memo-card${compact ? " is-compact" : ""}`);
+  const header = div(card, "xpkm-memo-head");
+  setIcon(span(header, "xpkm-memo-icon"), "lightbulb");
+  const label = showDate ? memo.date : "速记";
+  span(header, "xpkm-memo-label", compact && memo.timePart ? `${label} · ${memo.timePart}` : label);
+  for (const tag of memo.tags) {
+    if (tag.toLowerCase() === "#memo" || tag === "#已转待办" || tag === "#待整理") continue;
+    span(header, `xpkm-dtl-cpill ${resolveTagPaletteClass(tag)}`, tag);
+  }
+  const body = div(card, "xpkm-memo-body");
+  for (const line of memo.bodyLines) {
+    const text = stripObsidianNoise(line);
+    if (!text) continue;
+    const bullet = /^[-*+]\s+/.test(text);
+    const row = div(body, bullet ? "xpkm-memo-line is-bullet" : "xpkm-memo-line");
+    renderInlineCodeText(row, text.replace(/^[-*+]\s+/, ""));
+  }
+  setTip(body, `打开 ${memo.sourceFilePath}（第 ${memo.lineNumber + 1} 行）`);
+  on(body, "click", openMemo);
+  const actions = div(card, "xpkm-memo-actions");
+  let busy = false;
+  const update = async (action: "flag" | "unflag" | "todo") => {
+    if (busy) return;
+    busy = true;
+    const controls = qsa<HTMLButtonElement>(actions, "button");
+    controls.forEach((button) => button.disabled = true);
+    try {
+      await host.cfg.whenIdle();
+      if (host.fc() || host.blk(memo.sourceFilePath)) {
+        toast("当前速记受隐私策略保护");
+        return;
+      }
+      const changed = await host.tl.updateMemo(memo, action);
+      if (!changed) {
+        toast("未修改速记，请查看最新原文");
+      } else if (action === "todo") {
+        toast("已添加待办并保留原速记");
+      }
+      host.emit("timeline");
+    } catch {
+      toast("速记更新失败，请查看原文");
+    } finally {
+      busy = false;
+      controls.forEach((button) => button.disabled = false);
+    }
+  };
+  const flag = mkBtn(
+    actions,
+    `xpkm-micro-btn xpkm-memo-flag${memo.pending ? " is-pending" : ""}`,
+    memo.pending ? "待整理" : "标记待整理",
+    () => update(memo.pending ? "unflag" : "flag"),
+    memo.pending ? "取消待整理" : "给这条速记添加 #待整理",
+  );
+  flag.setAttr("aria-pressed", String(memo.pending));
+  if (memo.tags.includes("#已转待办")) {
+    span(actions, "xpkm-memo-converted", "已转待办");
+  } else {
+    mkBtn(actions, "xpkm-micro-btn", "转为待办", () => update("todo"), "创建待办并保留原速记");
+  }
+  mkIconBtn(actions, "xpkm-micro-btn xpkm-memo-source", "arrow-up-right", "查看速记原文", openMemo);
+}
+
 function renderSummaryFeedItem(
   container: HTMLElement,
   summary: SummaryBlock,
@@ -825,7 +950,7 @@ function renderFilteredFeed(
   pageState: { page: number; onPageChange: (nextPage: number) => void },
 ): void {
   if (!doc || doc.days.length === 0) {
-    div(container, "xpkm-empty-card", "暂无时间轴记录，在上方输入框按 Enter 即可创建第一条今日待办");
+    div(container, "xpkm-empty-card", "暂无时间轴记录，在上方输入框添加第一条待办或速记");
     return;
   }
 
@@ -843,41 +968,28 @@ function renderFilteredFeed(
     dayFile: string;
     dayLine?: number;
     matchingTasks: TodoTask[];
+    memos: MemoEntry[];
     showSummariesToo: boolean;
-    summaryOnly: boolean;
   }
 
   const eligible: EligibleDayEntry[] = [];
   for (const day of filteredDays) {
     const src = resolveDayConcreteSource(host, trackPath, day, doc.filePath);
-    if (tab === "summary") {
-      if (day.summaries.length > 0) {
-        eligible.push({
-          day,
-          dayFile: src.filePath,
-          dayLine: src.line,
-          matchingTasks: [],
-          showSummariesToo: true,
-          summaryOnly: true,
-        });
-      }
-      continue;
-    }
-
-    const matchingTasks = day.rootTasks.filter((t) => {
+    const memos = filterMemos(day, tab, selectedTags, matchAllTags);
+    const matchingTasks = tab === "memo" || tab === "summary" ? [] : day.rootTasks.filter((t) => {
       if (!matchesSelectedTags(t.tags, selectedTags, matchAllTags)) return false;
       if (tab === "todo" || tab === "doing" || tab === "done") return t.status === tab;
       return t.status !== "cancelled";
     });
-    const showSummariesToo = tab === "all" && selectedTags.length === 0 && day.summaries.length > 0;
-    if (matchingTasks.length > 0 || showSummariesToo) {
+    const showSummariesToo = (tab === "summary" || (tab === "all" && selectedTags.length === 0)) && day.summaries.length > 0;
+    if (matchingTasks.length > 0 || memos.length > 0 || showSummariesToo) {
       eligible.push({
         day,
         dayFile: src.filePath,
         dayLine: src.line,
         matchingTasks,
+        memos,
         showSummariesToo,
-        summaryOnly: false,
       });
     }
   }
@@ -888,9 +1000,9 @@ function renderFilteredFeed(
       container,
       "xpkm-empty-card",
       selectedDate
-        ? `日期 ${selectedDate} 暂无匹配的待办记录`
+        ? `日期 ${selectedDate} 暂无匹配的记录`
         : selectedWeek
-          ? `${selectedWeek} 暂无匹配的待办记录`
+          ? `${selectedWeek} 暂无匹配的记录`
           : "当前筛选条件下没有匹配的记录",
     );
     if (hasFilter) {
@@ -945,14 +1057,9 @@ function renderFilteredFeed(
     });
   };
 
-  for (const { day, dayFile, dayLine, matchingTasks, showSummariesToo, summaryOnly } of paged.items) {
+  for (const { day, dayFile, dayLine, matchingTasks, memos, showSummariesToo } of paged.items) {
     const dayBox = div(container, "xpkm-feed-day");
     addDayHead(dayBox, dayFile, day.date, dayLine);
-
-    if (summaryOnly) {
-      for (const s of day.summaries) renderSummaryFeedItem(dayBox, s, dayFile, host);
-      continue;
-    }
 
     for (const task of matchingTasks) {
       const item = div(dayBox, `xpkm-feed-task is-${task.status}`);
@@ -968,6 +1075,7 @@ function renderFilteredFeed(
         renderSubtaskHierarchy(el(item, "ul", "xpkm-subtask-tree"), task.children, host);
       }
     }
+    for (const memo of memos) renderMemoCard(dayBox, memo, host, true);
     if (showSummariesToo) {
       for (const s of day.summaries) renderSummaryFeedItem(dayBox, s, dayFile, host);
     }
@@ -1105,15 +1213,7 @@ export class XpkmTimelinePageView extends ItemView {
       const s = state as Record<string, unknown>;
       if (typeof s.track === "string" && s.track.trim()) this.#track = s.track.trim();
       if (typeof s.period === "string" && s.period.trim()) this.#period = s.period.trim();
-      if (
-        s.tab === "all" ||
-        s.tab === "todo" ||
-        s.tab === "doing" ||
-        s.tab === "done" ||
-        s.tab === "summary"
-      ) {
-        this.#tab = s.tab;
-      }
+      if (isTodoFilterTab(s.tab)) this.#tab = s.tab;
       if (typeof s.page === "number" && Number.isFinite(s.page) && s.page >= 1) {
         this.#page = Math.floor(s.page);
       }
@@ -1278,7 +1378,7 @@ export class XpkmTimelinePageView extends ItemView {
     div(titleBox, "xpkm-eyebrow", `DYNAMIC TIMELINE · ${describeSplitPeriodMode(host.s.timelineSplitPeriod)}`);
     el(titleBox, "h2", "xpkm-dtl-title", `${trCfg?.label ?? track} · 动态聚合时间轴`);
 
-    const metaRow = div(titleBox, "xpkm-dtl-meta-row");
+    const metaRow = div(hero, "xpkm-dtl-meta-row");
     const rootBadge = span(metaRow, "xpkm-dtl-meta-pill", `📂 落盘 ${diaryRoot}/`);
     setTip(rootBadge, `聚合扫描路径：${trackPaths.join(" + ")}`);
     const allRoot = doc?.allRootTasks ?? [];
@@ -1289,31 +1389,31 @@ export class XpkmTimelinePageView extends ItemView {
     span(metaRow, "xpkm-dtl-meta-pill is-todo", `待办 ${todoCnt}`);
     span(metaRow, "xpkm-dtl-meta-pill is-doing", `进行中 ${doingCnt}`);
     span(metaRow, "xpkm-dtl-meta-pill is-done", `已完成 ${doneCnt}`);
+    span(metaRow, "xpkm-dtl-meta-pill is-memo", formatMemoCount(doc?.allMemos ?? []));
 
-    const heroControls = div(heroTop, "xpkm-dtl-hero-controls");
-    renderTrackSegmented(heroControls, host, track, {
+    renderTrackSegmented(heroTop, host, track, {
       onSelect: (picked) => {
         this.#track = picked.id;
         this.#period = "all";
         this.#activeTags = [];
         this.#page = 1;
         host.st.update({ activeTrack: picked.id });
+        host.emit("timeline");
         (this.leaf as unknown as { updateHeader?: () => void }).updateHeader?.();
-        void this.#reloadData();
       },
     });
 
-    const actRow = div(heroControls, "xpkm-dtl-actions");
+    const actRow = div(heroTop, "xpkm-dtl-actions");
     const composeBtn = mkBtn(
       actRow,
       `xpkm-micro-btn ${this.#showComposer ? "is-active" : "mod-cta"}`.trim(),
-      this.#showComposer ? "▴ 收起速记" : "+ 记一笔",
+      this.#showComposer ? "收起输入" : "+ 记一笔",
       () => {
         this.#showComposer = !this.#showComposer;
         this.#syncComposerSlot(track, trackPath, todayISO, doc?.allTags ?? []);
         this.#renderHeaderAndFilters();
       },
-      `写入今日 (${todayISO}) #todo 到 ${diaryRoot}/`,
+      `在 ${diaryRoot}/ 记录今日待办或速记（${todayISO}）`,
     );
     composeBtn.setAttr("type", "button");
 
@@ -1324,7 +1424,7 @@ export class XpkmTimelinePageView extends ItemView {
       () => {
         new DailySummaryEditModal(host, trackPath, todayISO, doc).open();
       },
-      "按当前轨道全量任务汇总编辑今日总结（保存至当日日记末尾）",
+      "按当前轨道待办和速记编辑今日总结（保存至当日日记末尾）",
     );
 
     mkBtn(
@@ -1388,13 +1488,7 @@ export class XpkmTimelinePageView extends ItemView {
 
     const secondRow = div(filterCard, "xpkm-dtl-filter-row");
     const tabsBar = secondRow.createDiv({ cls: "xpkm-tabs-bar xpkm-dtl-tabs", attr: { role: "tablist" } });
-    for (const [id, label] of [
-      ["all", "全部"],
-      ["todo", "待办"],
-      ["doing", "进行中"],
-      ["done", "已完成"],
-      ["summary", "总结"],
-    ] as [TodoFilterTab, string][]) {
+    for (const [id, label] of TIMELINE_TABS) {
       const b = mkBtn(tabsBar, `xpkm-tab-btn ${this.#tab === id ? "is-active" : ""}`, label, () => {
         this.#tab = id;
         this.#page = 1;
@@ -1409,7 +1503,7 @@ export class XpkmTimelinePageView extends ItemView {
     setIcon(span(searchBox, "xpkm-dtl-search-icon"), "search");
     const searchInp = el(searchBox, "input", "xpkm-dtl-search-input", undefined, {
       type: "text",
-      placeholder: "筛选任务内容、来源笔记或 #标签…",
+      placeholder: "搜索待办、速记、来源或 #标签…",
       value: this.#query,
       spellcheck: "false",
     });
@@ -1472,6 +1566,10 @@ export class XpkmTimelinePageView extends ItemView {
             s0,
             s1,
             ok: () => void this.#reloadData(),
+            cd: (backDraft, start, end, finalTrack) => {
+              if (this.#closed || this.#h.fc() || this.#h.blk(getTrackFilePath(this.#h, finalTrack))) return;
+              if (this.#composerTrack === finalTrack) this.#composer?.w(backDraft, start, end);
+            },
           }).open();
         },
       });
@@ -1489,7 +1587,7 @@ export class XpkmTimelinePageView extends ItemView {
       div(
         stream,
         "xpkm-empty-card",
-        "当前轨道暂无日期记录，点击右上「+ 记一笔」即可自动在 diary/ 下创建今日单日文件并记录待办。",
+        "当前轨道暂无记录，点击右上「+ 记一笔」即可在今日日记中添加待办或速记。",
       );
       return;
     }
@@ -1517,6 +1615,7 @@ export class XpkmTimelinePageView extends ItemView {
       dayFile: string;
       dayLine?: number;
       entryItems: FilteredEntryItem[];
+      memos: MemoEntry[];
       summaries: SummaryBlock[];
     }
 
@@ -1541,11 +1640,18 @@ export class XpkmTimelinePageView extends ItemView {
           (s) => !qLow || s.title.toLowerCase().includes(qLow) || s.bodyLines.some((l) => l.toLowerCase().includes(qLow)),
         );
         if (sums.length > 0) {
-          eligible.push({ day, dayFile: src.filePath, dayLine: src.line, entryItems: [], summaries: sums });
+          eligible.push({ day, dayFile: src.filePath, dayLine: src.line, entryItems: [], memos: [], summaries: sums });
         }
         continue;
       }
 
+      const memos = filterMemos(day, this.#tab, this.#activeTags, this.#tagMatchAll, qLow);
+      if (this.#tab === "memo") {
+        if (memos.length > 0) {
+          eligible.push({ day, dayFile: src.filePath, dayLine: src.line, entryItems: [], memos, summaries: [] });
+        }
+        continue;
+      }
       const sourceEntries: TimelineEntryGroup[] =
         day.entries && day.entries.length > 0
           ? day.entries
@@ -1586,12 +1692,13 @@ export class XpkmTimelinePageView extends ItemView {
         Boolean(day.hasDiaryProse) &&
         (!qLow || day.date.includes(qLow) || src.filePath.toLowerCase().includes(qLow));
 
-      if (entryItems.length > 0 || sums.length > 0 || pureProseMatch) {
+      if (entryItems.length > 0 || memos.length > 0 || sums.length > 0 || pureProseMatch) {
         eligible.push({
           day,
           dayFile: src.filePath,
           dayLine: src.line,
           entryItems,
+          memos,
           summaries: sums,
         });
       }
@@ -1619,7 +1726,7 @@ export class XpkmTimelinePageView extends ItemView {
     this.#page = paged.page;
 
     const timelineList = div(stream, "xpkm-dtl-cornell-stream");
-    paged.items.forEach(({ day, dayFile, dayLine, entryItems, summaries }, dayIdx) => {
+    paged.items.forEach(({ day, dayFile, dayLine, entryItems, memos, summaries }, dayIdx) => {
       const isLastDay = dayIdx === paged.items.length - 1;
       const daySection = timelineList.createDiv({
         cls: `xpkm-dtl-cday ${isLastDay ? "is-last-day" : ""}`.trim(),
@@ -1633,6 +1740,7 @@ export class XpkmTimelinePageView extends ItemView {
       on(dateBtn, "click", () => void host.go(dayFile, dayLine));
 
       const headMeta = div(head, "xpkm-dtl-cday-meta");
+      if (memos.length) span(headMeta, "xpkm-dtl-meta-pill is-memo", formatMemoCount(memos));
       if (day.hasDiaryProse) {
         const proseChip = mkBtn(
           headMeta,
@@ -1706,7 +1814,7 @@ export class XpkmTimelinePageView extends ItemView {
             }
           }
         }
-      } else if (summaries.length === 0 && day.hasDiaryProse) {
+      } else if (summaries.length === 0 && memos.length === 0 && day.hasDiaryProse) {
         const entryRow = div(daySection, "xpkm-dtl-centry is-tasks-entry");
         const leftCol = div(entryRow, "xpkm-dtl-cleft");
         const tsBtn = el(leftCol, "button", "xpkm-dtl-cts-btn", undefined, { type: "button" });
@@ -1722,6 +1830,18 @@ export class XpkmTimelinePageView extends ItemView {
           "当日包含自由日记随笔记录（未标记 #todo 待办），点击跳转阅读或编辑全文。",
         );
         on(noteHint, "click", () => void host.go(dayFile));
+      }
+
+      for (const memo of memos) {
+        const entryRow = div(daySection, "xpkm-dtl-centry is-memo-entry");
+        const leftCol = div(entryRow, "xpkm-dtl-cleft");
+        const tsBtn = el(leftCol, "button", "xpkm-dtl-cts-btn", undefined, { type: "button" });
+        span(tsBtn, "xpkm-dtl-cts-date", day.date.replace(/-/g, "/"));
+        if (memo.timePart) span(tsBtn, "xpkm-dtl-cts-time", memo.timePart);
+        setTip(tsBtn, "查看速记原文");
+        on(tsBtn, "click", () => void host.go(memo.sourceFilePath, memo.lineNumber));
+        setIcon(div(entryRow, "xpkm-dtl-cnode is-memo"), "lightbulb");
+        renderMemoCard(div(entryRow, "xpkm-dtl-cright"), memo, host, false);
       }
 
       for (const s of summaries) {
@@ -2080,19 +2200,22 @@ export class XpkmTodoTimelineView extends ItemView {
           host.st.update({ todoSelectedDate: null, todoSelectedWeek: null });
           void this.#rb();
         },
-        "取消日期/周次筛选，显示全部待办",
+        "取消日期/周次筛选，显示全部记录",
       );
     }
 
     const allRoot = doc?.allRootTasks ?? [];
+    const allMemos = doc?.allMemos ?? [];
     const kpiRow = div(topBuf, "xpkm-sidebar-kpis");
     for (const [label, val, cls] of [
       ["待办", allRoot.filter((t) => t.status === "todo").length, "is-todo"],
       ["进行中", allRoot.filter((t) => t.status === "doing").length, "is-doing"],
       ["已完成", allRoot.filter((t) => t.status === "done").length, "is-done"],
+      ["速记", allMemos.length, "is-memo"],
       ["总结日", (doc?.days ?? []).filter((d) => d.summaries.length > 0).length, "is-summary"],
     ] as const) {
       const cell = div(kpiRow, `xpkm-mini-kpi ${cls}`);
+      if (cls === "is-memo") setTip(cell, `当前轨道 · ${formatMemoCount(allMemos)}`);
       span(cell, "xpkm-mini-kpi-val", String(val));
       span(cell, "xpkm-mini-kpi-lbl", label);
     }
@@ -2111,6 +2234,8 @@ export class XpkmTodoTimelineView extends ItemView {
       monthTasks.length > 0 ? `${monthPct}% (${monthDone}/${monthTasks.length})` : "— (本月暂无任务)",
     );
     div(div(progBox, "xpkm-progress-track"), "xpkm-progress-fill").style.width = `${monthPct}%`;
+    const monthMemos = allMemos.filter((memo) => memo.date.startsWith(monthPrefix));
+    div(progBox, "xpkm-month-memos", `本月${formatMemoCount(monthMemos)}`);
 
     render14DayTrendChart(topBuf, doc);
 
@@ -2207,13 +2332,7 @@ export class XpkmTodoTimelineView extends ItemView {
     }
 
     const tabsBar = botBuf.createDiv({ cls: "xpkm-tabs-bar", attr: { role: "tablist" } });
-    for (const [id, label] of [
-      ["all", "全部"],
-      ["todo", "待办"],
-      ["doing", "进行中"],
-      ["done", "已完成"],
-      ["summary", "总结"],
-    ] as [TodoFilterTab, string][]) {
+    for (const [id, label] of TIMELINE_TABS) {
       const b = mkBtn(tabsBar, `xpkm-tab-btn ${state.todoActiveTab === id ? "is-active" : ""}`, label, () => {
         host.st.update({ todoActiveTab: id });
         void this.#rb();
@@ -2427,13 +2546,14 @@ function createLiveTimestampClockExtension(
         if (ln <= lastAddedLine || activeLines.has(ln) || fencedLines.has(ln)) continue;
         const lineObj = doc.line(ln);
         if (lineObj.from === lineObj.to) continue;
-        const hit = parseStandaloneTimestampLine(lineObj.text, diaryFallbackDate);
-        if (!hit) continue;
+        const clock = clockPrefix(lineObj.text, diaryFallbackDate);
+        if (!clock) continue;
+        const end = lineObj.from + clock.length;
         builder.add(
           lineObj.from,
-          lineObj.to,
+          end,
           Decoration.replace({
-            widget: new LiveTimestampClockWidget(hit, lineObj.from, lineObj.to, host),
+            widget: new LiveTimestampClockWidget(clock.hit, lineObj.from, end, host),
           }),
         );
         lastAddedLine = ln;
@@ -2475,9 +2595,8 @@ function bindAnnualProgressPostProcessor(host: XpkmSuiteHost, isActive: () => bo
       if (!isInsideCodeContext(field)) continue;
       const keyText = field.querySelector(".inline-field-key")?.textContent?.trim() ?? "";
       const valText = field.querySelector(".inline-field-value")?.textContent?.trim() ?? "";
-      if (/^timeline\d*$/i.test(keyText) && valText.toLowerCase() === "timeline") {
-        field.replaceWith(document.createTextNode(`[${keyText}::${valText}]`));
-      }
+      const literal = literalTimelineField(keyText, valText);
+      if (literal) field.replaceWith(document.createTextNode(literal));
     }
   };
 
@@ -2490,20 +2609,20 @@ function bindAnnualProgressPostProcessor(host: XpkmSuiteHost, isActive: () => bo
 
     const diaryFallback = isDiaryDailyFilePath(ctx.sourcePath) ?? undefined;
     for (const pEl of qsa<HTMLParagraphElement>(elNode, "p")) {
-      if (pEl.children.length === 0) {
-        const hit = parseStandaloneTimestampLine(pEl.textContent ?? "", diaryFallback);
-        if (hit) {
-          pEl.empty();
-          pEl.addClass("xpkm-std-timestamp-p");
-          pEl.appendChild(
-            buildClockTimestampBadge(hit, {
-              onLocate: () => {
-                void host.tlPage({ dateISO: hit.dateISO, focus: true });
-              },
-            }),
-          );
-        }
-      }
+      const lead = pEl.firstChild;
+      if (!lead || lead.nodeType !== Node.TEXT_NODE) continue;
+      const clock = clockPrefix(pEl.textContent ?? "", diaryFallback);
+      if (!clock || clock.length > (lead.nodeValue?.length ?? 0)) continue;
+      // Replace just the leading date/time text. Keep Obsidian's original clickable #tag nodes.
+      (lead as Text).splitText(clock.length);
+      pEl.addClass("xpkm-std-timestamp-p");
+      lead.replaceWith(
+        buildClockTimestampBadge(clock.hit, {
+          onLocate: () => {
+            void host.tlPage({ dateISO: clock.hit.dateISO, focus: true });
+          },
+        }),
+      );
     }
 
     const file = host.af(ctx.sourcePath);

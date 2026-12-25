@@ -2,8 +2,8 @@
 type: note
 status: draft
 created: 2026-12-21 14:14:27
-updated: 2026-12-22 17:17:31
-summary: "待核实草稿：个人知识库 500–3000 语义块量级下，Python struct/memoryview FP32 BLOB 精确点积与 C 扩展加载开销对比。"
+updated: 2026-12-24 22:46:31
+summary: 待核实草稿：个人知识库 500–3000 语义块量级下，Python struct/memoryview FP32 BLOB 精确点积与 C 扩展加载开销对比。
 tags:
   - inbox
   - draft

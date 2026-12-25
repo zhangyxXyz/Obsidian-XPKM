@@ -29,6 +29,19 @@ from xpkm_core.store import WikiStore, connect_sqlite
 
 
 class TestParserChunkerAndClients(unittest.TestCase):
+    def test_obsidian_heading_fragments_preserve_punctuation_and_spaces(self) -> None:
+        doc = (
+            "[读写](#标签-READ、WRITE) [空格](#两个%20参数) [逗号](#标签-READ%EF%BC%8CWRITE)\n"
+            "#### 标签-READ、WRITE\n#### 标签-READ、WRITE\n#### 两个 参数\n"
+        )
+        page = parse_markdown_page("study/example.md", doc)
+        self.assertEqual([h.anchor for h in page.headings], ["标签-readwrite", "标签-readwrite-1", "两个-参数"])
+        self.assertEqual(len(page.links), 3)
+        for link in page.links[:2]:
+            self.assertIn(link.anchor.lower(), page.anchor_set)
+        self.assertNotIn(page.links[2].anchor.lower(), page.anchor_set)
+        self.assertNotIn("标签-read-write", page.anchor_set)
+
     def test_cross_plan_contract_b_obsidian_comments_and_timeline_markers_stripped(self) -> None:
         md = """---
 type: timeline

@@ -1,4 +1,4 @@
-import { App, Platform, PluginSettingTab, Setting, TFile, TFolder, setIcon } from "obsidian";
+import { App, PluginSettingTab, Setting, TFile, TFolder, setIcon } from "obsidian";
 import type { XpkmSuiteHost } from "./context.ts";
 import {
   DEFAULT_BANNER_FOLDERS,
@@ -15,17 +15,21 @@ import {
   type XpkmModule,
 } from "./types.ts";
 import { computeDiaryRootDir } from "./services/timeline-store.ts";
+import { manageDrawio } from "./drawio-client.ts";
+import { DRAWIO_VERSION } from "./drawio-install.ts";
+import { drawingDirectory, drawingFolder } from "./drawio-core.ts";
 import { normalizeVaultPath } from "./utils/markdown.ts";
 import type { LocalInferenceConfigSnapshot } from "./services/local-config.ts";
-import { div, el, mkBtn, on, setTip, span, toast } from "./utils/ui.ts";
+import { desktopRuntime, div, el, mkBtn, on, setTip, span, toast } from "./utils/ui.ts";
 
-type SettingGroupKey = "all" | "appearance" | "timeline" | "media" | "editor" | "system";
+type SettingGroupKey = "all" | "appearance" | "timeline" | "media" | "drawio" | "editor" | "system";
 
 const SETTING_GROUPS: readonly [SettingGroupKey, string][] = [
   ["all", "全部"],
   ["appearance", "外观与目录"],
   ["timeline", "主页与时间轴"],
   ["media", "附件与媒体"],
+  ["drawio", "Draw.io"],
   ["editor", "阅读与写作"],
   ["system", "检索与工作区"],
 ];
@@ -397,6 +401,9 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
         gLbl,
         () => {
           this.#activeGroup = gKey;
+          if (gKey === "drawio") {
+            for (const item of registeredCards) if (item.group === gKey) item.el.open = true;
+          }
           groupTabs.querySelectorAll(".xpkm-tag-chip").forEach((node, idx) => {
             node.toggleClass("is-active", SETTING_GROUPS[idx]?.[0] === gKey);
           });
@@ -544,7 +551,7 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
 
       if (opts.moduleId) {
         const modId = opts.moduleId;
-        const mobileOff = Boolean(opts.desktopOnly && !Platform.isDesktopApp);
+        const mobileOff = Boolean(opts.desktopOnly && !desktopRuntime(host.app));
         const toggleHost = div(summary, "xpkm-setting-card-toggle");
         on(toggleHost, "click", (ev: Event) => ev.stopPropagation());
         const inlineSetting = new Setting(toggleHost);
@@ -1320,8 +1327,8 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
         addText(
           body,
           "默认归档子目录（粘贴弹窗中可随时改选）",
-          "留空存入根目录，支持固定子目录（如 screenshots）或动态变量 {brain}（自动按当前一级知识域分目录，如 @attachments/work/）。",
-          "留空、screenshots 或 {brain}",
+          "留空时 @attachments 按笔记路径分目录，同级 assets 直接存图。可填 shared 或 {brain}/screenshots。截图按笔记名连续编号。",
+          "本文路径、shared 或 {brain}",
           s.imagePasteSubfolder ?? "",
           async (v) => {
             s.imagePasteSubfolder = v.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").trim();
@@ -1394,19 +1401,58 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
     });
 
     createAccordionSection({
+      id: "drawio",
+      group: "drawio",
+      badge: "Draw.io",
+      title: "SVG 插图",
+      desc: "预览和可编辑数据保存在同一份 SVG 中。",
+      keywords: "drawio diagrams.net 绘图 流程图 SVG 保存与插入 新图保存目录 附件 路径 像素 插入宽度 显示与编辑 图表配色 深色 浅色 主题 双击插图编辑 灯箱 新建后打开编辑器 离线编辑器 离线图形编辑器 管理资源 缓存 下载 ZIP",
+      buildBody: body => {
+        mkSet(body, "新图保存目录", "相对于库根目录。留空恢复 @attachments/drawio，不会搬动已有文件。")
+          .addText(txt => {
+            txt.setPlaceholder(drawingFolder).setValue(s.drawioFolder);
+            const commit = async () => {
+              const folder = drawingDirectory(txt.getValue());
+              if (!folder || host.fc() || host.blk(folder)) {
+                txt.setValue(s.drawioFolder);
+                toast("请输入允许访问的库内相对目录");
+                return;
+              }
+              txt.setValue(folder);
+              if (s.drawioFolder !== folder) { s.drawioFolder = folder; await save(); }
+            };
+            txt.inputEl.onblur = () => { void commit(); };
+            txt.inputEl.onkeydown = e => { if (e.key === "Enter" && !e.isComposing) txt.inputEl.blur(); };
+          });
+        addDd(body, "插入宽度", "新插入的图片使用此宽度，窄屏会自动缩小。", [
+          ["0", "原始宽度"], ["320", "320 px"], ["480", "480 px"], ["640", "640 px"], ["800", "800 px"], ["960", "960 px"],
+        ], String(s.drawioWidth), async value => { s.drawioWidth = Number(value); await save(); });
+        addDd<typeof s.drawioTheme>(body, "图表配色", "控制当前库的插图和编辑器。固定色原图保留原有颜色。", [
+          ["auto", "跟随 Obsidian"], ["light", "固定浅色"], ["dark", "固定深色"],
+        ], s.drawioTheme, async value => { s.drawioTheme = value; await save("all"); });
+        if (desktopRuntime(host.app)) {
+          addBool(body, "双击插图编辑", "关闭后可用「编辑 Draw.io 图」命令。", "drawioDoubleClick");
+          addBool(body, "新建后打开编辑器", "仅新建时打开，插入已有图时保持在笔记中。", "drawioEditNew");
+          mkSet(body, "离线编辑器 · " + DRAWIO_VERSION, "下载或导入 ZIP。同一用户的多个库共用 ~/.xpkm/drawio/。")
+            .addButton(btn => btn.setButtonText("管理资源").onClick(() => { void manageDrawio(host); }));
+        }
+      },
+    });
+
+    createAccordionSection({
       id: "image-lightbox",
       group: "media",
       badge: "图片灯箱",
-      title: "阅读视图图片缩放灯箱",
-      desc: "在阅读模式下点击正文插图打开全屏灯箱，支持鼠标滚轮无级缩放与拖拽平移。",
-      keywords: "lightbox zoom image 灯箱 图片 放大 缩放",
+      title: "正文图片画廊",
+      desc: "在阅读视图或实时预览中点击插图，使用缩略图或左右方向键切换，滚轮缩放，拖动平移。按 Esc 关闭。",
+      keywords: "lightbox gallery zoom image 灯箱 画廊 图片 放大 缩放 旋转 缩略图",
       customToggle: {
         getValue: () => Boolean(s.modules["image-tools"]) && Boolean(s.imageLightboxEnabled),
         onChange: async (v) => {
           s.imageLightboxEnabled = v;
           await ensureImageToolsModule(v);
-          await save();
-          toast(v ? "✅ 已启用阅读图片缩放灯箱" : "⏸ 已停用阅读图片缩放灯箱");
+          await save("all");
+          toast(v ? "✅ 已启用正文图片画廊" : "⏸ 已停用正文图片画廊");
         },
       },
     });
@@ -1503,8 +1549,8 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
       group: "editor",
       badge: "MOC 导航",
       title: "MOC 索引页顶部导航栏",
-      desc: "在 INDEX.md 及标注 moc 的索引笔记顶部渲染主页、后退、前进与刷新快捷导航条。",
-      keywords: "moc index navbar 索引 导航栏 INDEX.md",
+      desc: "在 @INDEX.md 及标注 moc 的索引笔记顶部渲染主页、后退、前进与刷新快捷导航条。",
+      keywords: "moc index navbar 索引 导航栏 @INDEX.md",
       customToggle: {
         getValue: () => Boolean(s.modules["editor-qol"]) && s.mocNavBarEnabled !== false,
         onChange: async (v) => {
@@ -1523,11 +1569,13 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
       badge: "写作交互",
       title: "编辑器写作交互增强",
       desc: "复选框三态流转、view-mode 自动视图模式、状态栏路径复制、目录树自动定位与光标记忆。",
-      keywords: "editor checkbox cursor statusbar 写作 复选框 光标 状态栏 窄屏",
+      keywords: "editor checkbox cursor statusbar 写作 复选框 光标 状态栏 窄屏 文件夹 同名笔记 @INDEX MOC Topic Domain 专题",
       buildBody: (body) => {
         addBool(body, "复选框三态点击流转 ([ ] → [/] → [x])", "点击待办复选框按「待办 → 进行中 → 已完成」三态循环。", "threeStateCheckboxClick");
         addBool(body, "在底部状态栏显示当前笔记目录路径 (📁)", "点击状态栏目录路径可一键复制当前笔记完整相对路径。", "showStatusBarPath", "all");
         addBool(body, "切换笔记时自动在左侧目录树定位高亮", "打开笔记后自动展开并定位其所在文件夹（不抢夺当前输入框焦点）。", "autoRevealActiveFile");
+        addBool(body, "双击文件夹名打开目录笔记", "单击保留原生展开和折叠。双击打开本级 @INDEX.md，缺失时即时生成。", "openFolderNoteOnClick");
+        addBool(body, "自动维护 @INDEX.md", "随知识页变更更新目录和日记分期。可用命令「刷新知识库目录 @INDEX.md」补缺。", "autoMaintainIndexes");
         addBool(body, "记忆每篇笔记上次编辑光标与滚动位置", "保存在本机 @local/obsidian-state.json，不污染 Git 仓库。", "rememberCursorPosition");
         addInt(body, "窄屏自动收起左右侧边栏阈值 (px)", "窗口宽度低于该像素值时自动折叠左右侧栏专注阅读写作。", "860", "narrowSidebarWidth", 480, 1920);
       },
@@ -1692,7 +1740,7 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
       desc: "独立配置向量模型与精排模型的 Base URL、模型名与私密 API Key（仅存本机 @local/config.yaml）。",
       keywords: "embedding reranker judge model sk api key 模型 密钥 向量 精排",
       buildBody: (body) => {
-        if (!Platform.isDesktopApp) {
+        if (!desktopRuntime(host.app)) {
           div(body, "xpkm-setting-no-sub", "推理服务配置仅在桌面端启用。");
           return;
         }
@@ -1905,7 +1953,7 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
       desc: "配置本机 Python 解释器与 xpkm.py 脚本路径，桥接混合语义检索、增量索引与知识库体检。",
       keywords: "python cli bridge xpkm.py 检索 索引 体检",
       buildBody: (body) => {
-        if (!Platform.isDesktopApp) {
+        if (!desktopRuntime(host.app)) {
           div(body, "xpkm-setting-no-sub", "本地 Python CLI 桥接仅在桌面端启用。");
           return;
         }
@@ -1916,7 +1964,7 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
         addText(
           body,
           "xpkm.py 脚本路径",
-          "留空时自动探测 <vault>/setup/tools/xpkm/xpkm.py。",
+          "留空时依次查找当前库的 setup/tools/xpkm/xpkm.py 和根目录 xpkm.py。外部脚本需填绝对路径。",
           "留空自动探测",
           cli.xpkmScriptPath ?? "",
           (v) => {

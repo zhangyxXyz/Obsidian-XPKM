@@ -2,7 +2,7 @@
 type: concept
 status: current
 created: 2026-12-10 14:06:19
-updated: 2026-12-24 00:12:54
+updated: 2026-12-25 17:13:31
 summary: XPKM 单文件 SQLite 混合检索与 d3-nano 决策精排原理：零 LLM 成本上下文抬头、CJK 短语分词、RRF 融合与原始分数低置信门控。
 tags:
   - ai
@@ -19,7 +19,7 @@ aliases:
 
 个人知识库规模通常在百篇至数千篇 Markdown（数千个语义块），引入重型独立向量数据库不仅增加后台守护开销，还容易与文档文件状态脱节。本方案在**单个 SQLite 数据库（`@local/wiki.db`）**内闭环了全文、向量、图谱与精排（架构决策背景见 [ADR-001 统一知识库决策](../../shared/decisions/adr-001-unified-xpkm-vault.md)，底层推理端点见 [本地小模型服务架构](../../infra/ai-services/local-llm-architecture.md)，单写者事务模型对照 [设计数据密集型应用读书笔记](../reading/设计数据密集型应用-读书笔记.md)）。
 
-![XPKM 单库混合检索与 d3-nano 精排流水线](../../@attachments/xpkm-retrieval-flow.svg)
+![XPKM 单库混合检索与 d3-nano 精排流水线](../../@attachments/showcase/xpkm-retrieval-flow.svg)
 
 ## 一、零 LLM 成本确定性 Contextual Header
 

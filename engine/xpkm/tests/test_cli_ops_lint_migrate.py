@@ -19,12 +19,60 @@ def _run_cli(args: list[str]) -> int:
         return xpkm.main(args)
 from xpkm_core.config import load_xpkm_context
 from xpkm_core.lint import run_lint
+from xpkm_core.ops import run_read
+from xpkm_core.parser import parse_markdown_page
 from xpkm_core.safety import EXIT_BLOCKED_PATH, EXIT_CHECK_FAILED, EXIT_OK, EXIT_USAGE_OR_CONFIG, detect_eol
 from xpkm_core.search import SearchFilters, execute_query
 from xpkm_core.store import WikiStore
 
 
 class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
+    def test_init_moc_links_preview_and_preservation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp)
+            init_args = ["init", "--vault", tmp, "--json"]
+            self.assertEqual(_run_cli(init_args), EXIT_OK)
+            self.assertEqual(load_xpkm_context(cli_vault=vault).config["vault"]["layout_mode"], "strict")
+            for folder in ("", "infra", "study", "work", "life", "shared", "inbox", "meta"):
+                path = vault / folder / "@INDEX.md"
+                note = path.read_text(encoding="utf-8")
+                page = parse_markdown_page(path.relative_to(vault).as_posix(), note)
+                self.assertEqual(page.frontmatter["cssclasses"], ["moc-index", "noyaml"])
+                self.assertEqual(page.frontmatter["view-mode"], "preview")
+                self.assertEqual(page.frontmatter["tags"], ["moc"])
+                self.assertNotIn("|---", note)
+                if not folder:
+                    self.assertIn("- **[study](study/@INDEX.md)** — ", note)
+                    self.assertIn("Home.md", [link.dst for link in page.links])
+                elif folder == "meta":
+                    self.assertEqual([link.dst for link in page.links], ["meta/knowledge-conventions.md"])
+                else:
+                    self.assertFalse(page.links)
+
+            rename_args = ["rename", "--vault", tmp, "meta/knowledge-conventions.md", "meta/rules.md", "--apply", "--json"]
+            self.assertEqual(_run_cli(rename_args), EXIT_OK)
+            meta = vault / "meta" / "@INDEX.md"
+            self.assertIn("](rules.md)**", meta.read_text(encoding="utf-8"))
+            self.assertEqual(_run_cli(["lint", "--vault", tmp, "--strict", "--check", "--json"]), EXIT_OK)
+            meta.write_text("# Custom directory\n", encoding="utf-8")
+            self.assertEqual(_run_cli(init_args), EXIT_OK)
+            self.assertEqual(meta.read_text(encoding="utf-8"), "# Custom directory\n")
+
+    def test_init_moc_omits_blocked_link_targets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp)
+            (vault / "@local").mkdir()
+            (vault / "@local" / "config.yaml").write_text(
+                'vault:\n  blocked_paths: ["life", "work/@INDEX.md", "meta/knowledge-conventions.md"]\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(_run_cli(["init", "--vault", tmp, "--json"]), EXIT_OK)
+            root = (vault / "@INDEX.md").read_text(encoding="utf-8")
+            self.assertIn("(study/@INDEX.md)", root)
+            self.assertNotIn("(life/@INDEX.md)", root)
+            self.assertNotIn("(work/@INDEX.md)", root)
+            self.assertNotIn("knowledge-conventions.md", (vault / "meta" / "@INDEX.md").read_text(encoding="utf-8"))
+
     def test_cross_plan_contract_a_timeline_query_exclusion_and_lint_whitelist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             vault = Path(tmp)
@@ -32,10 +80,10 @@ class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
 
             # Create a formal work page + an unlinked 4-segment `type: timeline` leaf & 3-segment timeline
             (vault / "work" / "eng").mkdir(parents=True)
-            (vault / "work" / "eng" / "INDEX.md").write_text(
+            (vault / "work" / "eng" / "@INDEX.md").write_text(
                 "# Eng\n| File | Desc |\n|---|---|\n| [deploy.md](deploy.md) | Deploy SOP |\n", encoding="utf-8"
             )
-            (vault / "work" / "INDEX.md").write_text("# Work\n- [eng/](eng/INDEX.md)\n", encoding="utf-8")
+            (vault / "work" / "@INDEX.md").write_text("# Work\n- [eng/](eng/@INDEX.md)\n", encoding="utf-8")
             (vault / "work" / "eng" / "deploy.md").write_text(
                 "---\ntype: sop\nupdated: 2026-12-20\n---\n# Deploy SOP\nDeploy pipeline steps for Kubernetes.\n",
                 encoding="utf-8",
@@ -91,14 +139,14 @@ class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
             self.assertEqual(len(r_explicit_diary["hits"]), 1)
             self.assertEqual(r_explicit_diary["hits"][0]["page_id"], "work/diary/2026-12/2026-12-23.md")
 
-            # 3. `xpkm lint --strict` whitelists `type: timeline` strictly from `orphan-page` AND `hub-unlisted-leaf`,
+            # 3. `xpkm lint --strict` exempts `type: timeline` from `orphan-page`,
             #    while `unindexed-page` still runs unless the timeline page is listed in its directory/domain index!
             lint_res = run_lint(ctx, strict=True)
             tl_exempt_issues = [
                 i
                 for i in lint_res["issues"]
                 if i["page_id"] in ("work/todo-timeline.md", "work/eng/archive/todo-2025.md")
-                and i["rule"] in ("orphan-page", "hub-unlisted-leaf")
+                and i["rule"] == "orphan-page"
             ]
             self.assertEqual(tl_exempt_issues, [])
             tl_unindexed = [
@@ -108,13 +156,77 @@ class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
                 and i["page_id"] in ("work/todo-timeline.md", "work/eng/archive/todo-2025.md")
             ]
             self.assertIn("work/todo-timeline.md", tl_unindexed)
+            self.assertIn("work/eng/archive/todo-2025.md", tl_unindexed)
+            self.assertTrue(any(
+                i["rule"] == "unindexed-page" and i["target"] == "work/diary/2026-12/@INDEX.md"
+                for i in lint_res["issues"]
+            ))
+            (vault / "work" / "@INDEX.md").write_text("# Work\n- [Eng](eng/@INDEX.md)\n- [Diary](diary/@INDEX.md)\n", encoding="utf-8")
+            (vault / "work" / "diary" / "@INDEX.md").write_text("# Diary\n- [Dec](2026-12/@INDEX.md)\n", encoding="utf-8")
+            (vault / "work" / "diary" / "2026-12" / "@INDEX.md").write_text(
+                "# Dec\n- [23](2026-12-23.md)\n", encoding="utf-8",
+            )
+            self.assertFalse(any("/diary/" in i["page_id"] for i in run_lint(ctx)["issues"]))
+
+    def test_historical_records_keep_dates_and_explicit_review_deadlines(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp)
+            self.assertEqual(_run_cli(["init", "--vault", tmp, "--json"]), EXIT_OK)
+            ctx = load_xpkm_context(cli_vault=vault, allow_desktop_fallback=False)
+            for kind in ("diary", "timeline", "note", "sop"):
+                status = "archived" if kind == "note" else "current"
+                (vault / "work" / f"{kind}.md").write_text(
+                    f"---\ntype: {kind}\nstatus: {status}\nupdated: 2000-01-01\nreview_after: 2001-01-01\n"
+                    f"---\n# {kind}\nREVIEW_POLICY_TOKEN\n",
+                    encoding="utf-8",
+                )
+            alerts = [i for i in run_lint(ctx, strict=True)["issues"] if i["rule"] == "stale-updated"]
+            self.assertCountEqual(
+                [(i["page_id"], i["target"]) for i in alerts if i["page_id"].startswith("work/")],
+                [(f"work/{kind}.md", "2001-01-01") for kind in ("diary", "timeline", "note", "sop")]
+                + [("work/sop.md", "2000-01-01")],
+            )
+            WikiStore(ctx).sync_index(incremental=False, compute_embeddings=False)
+            for kind in ("diary", "timeline", "note", "sop"):
+                page_id = f"work/{kind}.md"
+                read = run_read(ctx, page_id)
+                self.assertEqual(read["updated"], "2000-01-01")
+                self.assertEqual(any("stale_updated:" in w for w in read["warnings"]), kind == "sop")
+                self.assertEqual(any("page_status_archived" in w for w in read["warnings"]), kind == "note")
+            for mode in ("tree", "fts"):
+                for page_type in (None, "timeline"):
+                    result = execute_query(
+                        ctx, "REVIEW_POLICY_TOKEN", SearchFilters(mode=mode, page_type=page_type, no_sync=True)
+                    )
+                    kinds = ("timeline", "diary") if page_type else ("note", "sop")
+                    self.assertCountEqual([h["type"] for h in result["hits"]], kinds)
+                    ages = [w.split(": ")[0] for w in result["warnings"] if ": updated " in w]
+                    self.assertEqual(ages, [] if page_type else ["work/sop.md"])
+                    self.assertEqual(any("status is 'archived'" in w for w in result["warnings"]), not page_type)
+
+    def test_fixed_gitlab_backup_directory_is_not_a_workstation_home(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp)
+            self.assertEqual(_run_cli(["init", "--vault", tmp, "--json"]), EXIT_OK)
+            ctx = load_xpkm_context(cli_vault=vault, allow_desktop_fallback=False)
+            (vault / "infra" / "backup.md").write_text(
+                "# Backup\n`/home/git/data/backups`\n/home/git/data/backups/archive.tar\n"
+                "/home/git/data/backups-old\n/home/git/.ssh\n/home/git/data/backups /home/alice/logs\n"
+                "/home/git/data/backups.bak\n/home/git/data/backups\n",
+                encoding="utf-8",
+            )
+            paths = [i for i in run_lint(ctx, strict=True)["issues"] if i["rule"] == "hardcoded-path"]
+            self.assertCountEqual(
+                [(i["line"], i["target"]) for i in paths if i["page_id"] == "infra/backup.md"],
+                [(4, "/home/git/"), (5, "/home/git/"), (6, "/home/alice/"), (7, "/home/git/")],
+            )
 
     def test_all_11_lint_rules_and_lowercase_index_md_protection(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             vault = Path(tmp)
             _run_cli(["init", "--vault", str(vault), "--json"])
 
-            # Lowercase `index.md` MUST be indexed as a normal page on NTFS (unlike uppercase `INDEX.md`!)
+            # Lowercase `index.md` MUST be indexed as a normal page on NTFS (unlike uppercase `@INDEX.md`!)
             (vault / "study" / "cs").mkdir(parents=True)
             (vault / "study" / "cs" / "index.md").write_text(
                 "---\nupdated: 2026-12-20\n---\n# Database B-Tree Index\nB-Tree index internals.\n",
@@ -137,10 +249,10 @@ class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
             # 8. bad-slug
             # 9. wikilink-unconverted
             # 10. depth-limit (> 4 segments in strict)
-            # 11. hub-unlisted-leaf (4-segment leaf unlisted in Topic Hub in strict)
+            # 11. unlinked-index (a Domain index missing from its Brain index)
             (vault / "infra" / "net").mkdir(parents=True)
-            (vault / "infra" / "net" / "INDEX.md").write_text("# Net\n- [hub.md](hub.md)\n", encoding="utf-8")
-            (vault / "infra" / "INDEX.md").write_text("# Infra\n- [net/](net/INDEX.md)\n", encoding="utf-8")
+            (vault / "infra" / "net" / "@INDEX.md").write_text("# Net\n- [hub.md](hub.md)\n", encoding="utf-8")
+            (vault / "infra" / "@INDEX.md").write_text("# Infra\n", encoding="utf-8")
             (vault / "infra" / "net" / "hub.md").write_text(
                 "---\ntype: index\nupdated: 2020-01-01\n---\n"
                 "# Hub\n## Sec\n## Sec\n"
@@ -177,11 +289,30 @@ class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
                 "bad-slug",
                 "wikilink-unconverted",
                 "depth-limit",
-                "hub-unlisted-leaf",
+                "unlinked-index",
             }
             self.assertEqual(expected_11 - triggered_rules, set())
             # CLI `xpkm lint --strict --check` must return exit code 1!
             self.assertEqual(_run_cli(["lint", "--vault", str(vault), "--strict", "--check", "--json"]), EXIT_CHECK_FAILED)
+
+    def test_legacy_hub_rename_requires_choice_and_supports_page_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp)
+            self.assertEqual(_run_cli(["init", "--vault", tmp]), EXIT_OK)
+            domain = vault / "study" / "graphics"
+            topic = domain / "rendering"
+            topic.mkdir(parents=True)
+            original = "# Overview\nA useful detail. [Leaf](rendering/pbr.md)\n"
+            (domain / "rendering.md").write_text(original, encoding="utf-8")
+            (topic / "pbr.md").write_text("# Leaf\n[See](../rendering.md#overview)\n", encoding="utf-8")
+            args = ["rename", "--vault", tmp, "study/graphics/rendering.md", "study/graphics/overview.md", "--apply"]
+            self.assertEqual(_run_cli(args), EXIT_USAGE_OR_CONFIG)
+            self.assertEqual(_run_cli(args + ["--page-only", "--with-children"]), EXIT_USAGE_OR_CONFIG)
+            self.assertEqual(_run_cli(args + ["--page-only"]), EXIT_OK)
+            self.assertEqual((domain / "overview.md").read_text(encoding="utf-8"), original)
+            self.assertFalse((domain / "rendering.md").exists())
+            self.assertIn("(../overview.md#overview)", (topic / "pbr.md").read_text(encoding="utf-8"))
+            self.assertFalse((domain / "overview").exists())
 
     def test_fix_rename_clip_home_log_status_doctor_migrate_and_mcp(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -193,9 +324,9 @@ class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
             (vault / "sop").mkdir(exist_ok=True)
             (vault / "sop" / "assets").mkdir(exist_ok=True)
             (vault / "sop" / "assets" / "diag.png").write_bytes(b"\x89PNG\r\n\x1a\nfake")
-            (vault / "sop" / "INDEX.md").write_bytes(b"# SOP\r\n\r\n| File | Desc |\r\n|---|---|\r\n| [old-guide.md](old-guide.md) | Guide |\r\n")
+            (vault / "sop" / "@INDEX.md").write_bytes(b"# SOP\r\n\r\n| File | Desc |\r\n|---|---|\r\n| [old-guide.md](old-guide.md) | Guide |\r\n")
             (vault / "sop" / "old-guide.md").write_bytes(
-                b"---\r\nsummary: Guide\r\n---\r\n# Old Guide   \r\n\r\n\r\n\r\nSee ![d](assets\\diag.png) and [idx](INDEX.md#sop)   \r\n```sh\r\necho 'keep   '   \r\n\r\n\r\n```\r\nEnd"
+                b"---\r\nsummary: Guide\r\n---\r\n# Old Guide   \r\n\r\n\r\n\r\nSee ![d](assets\\diag.png) and [idx](@INDEX.md#sop)   \r\n```sh\r\necho 'keep   '   \r\n\r\n\r\n```\r\nEnd"
             )
             (vault / "work" / "caller.md").write_bytes(
                 b"# Caller\r\nJump to [guide](../sop/old-guide.md#old-guide).\r\n"
@@ -258,6 +389,8 @@ class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
             (legacy / "@template").mkdir(parents=True)
             (legacy / "@template" / "tpl.md").write_text("# Template\n", encoding="utf-8")
             (legacy / "Notes").mkdir(parents=True)
+            (legacy / "Notes" / "INDEX.md").write_text("# Overview\n", encoding="utf-8")
+            (legacy / "@INDEX.md").write_text("# Root\n[Notes](Notes/INDEX.md#overview)\n", encoding="utf-8")
             (legacy / "Images").mkdir(parents=True)
             (legacy / "Images" / "Arch Diagram.png").write_bytes(b"\x89PNG\r\n\x1a\nimg")
             (legacy / "Notes" / "My Topic & Guide (2026).md").write_text(
@@ -288,6 +421,8 @@ class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
             )
             self.assertFalse((mig_out / "@example").exists())
             self.assertFalse((mig_out / "@template").exists())
+            self.assertTrue((mig_out / "notes" / "@INDEX.md").is_file())
+            self.assertIn("[Notes](notes/@INDEX.md#overview)", (mig_out / "@INDEX.md").read_text(encoding="utf-8"))
             self.assertTrue((mig_out / "notes" / "my-topic-and-guide-2026.md").is_file())
             self.assertTrue((mig_out / "notes" / "my-topic-and-guide-2026-2.md").is_file())
             diary_mig = (mig_out / "diary" / "2026-12-22.md").read_text(encoding="utf-8")

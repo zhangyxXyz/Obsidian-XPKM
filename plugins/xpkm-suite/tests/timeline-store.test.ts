@@ -738,6 +738,18 @@ test("diary/<period>/YYYY-MM-DD.md sharding preserves freeform diary prose, keep
     "Only #todo-anchored tasks are extracted; non-todo diary bullets are ignored",
   );
 
+  // A root under a legacy timestamp remains a root after rollover into an existing list.
+  const prev = "work/diary/2026-12/2026-12-22.md";
+  files.set(prev, files.get(prev) + "\n## MEMO\n- 09:20 #todo\n\t- [ ] 跨日事项\n\t\t- [ ] 子项\n");
+  store.invalidateCache(prev);
+  assert.equal(await store.rolloverUnfinished("work", "2026-12-23"), 1);
+  const carried = (await store.readDocument("work"))?.days.find(d => d.date === "2026-12-23")
+    ?.rootTasks.find(t => t.cleanText === "跨日事项");
+  assert.equal(carried?.children[0]?.cleanText, "子项");
+  assert.ok(files.get(prev)?.includes("- 09:20 #todo"));
+  assert.equal(await store.quickAddTask("work", "- 10:12 #todo", { dateISO: "2026-12-24" }), false);
+  assert.equal(files.has("work/diary/2026-12/2026-12-24.md"), false);
+
   // 4. Switch splitPeriod from 'month' -> 'quarter' -> auto-reorganizes existing diary files!
   activePeriod = "quarter";
   const reorgQ = await store.reorganizeTimelineToDiary("work", "quarter");
@@ -768,6 +780,8 @@ test("onlyDiary restricts primary directory to diary/ while exempting additional
   );
 
   const files = new Map<string, string>([
+    ["work/diary/@INDEX.md", "# 日记\n## 示例 #todo\n- [ ] 索引页示例"],
+    ["work/diary/2026-12/@INDEX.md", "# 十二月\n## 示例 #todo\n- [ ] 月份索引示例"],
     [
       "work/diary/2026-12/2026-12-23.md",
       [
@@ -844,6 +858,8 @@ test("onlyDiary restricts primary directory to diary/ while exempting additional
     strictDoc?.allRootTasks.map((t) => t.cleanText),
     ["日记目录中的正式待办"],
   );
+  const timelineDoc = await store.readDocument(["work/todo-timeline.md"]);
+  assert.deepEqual(timelineDoc?.allRootTasks.map(t => t.cleanText), ["日记目录中的正式待办"]);
 
   // With appended exempted folder `work/project-aurora`: aggregates diary + exempted folder, still ignores `work/architecture`
   const exemptedDoc = await store.readDocument(
@@ -862,6 +878,87 @@ test("onlyDiary restricts primary directory to diary/ while exempting additional
   );
 });
 
+const diaryListPath = "study/diary/2025-04/2025-04-05.md";
+const parseDiaryList = (raw: string) => parseTimelineDocument(raw, diaryListPath, {
+  strictTodoAnchor: true,
+  allowPlainTodoLists: true,
+});
+
+test("diary metadata bullets alone never create tasks", () => {
+  for (const raw of ["- #todo", "- 02:13 #todo", "- 02:19:17 #todo #学习", "#todo\n- 02:23:35"]) {
+    const doc = parseDiaryList(raw);
+    assert.equal(doc.allTasks.length, 0, raw);
+    assert.equal(doc.allRootTasks.length, 0, raw);
+  }
+});
+
+test("a later time resets local tags; explicit legacy re-anchoring preserves the original task", () => {
+  const legacy = "- 02:19:17 #todo\r\n- 02:23:35\r\n\t- [x] 核对示例";
+  assert.equal(parseDiaryList(legacy).allTasks.length, 0);
+  const raw = legacy.replace("02:23:35", "02:23:35 #todo");
+  const doc = parseDiaryList(raw);
+  assert.equal(doc.allTasks.length, 1);
+  assert.equal(doc.allRootTasks.length, 1);
+  const [task] = doc.allRootTasks;
+  assert.equal(task.cleanText, "核对示例");
+  assert.equal(task.status, "done");
+  assert.equal(task.depth, 0);
+  assert.deepEqual(task.tags, ["#todo"]);
+  assert.equal(task.timestamp, "2025-04-05 02:23:35");
+  assert.deepEqual(doc.days[0].entries.map(e => e.timePart), ["02:23:35"]);
+  assert.equal(task.lineNumber, 2);
+  assert.deepEqual(task.locator.parentFingerprints, []);
+  const edit = applyTaskStatusTransition(raw, diaryListPath, task.locator, " ", "2025-04-05");
+  assert.equal(edit.content, raw.replace("[x]", "[ ]"), "write back the checkbox only");
+});
+
+test("minute precision and tag-only bullets supply time and labels without swallowing real subtasks", () => {
+  for (const header of ["- #todo #学习\n- 02:13", "- 02:13 #todo #学习"]) {
+    const doc = parseDiaryList(header + "\n  - [/] 整理笔记\n    - [x] 核对插图\n  - [ ] 归档");
+    assert.deepEqual(doc.allRootTasks.map(t => [t.cleanText, t.status, t.depth]), [
+      ["整理笔记", "doing", 0], ["归档", "todo", 0],
+    ]);
+    assert.equal(doc.allTasks.length, 3);
+    assert.equal(doc.allRootTasks[0].children[0].cleanText, "核对插图");
+    assert.equal(doc.allRootTasks[0].children[0].depth, 1);
+    for (const task of doc.allTasks) {
+      assert.equal(task.timestamp, "2025-04-05 02:13:00");
+      assert.deepEqual(task.tags, ["#todo", "#学习"]);
+    }
+  }
+});
+
+test("ordinary tasks with words alongside tags or times still appear in the sidebar", () => {
+  const doc = parseDiaryList("#todo\n- 普通列表项\n- 02:13 核对目录\n- #todo 完成复查\n- [ ] 02:20 提交记录");
+  assert.deepEqual(doc.allRootTasks.map(t => t.cleanText), [
+    "普通列表项", "02:13 核对目录", "#todo 完成复查", "02:20 提交记录",
+  ]);
+});
+
+test("only an explicit todo scope turns diary entries into tasks", () => {
+  const doc = parseDiaryList("- 10:00\n  - [ ] 普通备忘\n- 10:15 #todo\n  - [ ] 复习\n## 随记\n- 10:20\n  - [ ] 个人记录");
+  assert.deepEqual(doc.allTasks.map(t => t.cleanText), ["复习"]);
+});
+
+test("quick add consumes MEMO markers without creating empty tasks or time groups", () => {
+  const options = { filePath: diaryListPath };
+  const add = (input: string) => applyQuickAddTask("## MEMO\n", "2025-04-05", input, options);
+  assert.equal(add("- 10:15 #todo\n- 10:20").mutated, false);
+  const doc = parseDiaryList(add("- 10:15 #todo #示例\n- 10:20\n\t- [x] 复查").content);
+  assert.equal(doc.allTasks.length, 1);
+  assert.equal(doc.allTasks[0].timestamp, "2025-04-05 10:20:00");
+  assert.equal(doc.allTasks[0].status, "done");
+  assert.deepEqual(doc.allTasks[0].tags, ["#todo"]);
+});
+
+test("equal text at different times can be edited safely, identical siblings remain ambiguous", () => {
+  const raw = "#todo\n- 10:10\n  - [ ] 巡检\n- 10:30\n  - [ ] 巡检";
+  const second = parseDiaryList(raw).allRootTasks[1];
+  const edit = (text: string) => applyTaskStatusTransition(text, diaryListPath, second.locator, "/");
+  assert.equal(edit(raw).content, raw.replace("10:30\n  - [ ]", "10:30\n  - [/]"));
+  assert.equal(edit(raw + "\n  - [ ] 巡检").mutated, false);
+});
+
 test("multi-timestamp diary blocks append to last block without timestamp, create new block with timestamp, sort chronologically, and support Ctrl multi-tag & diary template", async () => {
   // 1. Composer timestamp snippet insertion (empty, on pure #tag line -> below #tag, or mid-list)
   const insEmpty = insertComposerTimestampSnippet("", 0, 0, "2026-12-23 09:30:15");
@@ -878,7 +975,7 @@ test("multi-timestamp diary blocks append to last block without timestamp, creat
   );
   assert.equal(insMid.value, "- [ ] 上午第一项\n\n2026-12-23 15:40:22\n- [ ] ");
 
-  // 2. Multi-timestamp quickAdd: writes `#tag` ABOVE `timestamp`, skips empty `- [ ] ` template placeholder,
+  // 2. Write local tags on the timestamp and skip empty template placeholders,
   // and sorts BOTH `entries` AND same-day `day.rootTasks` chronologically ascending!
   const diaryPath = "work/diary/2026-12/2026-12-23.md";
   let content = [
@@ -909,8 +1006,8 @@ test("multi-timestamp diary blocks append to last block without timestamp, creat
   });
   content = r1.content;
   assert.ok(
-    content.indexOf("#todo #工作日志") < content.indexOf("2026-12-23 00:21:01"),
-    "Writes #tag line ABOVE timestamp line",
+    content.includes("\n2026-12-23 00:21:01 #工作日志\n") && !content.includes("#todo #工作日志"),
+    "Writes local tags on the timestamp and removes redundant #todo",
   );
   assert.ok(!/^\s*-\s+\[\s\]\s*$/m.test(content), "Cleans empty `- [ ] ` placeholder on quickAdd");
 
@@ -941,7 +1038,7 @@ test("multi-timestamp diary blocks append to last block without timestamp, creat
   const entries = parsed.days[0].entries;
   assert.equal(entries.length, 3, "Splits into 3 distinct timestamp entries");
   assert.equal(entries[0].timePart, "00:15:00", "Chronologically sorted: 00:15:00 comes first");
-  assert.deepEqual(entries[0].tags, ["#todo", "#xpkm"], "Preserves #tag line placed ABOVE timestamp");
+  assert.deepEqual(entries[0].tags, ["#todo", "#xpkm"], "Merges standalone and local tags");
   assert.deepEqual(entries[0].rootTasks.map((t) => t.cleanText), ["早上补记的任务"]);
   assert.equal(entries[1].timePart, "00:21:01", "00:21:01 comes second");
   assert.deepEqual(entries[1].tags, ["#todo", "#工作日志"]);

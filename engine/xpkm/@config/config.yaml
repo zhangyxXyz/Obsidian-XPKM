@@ -17,7 +17,7 @@ vault:
     - "setup/tools"
     - "setup/obsidian"
   exclude_root_files: ["Home.md"]
-  index_filenames: ["INDEX.md"]    # Exact case match (protects lowercase index.md on NTFS)
+  index_filenames: ["@INDEX.md"]    # Exact case match (protects lowercase index.md on NTFS)
   ignore_globs: ["*.sync-conflict*", ".fnos*", ".DS_Store", "Thumbs.db"]
 
 home:

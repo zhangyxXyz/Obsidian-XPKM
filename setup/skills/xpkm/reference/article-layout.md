@@ -1,0 +1,81 @@
+# 文章编排与样式选择
+
+先用一句话回答读者最关心的问题，再按[页面用途](type-guides.md)排章节。用标题写明对象和动作，让搜索结果、手机目录和纯文本都能读懂。已有清晰的段落和列表可以原样保留。只有当读者需要停下来判断、对照或验证时，再选相应的提示框或卡片。
+
+## 从读者要做的事选结构
+
+| 读者的问题 | 正文怎么排 | 适合单独标出的内容 |
+| --- | --- | --- |
+| 这个概念什么时候成立 | 定义、最小例子、反例 | `[!warning]` 写容易忽略的成立条件，`[!question]-` 藏练习答案 |
+| 谁负责这一步 | 先写主流程，再用对象、职责、作用范围三列对照 | `[!infobox]+` 放一组常查属性 |
+| 怎么照做并验证 | 前置条件、有序步骤、预期结果、失败时的恢复办法 | `[!example]+` 展示一次完整输入与输出，`[!tip]` 放可选捷径 |
+| 为什么没有发生预期结果 | 按症状、检查、下一步逐行排查 | `[!note]` 交代版本和已验证环境，`[!danger]` 提醒不可逆操作 |
+| 看完需要记住什么 | 先写结论，再给依据和边界，保留来源 | `[!summary]` 提炼多段共同结论，`[!quote]` 只放有出处的短引文 |
+
+### Obsidian 原生提示框
+
+写成 `> [!note] 标题`，后续每行连同空行都加 `>`。右方括号后紧接 `+` 可折叠且默认展开，`-` 默认收起，省略符号则常显。把安全条件和关键结论放在可见位置。原生折叠适合触屏和桌面。
+
+```markdown
+> [!warning] 状态切换需要满足两个条件
+> 检查当前状态是否激活，再确认事件由绑定的对象发出。
+
+> [!question]- 切换之前发送的事件会自动重放吗？
+> 只有在系统显式缓存并重新投递时才会重放。
+```
+
+### XPKM 主题的局部样式
+
+- **资料卡和书卡**用 `[!infobox]+` 或 `[!bookinfo]+`。封面下接两列属性，长解释留在正文。宽屏侧栏可用 `[!infobox|notitle right 45%]+`，`notitle` 会隐藏标题栏，正文中要保留名称。
+- **复习卡**可用 `[!cloze]` 并把题干写在框外，或用 `[!hibox]` 放短提示。遮罩依赖悬停或焦点，手机优先原生折叠问答。
+- **小型看板**用 `[!kanban]+`，一级列表作列名，二级列表作条目。彩色便签如 `[!stickies3|yellow]` 适合短摘录，保留文字标签。并排便签的 `ad-flex` 围栏及旧式 `ad-kanban` 需要 XPKM Suite 的 M6。
+- **图集和表格**用 `[!example|noborder grid]+` 自动排图，连续横向图带可用 `[!example|nowrap]`。短数值表可放进 `[!blank|wideTable centerAlign]`，边界条件多的表格优先拆段或改成列表。
+
+```markdown
+> [!infobox]+ 运行范围
+>
+> | 对象 | 在哪里可用 |
+> | --- | --- |
+> | GameMode | 权威端 |
+> | GameState | 服务端与接收复制的客户端 |
+```
+
+## 代码、流程和插图
+
+- 代码围栏标语言，说明运行前提、输入和可观察结果。示意代码或尚未运行的例子标明状态。短术语用行内代码。可用 `写法 ==定义==` 或 `写法 **==结论==**` 局部高亮。展示以等号开头的语法时用前缀或围栏，避免 Dataview 解析。
+- 状态机、调用链、依赖图用 Obsidian 的 `mermaid` 围栏。节点标签写对象，连线写关系或触发条件。长链优先自上而下，图边用一句话说明走向。需要后续手工编辑时，XPKM Suite 桌面端可用 Draw.io，保留 `.drawio.svg` 的可编辑数据，手机端用预览。
+
+```mermaid
+flowchart TD
+    A[等待] -->|计时结束| B[监听输入]
+    B -->|收到确认事件| C[完成]
+```
+
+- 按[链接规范](conventions.md)在 `@attachments/` 下镜像笔记路径，去掉 `.md` 后作为专属目录。`study/cs/unreal-engine/states.md` 可写 `![状态路径|center|75%|diagram](../../../@attachments/study/cs/unreal-engine/states/transition.png)`。M9 的 `diagram` 为透明图加衬底。多篇共用同一张图时复用已有路径。`banner` 和 `cover_local` 填库根路径。外链默认保留普通链接，M11 的 `|embed` 预览需要网络。
+
+## 整页布局只在需要时启用
+
+把 `cssclasses` 合入原有 YAML，保留已有字段和可共存的类。下表是 XPKM 主题的页面级样式，部分效果只在阅读视图生效。
+
+| 用途 | 属性写法与边界 |
+| --- | --- |
+| 阅读时隐藏属性栏 | `cssclasses: [noyaml]`，编辑时仍能看到属性 |
+| 导航和分组 | `cssclasses: [moc-index, gridlist]` 分别作用于带内部链接的顶层列表和嵌套列表。`@INDEX.md` 仍用普通列表，只列直属内容 |
+| 分列或紧凑条目 | `cssclasses: [kanban]` 把顶层列表排成卡片，避免和 `moc-index` 混用。`cssclasses: [list2table]` 适合短条目 |
+| 连续短段落 | `cssclasses: [two-columns]` 或 `cssclasses: [three-columns]`。长代码和跨栏图表保留单栏 |
+| 查询结果卡片 | `cssclasses: [cards]` 或 `cssclasses: [zettelkasten]` 作用于 Dataview 表格。普通表格保持原样。Dataview 不遵循 XPKM 的 `blocked_paths`，受限内容优先写静态列表 |
+| 时间轴 | `cssclasses: [timeline]` 或 `cssclasses: [thino-timeline]` 配合 `[!thino]` 标时间。日记写入遵循[日记规则](diary.md) |
+
+## 核对样式和可读性
+
+安装了官方示例时，用 `xpkm read "@example/@INDEX.md" --json` 按需查一页并核对语法。示例为可选包，正式笔记独立保存正文和插图。缺少主题、插件或示例时，选用原生提示框、普通表格和列表。
+
+- `@example/01-callouts-and-outlines.md` 查资料卡、看板、便签和图集。
+- `@example/02-media-images-and-codeview.md` 查图片对齐、媒体预览和代码文件。
+- `@example/03-typography-highlights-and-tables.md` 查高亮、代码和表格。
+- `@example/04-cssclasses-and-layouts.md` 查整页布局与横幅。
+- `@example/05-dataview-queries-and-cards.md` 查封面字段和查询。
+- `@example/06-legacy-diary-and-timeline.md` 查时间轴与日记。
+- `@example/07-drawio.md` 查可编辑插图与主题切换。
+
+交付前通读纯文本，核对步骤顺序、图的文字说明、相对链接和来源。能打开 Obsidian 时检查阅读视图和实时预览，在窄窗、深色与浅色下核对换行、遮挡和对比度。用文字标明状态，避免仅靠颜色、悬停或联网才能理解。说明实际验证过的视图和设备。

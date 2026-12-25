@@ -155,6 +155,13 @@ def normalize_blocked_prefixes(blocked_paths: object) -> list[str]:
         if low not in seen:
             seen.add(low)
             prefixes.append(norm)
+        # A machine-local rule for a legacy index must protect its replacement
+        # after another device changes the synchronized navigation filename.
+        if norm.rsplit("/", 1)[-1] == "INDEX.md":
+            replacement = norm[:-len("INDEX.md")] + "@INDEX.md"
+            if replacement.lower() not in seen:
+                seen.add(replacement.lower())
+                prefixes.append(replacement)
     return prefixes
 
 

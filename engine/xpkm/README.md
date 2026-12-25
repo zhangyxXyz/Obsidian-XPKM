@@ -14,20 +14,87 @@ A zero-third-party-dependency Python 3.10+ knowledge engine powering [**Obsidian
   1. FTS5 literal search with CJK phrase quoting, special-character escaping (`--fit-target 512`, `172.29.40.20:8088`), and `0.6x` damped `aliases.yaml` expansion.
   2. Exact FP32 BLOB dot-product vector search (OpenAI-compatible `/v1/embeddings` endpoint).
   3. Reciprocal Rank Fusion (`k=60`) with per-page diversity capping.
-  4. Optional single-forward decision reranking (`d3-nano` `/v1/systemone`) with raw-score low-confidence gating and `1-hop` graph neighbor expansion.
+  4. Optional `d3-nano` reranking and confidence checks. `neighbors_1hop` contains explicit links. `related_pages` adds semantic matches from the same topic, then the same domain.
 - **6-Layer Fail-Closed Privacy Isolation (`xpkm_core/safety.py`, `config.py`)**: Reads `@local/config.yaml` (`blocked_paths`), tracks `blocked_paths_hash` inside SQLite, and hard-blocks reads, searches, lint, rename, and `Home.md` generation for excluded folders.
 - **Deterministic Vault Linter & Operations (`xpkm_core/lint.py`, `ops.py`)**: Broken link checks, orphan page checks, frontmatter hygiene, safe atomic `rename` with relative link rewriting, `home --apply`, `doctor`, and `migrate`.
 
 ---
 
+## Search with or without models
+
+Run these commands from the repository root. In an installed vault, replace `engine/xpkm/xpkm.py --vault demo` with `setup/tools/xpkm/xpkm.py --vault .`.
+
+```bash
+python engine/xpkm/xpkm.py --vault demo doctor --offline
+python engine/xpkm/xpkm.py --vault demo query "NAS" --domain infra/home-lab/devices --mode tree --json
+python engine/xpkm/xpkm.py --vault demo read infra/home-lab/devices/nas-gateway.md --lines 1-30
+```
+
+`doctor --offline` skips model and Obsidian CLI probes. Choose a query mode for the resources available on this device.
+
+| `query --mode` | Behavior |
+| --- | --- |
+| `auto` (default) | Combines available full-text and vector scores with optional reranking. When vectors are unavailable, directory hints help rank FTS5 matches. Without a usable database or FTS5, it searches live Markdown. |
+| `tree` | Reads local `@INDEX.md` links and checks notes directly. It can find unlisted notes when the directory results fall short. Requires neither models nor a database and makes no writes. |
+| `fts` | Requests keyword search without model calls. Use `index --no-embed` to build the local full-text and link index. |
+| `vec` | Requires compatible stored vectors and a working embedding service. Missing dependencies produce exit code 4. |
+
+`--no-sync` skips database updates. `auto` and `vec` may still contact model endpoints. Use `tree` for a fully offline, read-only query.
+
+To configure models for this device, use the [setup installer](../../setup/README.md) with `--interactive` or choose a `--model-mode` value. Use `keep` to retain the current selection, `config` to return to YAML settings, `offline` to disable models, `local` for a loopback service, or `remote` for a remote HTTPS service.
+
+The device profile stays in `@local/models.json`. Supply API keys through environment variables for local and remote services. Remote mode requires the service URL, embedding model ID and vector dimension. Before enabling it, review which queries and note content may leave the device. See `setup/model-access.md` in the installed vault.
+
+In JSON, `hits[].index_path` traces available directory links from the root. `navigation.candidates` suggests pages to inspect. For `low_confidence: true`, use `read` with the reported line range and verify the source before answering. All modes honor `blocked_paths`. See [query scope and fallback behavior](../../docs/query-and-taxonomy.md) for details.
+
+## Automatic Obsidian link discovery
+
+Use the existing `read --neighbors` command to inspect the original note and its links. From the repository root, try the demo guide.
+
+```bash
+python engine/xpkm/xpkm.py --vault demo read "setup/usage.md" --neighbors --json
+```
+
+If the effective `blocked_paths` list has any entries, XPKM skips all native CLI discovery and calls for the entire vault. Otherwise XPKM looks for `obsidian` on the system `PATH`. It merges native backlinks and outgoing links only when the desktop app is running and the open vault matches both the registered ID and path. The response sets `obsidian_links: true` when native links participate. Local results remain available.
+
+`doctor` reports discovery status. Normal `query` and `query --mode tree` work independently of Obsidian CLI. For registration details, see `setup/obsidian-cli.md` in the installed vault and the [official Obsidian CLI instructions](https://obsidian.md/help/cli).
+
+## Clip an article verified in a browser
+
+If a static `clip` encounters an empty page, a JavaScript shell, or a login challenge, it exits with code 4. After verifying the article in an authorized browser, save your notes in a local UTF-8 `.md` or `.markdown` file. Start with an H1 for the title.
+
+```bash
+python engine/xpkm/xpkm.py --vault demo clip article.md --source-url "https://docs.example.org/articles/42" --slug reading-notes --note "Browser-verified notes" --dry-run --json
+```
+
+Remove `--dry-run` to save the clip under `@raw/clips/`. With a local Markdown input, `--source-url` records attribution without fetching the URL. XPKM removes URL credentials and fragments, redacts known secrets, and keeps only simple page identifiers from other query parameters. Check your Markdown and `--note` yourself for sensitive content. The clip records `capture_method: local-markdown` and `untrusted: true`. Duplicate bytes reuse the first clip without updating its metadata. Source and destination must pass `blocked_paths` checks.
+
 ## Quick Usage
+
+Run `python engine/xpkm/xpkm.py --vault my-vault init` to create a vault. Running `init` again preserves existing pages by default. XPKM Suite opens `view-mode: preview` in Reading view.
+
+Each knowledge folder has its own `@INDEX.md`, from the root through Brain, [Domain](../../setup/skills/xpkm/templates/domain-index.md) and [Topic](../../setup/skills/xpkm/templates/topic-index.md), including diary months. List only immediate child indexes and notes in that folder. Use Chinese headings and ordinary expanded Markdown lists. M8 maintains links by default. Click to expand or collapse a folder and double-click its name to open the index.
+
+Outside Obsidian, preview missing entries with `directories`. Run `directories --apply` to add missing indexes and direct links. It preserves existing labels, descriptions and stale links. Review warnings and run `lint --strict --check` before repairing broken links. The XPKM skill can refine titles, descriptions and reading order.
+
+Strict vaults use `brain/domain/[topic]/slug.md`. Preview a Topic move including its index with `rename --from-topic infra/home-lab/devices --to-topic infra/home-lab/nodes`. Back up legacy overviews before moving them separately with `rename old.md new.md --page-only`. Preserve their original knowledge in searchable notes and keep navigation in each folder's index.
+
+Use `lint --strict --check` to verify local notes (`unindexed-page`) and child indexes (`unlinked-index`). Run `index --incremental` to update the local search database. It skips `@INDEX.md` at every level. Filter by path with `--domain infra/home-lab/devices` or use `--type diary --domain work/diary/2025-04` for one month.
+
+`lint`, `read` and `query` skip age-based warnings for `type: diary`, `type: timeline` and `status: archived`. Keep their original dates. Lint still flags a past `review_after`, and reads and searches still identify archived pages. The `hardcoded-path` check recognizes `/home/git/data/backups` and its contents as a fixed GitLab container location.
+
+Older vaults with an exact-case `INDEX.md` remain discoverable. Both navigation filenames stay out of search. Lowercase `index.md` remains a normal note. New vaults and strict navigation checks use `@INDEX.md`. When migrating to a new copy, the engine updates legacy index names and preserves existing link fragments.
 
 ```bash
 # Health check (Python, SQLite FTS5, config, local inference endpoint)
 python engine/xpkm/xpkm.py --vault demo doctor
 
+# Preview directory changes, then apply the additions
+python engine/xpkm/xpkm.py --vault demo directories
+python engine/xpkm/xpkm.py --vault demo directories --apply
+
 # Build or incrementally sync @local/wiki.db
-python engine/xpkm/xpkm.py --vault demo index
+python engine/xpkm/xpkm.py --vault demo index --incremental
 
 # Hybrid search (returns structured JSON with --json)
 python engine/xpkm/xpkm.py --vault demo query "hybrid search RRF" --json

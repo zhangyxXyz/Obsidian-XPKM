@@ -38,6 +38,10 @@ from .yaml_lite import dump_yaml
 
 
 _VALID_RAW_SUBDIRS = ("clips", "files", "legacy")
+_BROWSER_HINT = (
+    "Verify the article in an authorized browser, then use "
+    "clip <local.md> --source-url <original-http(s)-url>."
+)
 _SENSITIVE_QUERY_KEYS = {
     "token",
     "access_token",
@@ -54,6 +58,10 @@ _SENSITIVE_QUERY_KEYS = {
     "jwt",
     "session",
     "sessionid",
+    "code",
+    "authorization",
+    "credential",
+    "cookie",
 }
 _TEXT_EXTENSIONS = {
     ".md",
@@ -102,7 +110,7 @@ _CHALLENGE_PATTERNS = (
 )
 
 
-def scrub_source_url(url: str) -> str:
+def scrub_source_url(url: str, *, attribution_only: bool = False) -> str:
     """Remove `user:pass@` credentials and sensitive token/key query parameters before persisting URL to synced `@raw/`."""
     p = urllib.parse.urlsplit(url.strip())
     host = p.hostname or ""
@@ -111,11 +119,38 @@ def scrub_source_url(url: str) -> str:
     netloc = f"{host}:{p.port}" if p.port else host
     if p.query:
         q_pairs = urllib.parse.parse_qsl(p.query, keep_blank_values=True)
-        filtered = [(k, "[REDACTED]" if k.lower() in _SENSITIVE_QUERY_KEYS else v) for k, v in q_pairs]
+        # A browser location can contain provider-specific session parameters.
+        # For attribution keep only plain page IDs and never persist arbitrary values.
+        filtered = []
+        for k, v in q_pairs:
+            key = k.lower().replace("-", "_")
+            if any(key == name or key.endswith("_" + name) for name in _SENSITIVE_QUERY_KEYS):
+                filtered.append((k, "[REDACTED]"))
+            elif not attribution_only or (
+                key in {"id", "page", "page_id", "p", "v"} and re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", v)
+            ):
+                filtered.append((k, v))
         new_query = urllib.parse.urlencode(filtered)
     else:
         new_query = ""
     return urllib.parse.urlunsplit((p.scheme.lower(), netloc, p.path, new_query, ""))
+
+
+def _validate_http_url(url: str) -> urllib.parse.SplitResult:
+    """Validate without network access or echoing credentials on a parse error."""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        if (
+            parsed.scheme in ("http", "https")
+            and parsed.hostname
+            and parsed.port != 0
+            and not parsed.netloc.endswith(":")
+            and not re.search(r"[\s\x00-\x1f\x7f\\]", url)
+        ):
+            return parsed
+    except ValueError:
+        pass
+    raise ConfigOrArgError("Expected a valid HTTP(S) URL with a hostname")
 
 
 class _HtmlToMarkdownParser(html.parser.HTMLParser):
@@ -260,11 +295,22 @@ def _detect_js_or_login_wall(html_text: str, extracted_md: str) -> str | None:
     for pat in _CHALLENGE_PATTERNS:
         if pat in low:
             return f"Detected anti-bot/JS challenge ({pat!r})"
-    visible_len = len(re.sub(r"\s+", "", extracted_md))
-    if "<script" in low and visible_len < 40:
-        return "Page returned an empty JavaScript shell (< 40 visible chars); requires interactive browser extraction"
-    if any(k in low for k in ('type="password"', "sign in to continue", "login required")) and visible_len < 120:
-        return "Page appears to be behind a login wall"
+    visible = " ".join(extracted_md.lower().split())
+    if not visible.strip("# *->`|"):
+        return "No readable article content"
+    if len(visible) < 500:
+        if any(k in visible for k in (
+            "enable javascript", "javascript must be enabled", "javascript is required",
+            "请启用 javascript", "请开启 javascript",
+        )):
+            return "Page requires JavaScript to display the article"
+        if re.search(r"""type\s*=\s*['"]?password\b""", low) or any(k in visible for k in (
+            "sign in to continue", "log in to continue", "login required", "登录后查看",
+            "登录后继续", "请先登录", "知乎安全验证", "访问受限", "请完成安全验证",
+        )):
+            return "Page appears to be behind a login or verification wall"
+    if "<script" in low and len(visible.replace(" ", "")) < 40:
+        return "Page returned an empty JavaScript shell"
     return None
 
 
@@ -440,9 +486,9 @@ def _download_bounded_url(url: str, *, max_bytes: int, timeout_s: float) -> tupl
         try:
             with opener.open(req, timeout=rem) as resp:
                 status_code = getattr(resp, "status", 200)
-                if status_code in (401, 403):
+                if status_code in (401, 403, 429):
                     result_box["exc"] = LockOrDependencyError(
-                        f"HTTP {status_code} authentication/access wall on {scrub_source_url(url)}; hand off to authenticated Agent."
+                        f"HTTP {status_code} authentication/access wall on {scrub_source_url(url)}. {_BROWSER_HINT}"
                     )
                     return
                 content_type = str(resp.headers.get("Content-Type", "")).lower()
@@ -476,7 +522,7 @@ def _download_bounded_url(url: str, *, max_bytes: int, timeout_s: float) -> tupl
             safe_u = scrub_source_url(url)
             if exc.code in (401, 403, 429):
                 result_box["exc"] = LockOrDependencyError(
-                    f"HTTP {exc.code} login/challenge wall on {safe_u}; hand off to Agent browser workflow."
+                    f"HTTP {exc.code} login/challenge wall on {safe_u}. {_BROWSER_HINT}"
                 )
             else:
                 result_box["exc"] = LockOrDependencyError(f"HTTP {exc.code} fetching {safe_u}")
@@ -502,6 +548,7 @@ def run_clip(
     ctx: XpkmContext,
     source: str,
     *,
+    source_url: str | None = None,
     slug: str | None = None,
     note: str = "",
     tags: Sequence[str] = (),
@@ -526,61 +573,51 @@ def run_clip(
     is_url = src_trimmed.lower().startswith(("http://", "https://"))
     today_str = datetime.date.today().isoformat()
 
+    if source_url is not None:
+        if is_url or Path(src_trimmed).suffix.lower() not in (".md", ".markdown"):
+            raise ConfigOrArgError("--source-url requires a local Markdown file (.md or .markdown)")
+        _validate_http_url(source_url)
+
     if is_url:
-        parsed_u = urllib.parse.urlparse(src_trimmed)
-        if parsed_u.scheme.lower() not in ("http", "https") or not parsed_u.netloc:
-            raise ConfigOrArgError(f"Invalid HTTP(S) URL: {src_trimmed!r}")
+        parsed_u = _validate_http_url(src_trimmed)
 
         safe_source_url = scrub_source_url(src_trimmed)
         raw_data, content_type = _download_bounded_url(src_trimmed, max_bytes=max_bytes, timeout_s=timeout_s)
-
-        sha256_hex = hashlib.sha256(raw_data).hexdigest()
-        existing_rel = _find_existing_clip_by_sha(ctx, sha256_hex)
-        if existing_rel:
-            return {
-                "ok": True,
-                "deduplicated": True,
-                "dry_run": dry_run,
-                "raw_path": existing_rel,
-                "sha256": sha256_hex,
-                "source": safe_source_url,
-            }
 
         decoded = raw_data.decode("utf-8", errors="replace")
         if "html" in content_type or "<html" in decoded[:1000].lower() or "<!doctype html" in decoded[:1000].lower():
             parser = _HtmlToMarkdownParser()
             parser.feed(decoded)
             title, body_md = parser.get_result()
-            wall_reason = _detect_js_or_login_wall(decoded, body_md)
-            if wall_reason:
-                raise LockOrDependencyError(f"Cannot clip {safe_source_url} statically: {wall_reason}")
         else:
             title = Path(parsed_u.path).name or (parsed_u.hostname or "clip")
             body_md = decoded.strip()
+        wall_reason = _detect_js_or_login_wall(decoded, body_md)
+        if wall_reason:
+            raise LockOrDependencyError(f"Cannot clip {safe_source_url} statically: {wall_reason}. {_BROWSER_HINT}")
 
         chosen_slug = sanitize_clip_slug(slug or title or f"{parsed_u.hostname or 'web'}-{Path(parsed_u.path).stem}")
         source_kind = "url"
         source_value = safe_source_url
         target_subdir = raw_subdir
     else:
-        src_path = _authorize_local_source_path(ctx, src_trimmed)
-        size_bytes = src_path.stat().st_size
-        if size_bytes > max_bytes:
-            raise ConfigOrArgError(f"Local file ({size_bytes} bytes) exceeds clip.max_bytes ({max_bytes} bytes)")
-
-        raw_data = src_path.read_bytes()
-        _enforce_clip_source_home_privacy(ctx, src_path, raw_data)
-        sha256_hex = hashlib.sha256(raw_data).hexdigest()
-        existing_rel = _find_existing_clip_by_sha(ctx, sha256_hex)
-        if existing_rel:
-            return {
-                "ok": True,
-                "deduplicated": True,
-                "dry_run": dry_run,
-                "raw_path": existing_rel,
-                "sha256": sha256_hex,
-                "source": src_path.name,
-            }
+        try:
+            src_path = _authorize_local_source_path(ctx, src_trimmed)
+            if source_url is not None and src_path.suffix.lower() not in (".md", ".markdown"):
+                raise ConfigOrArgError("Invalid Markdown path")
+            size_bytes = src_path.stat().st_size
+            if size_bytes > max_bytes:
+                raise ConfigOrArgError(f"Local file ({size_bytes} bytes) exceeds clip.max_bytes ({max_bytes} bytes)")
+            raw_data = src_path.read_bytes()
+            _enforce_clip_source_home_privacy(ctx, src_path, raw_data)
+        except BlockedPathError:
+            if source_url is None:
+                raise
+            raise BlockedPathError("Access denied: cannot clip a restricted Markdown source") from None
+        except (OSError, ConfigOrArgError):
+            if source_url is None:
+                raise
+            raise ConfigOrArgError(f"Expected a readable local Markdown file up to {max_bytes} bytes") from None
 
         ext = src_path.suffix.lower()
         is_binary = (ext not in _TEXT_EXTENSIONS) and (b"\x00" in raw_data[:4096])
@@ -589,7 +626,20 @@ def run_clip(
         source_kind = "file"
         source_value = src_path.name
 
-        if is_binary:
+        if source_url is not None:
+            try:
+                body_md = raw_data.decode("utf-8-sig").strip()
+            except UnicodeDecodeError:
+                raise ConfigOrArgError("Expected UTF-8 Markdown for --source-url") from None
+            if not body_md or "\x00" in body_md:
+                raise ConfigOrArgError("Expected non-empty Markdown text for --source-url")
+            source_kind = "url"
+            source_value = scrub_source_url(source_url, attribution_only=True)
+            heading = re.match(r"^#[ \t]+(.+)", body_md)
+            title = heading.group(1).strip() if heading else (slug or urllib.parse.urlsplit(source_value).hostname)
+            chosen_slug = sanitize_clip_slug(slug or title or "clip")
+            target_subdir = raw_subdir
+        elif is_binary:
             target_subdir = "files" if raw_subdir == "clips" else raw_subdir
             body_md = (
                 f"# Binary Source Record · `{src_path.name}`\n\n"
@@ -613,6 +663,19 @@ def run_clip(
                 safe_code = decoded.rstrip().replace("```", "`` `")
                 body_md = f"```{lang}\n{safe_code}\n```"
 
+    # Reject inaccessible pages before consulting older snapshots, even when the hash matches.
+    sha256_hex = hashlib.sha256(raw_data).hexdigest()
+    existing_rel = _find_existing_clip_by_sha(ctx, sha256_hex)
+    if existing_rel:
+        return {
+            "ok": True,
+            "deduplicated": True,
+            "dry_run": dry_run,
+            "raw_path": existing_rel,
+            "sha256": sha256_hex,
+            "source": source_value,
+        }
+
     out_path, rel_target, reserved_fd = _reserve_raw_output_path(
         ctx, target_subdir, today_str, chosen_slug, dry_run=dry_run
     )
@@ -625,6 +688,8 @@ def run_clip(
             "clipped_at": datetime.datetime.now(datetime.timezone.utc).astimezone().isoformat(timespec="seconds"),
             "sha256": sha256_hex,
         }
+        if source_url is not None:
+            fm_dict["capture_method"] = "local-markdown"
         if tags:
             fm_dict["tags"] = [t.strip().lstrip("#") for t in tags if t.strip()]
         if note.strip():

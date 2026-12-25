@@ -6,12 +6,13 @@ This document explains the architectural principles behind **Obsidian-XPKM**—w
 
 ---
 
-## 1. Plain Text as the Single Source of Truth (Derived Views Are Disposable)
+## 1. Plain text, navigation and local search
 
-Inspired by *Designing Data-Intensive Applications (DDIA)*, XPKM draws a strict line between **immutable/authoritative human notes** and **disposable derived indexes**:
+XPKM follows the distinction between source data and derived views described in *Designing Data-Intensive Applications (DDIA)*.
 
 - **Authoritative Layer (Synced)**: Pure UTF-8 Markdown files, relative links, YAML frontmatter, and attachments. Even if Obsidian and every plugin disappear tomorrow, every note remains 100% readable in any editor, Git diff, or terminal.
-- **Derived Layer (Local-Only, Never Synced)**: `@local/wiki.db` (SQLite FTS5 + dense vectors + link graph), `@local/obsidian-state.json`, and `Home.md` (regenerable overview). If the local index is deleted or corrupted, one command (`xpkm index`) reconstructs it deterministically.
+- **Navigation** travels with the vault. Each knowledge folder's `@INDEX.md` lists immediate child indexes and local notes. Keep the author's descriptions when updating links. The overview `Home.md` can be regenerated with `xpkm home --apply`.
+- **Local state** lives in `@local/`. The `xpkm index` command rebuilds `wiki.db` from the notes, skipping directory indexes. UI state lives separately in `obsidian-state.json`.
 
 ---
 

@@ -8,9 +8,11 @@ import {
   LEGACY_AD_TYPES,
   computeCodeSubBlocks,
   extractEmbedCandidatePaths,
+  fenceWrapIndent,
   findGutterLineAtOffset,
   findInnermostCodeSubBlock,
   formatCodeLanguageLabel,
+  measureLeadingIndentCols,
   parseLegacyAdBlock,
   resolveAnnualTimelineMetrics,
   shouldSkipCodeblockEnhancement,
@@ -958,6 +960,11 @@ function createLivePreviewCodeblockExtension(
 
       const openLine = doc.line(blk.openLineNo);
       const closeLine = doc.line(blk.closeLineNo);
+      const fenceCols = measureLeadingIndentCols(openLine.text, state.tabSize);
+      const wrapAttrs = (text: string): Record<string, string> => {
+        const cols = fenceWrapIndent(text, fenceCols, state.tabSize);
+        return cols ? { style: `--xpkm-cb-prefix: ${cols}ch` } : {};
+      };
       const openActive = activeLines.has(blk.openLineNo);
       const closeActive = activeLines.has(blk.closeLineNo);
       const isCompact = compactMax > 0 && lineCount <= compactMax;
@@ -985,7 +992,7 @@ function createLivePreviewCodeblockExtension(
             from: lnObj.from,
             to: lnObj.from,
             order: 1,
-            deco: Decoration.line({ attributes: { class: compactCls } }),
+            deco: Decoration.line({ attributes: { class: compactCls, ...wrapAttrs(lnObj.text) } }),
           });
           if (rel === 0) {
             entries.push({
@@ -1112,6 +1119,7 @@ function createLivePreviewCodeblockExtension(
           deco: Decoration.line({
             attributes: {
               class: cls,
+              ...wrapAttrs(lnObj.text),
               "data-xpkm-cb-key": blk.key,
               "data-xpkm-cb-rel": String(rel),
             },
@@ -1811,7 +1819,7 @@ export class CodeblockLiteModule implements XpkmModule {
           for (const f of host.app.vault.getMarkdownFiles?.() ?? []) {
             const p = normalizeVaultPath(f.path);
             const low = p.toLowerCase();
-            if (low === selfNorm || host.blk(p)) continue;
+            if (/^@?INDEX\.md$/.test(f.name) || low === selfNorm || host.blk(p)) continue;
             if (DIARY_SKIP_PREFIXES.some((pre) => low.startsWith(pre))) continue;
 
             const fm = host.mc(f)?.frontmatter;

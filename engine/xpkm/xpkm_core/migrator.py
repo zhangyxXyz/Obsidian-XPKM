@@ -70,9 +70,9 @@ _EXTERNAL_SCHEMES = ("http://", "https://", "mailto:", "tel:", "ssh://", "obsidi
 
 
 def clean_slug_segment(segment: str, *, english_only: bool = False, is_file_stem: bool = True) -> str:
-    """Normalize a directory or filename stem into XPKM slug rules while preserving `INDEX` / `Home` / `_system` dirs."""
+    """Normalize a slug while preserving navigation filenames, Home and system directories."""
     raw = segment.strip()
-    if is_file_stem and raw in ("INDEX", "Home"):
+    if is_file_stem and raw in ("@INDEX", "INDEX", "Home"):
         return raw
     if not is_file_stem and raw in ("@raw", "@attachments", "@config", "@logs"):
         return raw
@@ -314,7 +314,7 @@ def _rewrite_links_and_wikilinks_in_markdown(
                         continue
                     mapped_target = redirect_all_ci.get(dst_old_rel.lower())
                     if mapped_target is not None:
-                        if is_dir and mapped_target.endswith("/INDEX.md"):
+                        if is_dir and mapped_target.endswith("/@INDEX.md"):
                             rel_new = posixpath.relpath(posixpath.dirname(mapped_target), cur_dir or ".") + "/"
                         else:
                             rel_new = posixpath.relpath(mapped_target, cur_dir or ".")
@@ -1349,6 +1349,7 @@ def run_migrate(
                 taken_real_paths.add(os.path.normcase(str(clean_realpath(vp))))
 
         planned_md: list[tuple[Path, str, str]] = []
+        current_indexes = {posixpath.dirname(rel) for _, rel in md_sources if posixpath.basename(rel) == "@INDEX.md"}
         for src_p, old_rel in md_sources:
             old_low = old_rel.lower()
             if old_low in explicit_file_map:
@@ -1358,6 +1359,8 @@ def run_migrate(
                 old_stem = Path(old_rel).stem
                 new_dir = _map_directory(old_dir)
                 new_stem = clean_slug_segment(old_stem, english_only=False, is_file_stem=True)
+                if old_stem == "INDEX" and old_dir not in current_indexes:
+                    new_stem = "@INDEX"
                 cand_rel = f"{new_dir}/{new_stem}.md" if new_dir else f"{new_stem}.md"
 
             cand_rel = _validate_map_rel_target(cand_rel, "planned markdown path")

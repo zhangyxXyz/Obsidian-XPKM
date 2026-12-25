@@ -2,17 +2,17 @@
 
 [English](query-and-taxonomy.md) | **简体中文**
 
-本文详细说明 **Obsidian-XPKM** 的目录分类与 MOC 拓扑模型，以及本地单库混合精排检索引擎（`FTS5` + `Vector` + `RRF` + `1-hop 图谱` + 可选 `d3-nano` 精排）的具体工程设计。
+**Obsidian-XPKM** 通过目录索引提供浏览入口，直接从 Markdown 知识页建立本地检索索引。查询结合 FTS5、向量、倒数排名融合（RRF）、可选的 `d3-nano` 精排、正文链接和关联推荐。
 
 ---
 
 ## 第一部分：知识分类体系与四层目录模型
 
-XPKM 强制约定**路径深度硬上限为 4 段**（`Brain / Domain / Topic / Leaf`），彻底避免深层嵌套迷宫，使人类浏览与 AI 定位都高度可预测。
+严格模式下，知识页路径为 `brain/domain/[topic]/slug.md`。Topic 可省略，**含文件名最多 4 段**。引擎从相对路径推导 `page_id`、`brain`、`domain`、`topic`。独立知识页的 Topic 为空。
 
 ### 1.1 系统目录（`@` 前缀与 `setup/`）
 
-所有系统目录统一以 `@` 开头，在文件树中自然聚合，且自动排除出主页 Brain 网格与常规知识检索：
+知识库配置中的 `exclude_dirs` 控制常规检索跳过的目录。`setup/` 下的顶层指南可以参与检索，运行时和配套工具目录单独排除。
 
 | 目录 | 是否同步 | 职责边界 |
 | --- | :-: | --- |
@@ -20,6 +20,7 @@ XPKM 强制约定**路径深度硬上限为 4 段**（`Brain / Domain / Topic / 
 | `@config/` | 是 | 全库共享引擎配置（`config.yaml`）与同义词/缩写词典（`aliases.yaml`） |
 | `@attachments/` | 是 | 去重后的图片、矢量架构图（`.svg`）与笔记横幅图库（`@attachments/banners/`） |
 | `@templates/` | 是 | 原生笔记模板与 `@templates/scripts/` 动态用户脚本 |
+| `@example/` | 是 | 主题与插件演示，排除出常规检索 |
 | `@raw/` | 是 | 未加工的外部剪藏（`@raw/clips/`）、原始导出与快照证据（只读留痕） |
 | `@logs/` | 是 | 知识库维护与迁移日志 |
 | `setup/` | 是 | 跨设备接入指南、安装脚本、引擎运行时与面向知识库的配套 Skills / Agents |
@@ -38,28 +39,67 @@ XPKM 强制约定**路径深度硬上限为 4 段**（`Brain / Domain / Topic / 
 | `shared/` | 跨领域规范、架构决策记录（ADR，`shared/decisions/`）、全局术语表 | 共享 |
 | `meta/` | 知识库自身维护规范（`meta/knowledge-conventions.md`） | 共享 |
 
-### 1.3 四层层级与 MOC 索引拓扑
+### 1.3 每个知识目录一页索引
 
 ```text
-第 1 层（Brain） : infra/INDEX.md
-第 2 层（Domain）: infra/home-lab/INDEX.md
-第 3 层（Topic） : infra/home-lab/devices.md             # 专题聚合 Hub（type: hub）
-第 4 层（Leaf）  : infra/home-lab/devices/nas-gateway.md # 叶子详情页（路径深度硬上限 = 4）
+@INDEX.md
+infra/@INDEX.md
+infra/home-lab/@INDEX.md
+infra/home-lab/network-access-matrix.md
+infra/home-lab/devices/@INDEX.md
+infra/home-lab/devices/nas-gateway.md
 ```
 
-- **领域 MOC（`INDEX.md`）**：每个 Brain 与 Domain 维护轻量 `INDEX.md`（配合 `cssclasses: [moc-index, noyaml]`），串联下属子域与正式页，并驱动插件顶部的自动 MOC 导航栏。
-- **专题 Hub（`{topic}.md`）**：当同一专题拆分为多个同构叶子页（如多台节点、多个微服务）时，由 `{topic}.md` 承担总览对比与同名消歧入口，索引 `{topic}/` 下的全部叶子页。
-- **标准 Frontmatter 契约**：
-  - `type`：`architecture` | `sop` | `concept` | `experience` | `decision` | `hub` | `note` | `timeline` | `diary`
-  - `status`：`current`（权重 `1.0`）| `draft`（`0.9`）| `stale`（`0.85`）| `deprecated`（`0.65`）
-  - `summary`：一句话高密度摘要，同时供给 `Home.md` 与检索上下文抬头
-  - `aliases`：消歧同义词与常用简称
-  - `tags`：简洁小写主题标签
-  - `created` / `updated`：标准时间戳
+根、Brain、Domain、Topic 各自维护 `@INDEX.md`。每页只列直属子目录的索引和本级单页。中文标题不带计数，普通 Markdown 列表默认展开，保留原有导读、链接文字和说明。
+
+`infra/home-lab/@INDEX.md` 是[领域索引](../setup/skills/xpkm/templates/domain-index.md)，链接设备专题入口和本级的独立文档。
+
+```markdown
+## 子目录
+
+- [核心设备](devices/@INDEX.md) — 设备职责与启动顺序。
+
+## 本级文档
+
+- [网络访问](network-access-matrix.md) — 查询服务入口。
+```
+
+`infra/home-lab/devices/@INDEX.md` 是[专题索引](../setup/skills/xpkm/templates/topic-index.md)，列出本级设备档案。
+
+```markdown
+## 核心设备与启动顺序
+
+- [存储网关](nas-gateway.md)
+- [计算宿主机](nsc-compute.md)
+```
+
+日记也逐级导航。`work/diary/@INDEX.md` 链接 `2025-04/@INDEX.md`。该月索引按日期倒序列出 `2025-04-05.md` 等当月日记。
+
+单击文件夹展开或折叠，双击文件夹名打开本级 `@INDEX.md`，缺失时即时生成。XPKM Suite 的 M8 默认开启「自动维护 @INDEX.md」（`autoMaintainIndexes`）。新建、移动、重命名或删除笔记时，插件会更新受影响的目录。已有库可在命令面板执行「刷新知识库目录 @INDEX.md」（`xpkm-suite:refresh-indexes`）补齐入口。手动新建目录页可插入[空白模板](../setup/templates/folder-index.md)，将标题改为目录中文名。
+
+命令行维护时，先用 `directories` 预览，再用 `directories --apply` 自下而上补齐缺失的目录页与直属链接。已有标题、说明、顺序和旧链接都会保留。遇到旧索引命名歧义或索引同步冲突，命令会跳过并报告。维护遵守 `blocked_paths`，跳过系统目录，在 `setup/` 和 `meta/` 仅收录本级指南。XPKM Skill 可以协助整理中文名称和阅读顺序。另行执行 `index --incremental` 刷新本机检索库，或用 `index --no-embed` 仅构建全文与链接索引。
+
+旧同名页或上级专题分组中的导航链接应迁入相应目录的索引。旧 Hub 独有的对比、决策与结论保留在可检索的普通知识页中，并链接相关正文。引擎读取各级精确大写的 `@INDEX.md` 来定位笔记、检查链接和处理重命名。目录页不参与正文切块，也不作为答复依据。
+
+`lint --strict --check` 检查本级正文收录（`unindexed-page`）和父目录到直属子目录索引的链接（`unlinked-index`），含日记月份。执行 `rename --from-topic infra/home-lab/devices --to-topic infra/home-lab/nodes` 可预览专题目录连同索引的移动。若只移动旧综述页并保留同名文件夹，使用 `rename old.md new.md --page-only`。
+
+### 1.4 知识页 Frontmatter
+
+| 字段 | 用途 |
+| --- | --- |
+| `type` | 普通笔记用 `note`，按需选 `sop`、`concept`、`architecture`、`experience`、`decision` 或 `checklist`。日志使用 `timeline` 和 `diary`。 |
+| `status` | 排序权重为 `current`（默认，1.0）、`draft`（0.9）、`stale`（0.8）、`deprecated`（0.65）、`archived`（0.6）。 |
+| `summary`、`aliases` | 用一句话写出结论，补充常用名和缩写。两者均参与全文检索，并写入分块上下文。 |
+| `tags` | 用跨目录标签精确筛选。 |
+| `source`、`created`、`updated`、`review_after` | 记录来源和时间。分块上下文包含 `updated`，可选的 `review_after` 用于到期复查提醒。 |
+
+导航页使用 `cssclasses: [moc-index, noyaml]`、`view-mode: preview` 和 `tags: [moc]`。XPKM Suite 根据视图设置默认以阅读模式打开这些页面。
 
 ---
 
 ## 第二部分：本地混合精排查询流水线
+
+下图展示已建库的检索流程。默认 `auto` 模式下，向量不可用时，目录线索可将已有全文命中的分数最多提高 30%。数据库或 FTS5 不可用时，引擎可以直接检索 Markdown。
 
 ```mermaid
 flowchart LR
@@ -71,9 +111,11 @@ flowchart LR
     RRF --> Rerank{"本地精排服务<br/>(d3-nano) 可达?"}
     Rerank -- 是 --> Score["单次前向决策判分<br/>原始分低置信拒答门控"]
     Rerank -- 否 --> Fallback["无感降级返回 RRF 结果"]
-    Score --> Status["施加 status 权重乘子<br/>+ 扩展 1-Hop 图谱邻域页"]
+    Score --> Status["按 status 加权"]
     Fallback --> Status
-    Status --> Out["排序命中 + 精确行号区间 + 命理解释"]
+    Status --> Out["返回命中片段和行号"]
+    Out --> Links["置信度足够时补充直接链接"]
+    Links --> Related["剩余名额补充同专题或同领域的语义候选"]
 ```
 
 ### 2.1 零 LLM 成本确定性上下文切块
@@ -93,7 +135,7 @@ flowchart LR
 - **字面通道（SQLite FTS5 `unicode61`）**：
   - **CJK 连续短语加引号**：对连续汉字词组包裹短语引号，防止单字在全库散落误匹配；
   - **特殊字符安全转义**：保护 CLI 参数（如 `--fit-target 512`）、`IP:Port`（如 `172.29.40.20:8088`）、引号与 FTS 保留字（`AND`/`OR`/`NOT`/`NEAR`），杜绝语法报错；
-  - **阻尼同义词扩展**：按 `@config/aliases.yaml` 以 `0.6x` 权重扩展缩写与别名，既提升召回又不会压过精确字面命中。
+  - 引擎按默认 `0.6x` 权重扩展共享词表 `@config/aliases.yaml` 与本机词表 `@local/aliases.yaml` 中的同义词。单页 `aliases` 用于记录该页的其他名称。
 - **语义通道（FP32 BLOB 精确点积）**：
   - 将已 L2 归一化的向量（如 2560 维 `qwen3-embedding-4b`）直接以 `FP32` BLOB 存入单文件 SQLite，无需部署独立向量数据库或编译 C 扩展。在个人知识库典型规模（500–5,000 分块）下，精确点积毫秒级完成。
 
@@ -102,6 +144,38 @@ flowchart LR
 1. **RRF 融合（`k=60`）**：按 $\sum \frac{1}{60 + \text{rank}}$ 无量纲融合双路排名，同时限制**单页最多占据 Top-20 候选中的 3 个分块**，避免单篇超长文档挤占全部精排席位。
 2. **精排与正确的门控顺序**：
    - 本地决策精排模型（如 `d3-nano` `/v1/systemone`，`output_tokens: 0`）单次前向返回相关性概率 `noul` 与匹配度 `score`（`0..2`）。
-   - **关键工程约定**：先基于**未乘 `status` 权重的原始 Top-1 分数**判定 `low_confidence`（`noul < 0.15` 且 `score < 0.80`），再施加 `status` 乘子重排——既能精准拒答库外提问，也不会误杀唯一命中的 `stale` / `deprecated` 历史归档页。
-3. **1-Hop 链接图谱扩展**：每条高置信命中自动附带经 `blocked_paths` 过滤后的直接入链/出链邻域页（`neighbors_1hop`），方便人类与 Agent 一跳直达关联的 Topic Hub、ADR 或 SOP。
-4. **时间轴默认隔离契约**：常规技术检索默认过滤 `type: timeline`（避免细碎待办挤占检索窗口）；需要检索工作/私人日志时显式传入 `--type timeline`。
+   - 引擎先检查最高原始精排分，再按 `status` 加权。默认在 `noul < 0.15` 且 `score < 0.80` 时标记 `low_confidence`。
+3. **直接链接优先**。置信度足够时，`neighbors_1hop` 列出命中页的直接 Markdown 入链和出链。链接与语义推荐均受 `blocked_paths` 和本次查询筛选条件约束。`read --neighbors` 只沿明确链接查找。
+4. **语义推荐**使用 `retrieval.neighbors_limit`（默认 8）中的剩余名额。`related_pages` 最多补 3 页，先选同 Brain、Domain、Topic 的文档，再选同 Brain、Domain 的其他文档。跳过已有命中及直接邻页。每页最佳分块与查询的余弦相似度须达到 `max(0.38, 0.75 × 本次最高余弦相似度)`，组内按相似度乘以状态权重排序。`relation` 为 `topic` 或 `domain`，`via` 记录推荐所依据的命中页，`similarity` 为原始余弦相似度。整个过程复用查询分数，无需再次调用模型。
+5. 低置信度、原始素材、时间轴、日记或无向量查询的 `related_pages` 为空。引用推荐页前应读取原文核验。
+
+### 2.4 查询范围
+
+```bash
+python engine/xpkm/xpkm.py --vault demo query "NAS" --domain infra/home-lab/devices --json
+```
+
+- `--brain infra --domain home-lab` 限定领域。继续收窄到专题时，把专题相对库根的完整路径传给 `--domain`。可组合 `--tag`、`--type` 和 `--status` 筛选，`--top-k` 限制命中片段数（默认 6）。
+- 常规查询排除时间轴和日记。`--type timeline` 同时检索两类，`--type diary --domain work/diary/2025-04` 仅检索该月工作日记。`--raw-only` 只搜索 `@raw/` 中尚未核验的原始素材。
+- 所有模式均遵守 `blocked_paths`。退出码 3 表示拒绝访问。请仅在允许的范围内用 `read` 核验笔记。
+
+### 2.5 选择模式与核实依据
+
+| 模式 | 适用场景 |
+| --- | --- |
+| `auto` | 日常查询首选。有可信数据库但缺少可用向量时，结果可显示 `mode: fts5+graph`、`navigation.strategy: fts5+tree`。目录线索仅给已有全文命中加权。 |
+| `tree` | 新设备或完全离线的只读查询，无需 SQLite 索引和模型调用。先检查匹配目录下的候选笔记。匹配页不足时，在允许范围内扩查其他笔记，包括目录漏收的页面。 |
+| `fts` | 使用 FTS5 按关键词检索，不调用模型。缺少数据库时可以回退到 Markdown。显式指定 `fts` 要求 SQLite 支持 FTS5。 |
+| `vec` | 单独验证向量检索。需要匹配的已建向量和可访问的嵌入服务，依赖不可用时返回退出码 4。 |
+| `hybrid` | 融合可用通道的排名，跳过精排。 |
+
+`--no-sync` 跳过对 `wiki.db` 的更新。可信快照仍可能过期，使用模型的模式仍可调用模型。离线自检和查询用 `doctor --offline`、`query --mode tree`。通过 MCP 查询时，在 `xpkm_query` 中传入 `mode: "tree"`。
+
+```bash
+python engine/xpkm/xpkm.py --vault demo query "NAS" --mode tree --domain infra/home-lab/devices --json
+python engine/xpkm/xpkm.py --vault demo read infra/home-lab/devices/nas-gateway.md --lines 1-30
+```
+
+1. **查看目录链。** 已收录的设备页，其 `hits[].index_path` 从 `@INDEX.md` 经 `infra/@INDEX.md`、`infra/home-lab/@INDEX.md` 到 `infra/home-lab/devices/@INDEX.md`。空数组表示未找到完整目录链，笔记仍可命中。直接查 Markdown 时，`navigation.strategy` 会显示 `tree`、`tree+grep` 或 `grep`。
+2. **核实原文。** `navigation.candidates` 仅提供来自目录标题、链接文字和说明的候选线索。仅目录文字匹配不会产生正文命中。使用 `page_id`、`start_line` 和 `end_line` 回读原文，核对状态和日期。关键词也可能命中元数据或文件路径。
+3. **说明不确定性。** 遇到 `low_confidence: true`，先检查候选页或收窄问题。若仍缺少依据，说明缺口。直接检索 Markdown 时，`neighbors_1hop` 和 `related_pages` 返回空数组，查看显式链接可用 `read --neighbors`。

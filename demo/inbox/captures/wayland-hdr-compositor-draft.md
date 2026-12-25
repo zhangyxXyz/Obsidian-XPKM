@@ -2,8 +2,8 @@
 type: note
 status: draft
 created: 2026-12-20 13:00:24
-updated: 2026-12-22 18:33:38
-summary: "待核实草稿：Wayland color-management-v1 协议下 Vulkan HDR10 PQ 与线性 scRGB 后处理输出曲线对照。"
+updated: 2026-12-24 22:46:38
+summary: 待核实草稿：Wayland color-management-v1 协议下 Vulkan HDR10 PQ 与线性 scRGB 后处理输出曲线对照。
 tags:
   - inbox
   - draft

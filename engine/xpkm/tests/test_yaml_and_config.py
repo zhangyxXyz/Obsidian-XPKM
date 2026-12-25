@@ -73,8 +73,8 @@ items:
             for p in (v_cli, v_env, v_home, v_up):
                 p.mkdir()
 
-            # Step 4 setup: `<v_up>/setup/tools/xpkm/xpkm.py` + `INDEX.md` + `@config/config.yaml`
-            (v_up / "INDEX.md").write_text("# Index\n", encoding="utf-8")
+            # Step 4 setup: `<v_up>/setup/tools/xpkm/xpkm.py` + `@INDEX.md` + `@config/config.yaml`
+            (v_up / "@INDEX.md").write_text("# Index\n", encoding="utf-8")
             (v_up / "@config").mkdir()
             (v_up / "@config" / "config.yaml").write_text("schema_version: 1\n", encoding="utf-8")
             fake_script = v_up / "setup" / "tools" / "xpkm" / "xpkm.py"
@@ -115,6 +115,12 @@ items:
             )
             self.assertEqual(r4, v_up.resolve())
             self.assertTrue(s4.startswith("upward:"))
+
+            (v_up / "@INDEX.md").rename(v_up / "INDEX.md")
+            legacy, _ = resolve_vault_root(
+                cli_vault=None, env={}, script_path=fake_script, allow_desktop_fallback=False
+            )
+            self.assertEqual(legacy, v_up.resolve())
 
             # 3. Desktop file fallback (`~/.config/xpkm/root`) when no env set (if winreg XPKM_ROOT unset)
             if os.name != "nt":  # pragma: no cover

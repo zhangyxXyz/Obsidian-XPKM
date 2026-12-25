@@ -2,7 +2,7 @@
 type: note
 status: draft
 created: 2026-12-22 12:47:55
-updated: 2026-12-24 00:12:12
+updated: 2026-12-24 22:46:30
 summary: 待核实草稿：每次修改边缘网关 CoreDNS 分流规则后自动核验内网直连、Mesh 漫游与公网回源三视角解析一致性的拨测脚本构想。
 tags:
   - inbox

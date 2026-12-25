@@ -1,4 +1,4 @@
-"""4-tier hybrid search pipeline: Tier-0 grep -> FTS5(CJK phrase + Unicode words + exact token + aliases) -> Vector -> RRF -> d3-nano + 1-hop graph."""
+"""Hybrid search with explicit 1-hop links and separate, query-scored Topic/Domain suggestions."""
 
 from __future__ import annotations
 
@@ -9,18 +9,20 @@ import sqlite3
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Container, Iterable, Sequence
 
 from .chunker import chunk_parsed_page
 from .clients import EmbeddingClient, InferenceServiceError, JudgeClient, JudgeDecision, dot_f32
 from .config import XpkmContext
-from .parser import parse_markdown_page
+from .navigation import Navigation, trace_indexes
+from .parser import derive_hierarchy, expects_fresh_updates, parse_markdown_page
 from .safety import (
     BlockedPathError,
     ConfigOrArgError,
     LockOrDependencyError,
     build_excluded_root_realpaths,
     is_excluded_root_target,
+    is_reparse_or_symlink,
     is_rel_path_blocked,
     is_vault_target_blocked,
     read_text_with_eol,
@@ -45,6 +47,9 @@ _IDENTIFIER_RE = re.compile(
 )
 _ZH_STOP_CHARS = set("的了吗呢吧啊哦呀是在有和与或及把被给对从向到于上中下里内个位台条篇项种怎么如何什么哪个哪些为什么是否多少")
 _MAX_FTS_OR_CLAUSES = 32
+_HYBRID_MIN_COSINE = 0.38
+_RELATED_MIN_RATIO = 0.75
+_RELATED_MAX_PAGES = 3
 
 STATUS_MULTIPLIERS: dict[str, float] = {
     "current": 1.0,
@@ -186,8 +191,13 @@ def find_alias_expansions(query: str, alias_lookup: dict[str, list[str]]) -> lis
             if term_low not in q_low:
                 continue
         for p in peers:
-            if p.lower() not in seen and p.lower() not in q_low:
-                seen.add(p.lower())
+            key = p.lower()
+            # An ASCII alias such as "prism" is still useful in a query for
+            # "prismatic": the lexical matcher and FTS use whole words.
+            present = (re.search(rf"(?<![a-z0-9]){re.escape(key)}(?![a-z0-9])", q_low)
+                       if key.isascii() and key.isalnum() else key in q_low)
+            if key not in seen and not present:
+                seen.add(key)
                 expanded.append(p)
     return expanded
 
@@ -200,7 +210,7 @@ class SearchFilters:
     status: str | None = None
     tag: str | None = None
     top_k: int | None = None
-    mode: str = "auto"  # auto | fts | vec | hybrid | rerank | hybrid+d3-nano
+    mode: str = "auto"  # auto | tree | fts | vec | hybrid | rerank | hybrid+d3-nano
     raw_only: bool = False
     no_sync: bool = False
 
@@ -253,15 +263,8 @@ def _page_passes_filters(page_meta: dict[str, Any], filters: SearchFilters, *, i
         if p_type in ("timeline", "diary"):
             return False
 
-    if not is_raw:
-        if filters.brain and str(page_meta.get("brain") or "").lower() != filters.brain.strip().lower():
-            return False
-        if filters.domain:
-            req_dom = filters.domain.strip().lower()
-            p_dom = str(page_meta.get("domain") or "").lower()
-            p_id = str(page_meta.get("page_id") or "").lower()
-            if p_dom != req_dom and not p_id.startswith(req_dom + "/"):
-                return False
+    if not is_raw and not _in_scope(str(page_meta["page_id"]), filters):
+        return False
     if filters.status and str(page_meta.get("status") or "current").lower() != filters.status.strip().lower():
         return False
     if filters.tag:
@@ -277,6 +280,14 @@ def _page_passes_filters(page_meta: dict[str, Any], filters: SearchFilters, *, i
         if req_tag not in {str(t).lstrip("#").lower() for t in tags_list}:
             return False
     return True
+
+
+def _in_scope(pid: str, filters: SearchFilters) -> bool:
+    brain, domain, _, _ = derive_hierarchy(pid)
+    if filters.brain and brain.lower() != filters.brain.strip().lower():
+        return False
+    requested = (filters.domain or "").strip().lower()
+    return not requested or domain.lower() == requested or pid.lower().startswith(requested + "/")
 
 
 def _has_exact_identifier(text_low: str, ident_low: str) -> bool:
@@ -332,7 +343,7 @@ def _collect_page_warnings(page_meta: dict[str, Any], stale_after_days: int) -> 
     elif st == "draft":
         warnings.append(f"{pid}: status is 'draft' (unverified)")
     upd = str(page_meta.get("updated") or "").strip()
-    if upd and len(upd) >= 10:
+    if len(upd) >= 10 and expects_fresh_updates(str(page_meta.get("type") or ""), st):
         try:
             dt = datetime.date.fromisoformat(upd[:10])
             age_days = (datetime.date.today() - dt).days
@@ -351,6 +362,7 @@ def _query_1hop_neighbors(
     *,
     allow_timeline: bool = False,
     limit: int = 8,
+    allowed_pages: Container[str] | None = None,
 ) -> list[dict[str, str]]:
     """
     Bidirectional 1-hop graph expansion traversing ONLY `kind = 'page'` edges:
@@ -366,6 +378,8 @@ def _query_1hop_neighbors(
     excluded_root_reals = build_excluded_root_realpaths(ctx.vault_root, exclude_root_set)
 
     def _is_disallowed_neighbor(cand_id: str) -> bool:
+        if allowed_pages is not None and cand_id not in allowed_pages:
+            return True
         if is_vault_target_blocked(ctx.vault_root, cand_id, ctx.blocked_prefixes):
             return True
         return is_excluded_root_target(
@@ -442,6 +456,70 @@ def _query_1hop_neighbors(
     return neighbors
 
 
+def _related_pages(
+    ctx: XpkmContext,
+    seed_page_ids: Sequence[str],
+    neighbors: Sequence[dict[str, str]],
+    allowed_pages: dict[str, dict[str, Any]],
+    page_similarities: dict[str, float],
+    neighbors_limit: int,
+) -> list[dict[str, Any]]:
+    """Fill unused link slots from the existing query vectors. Never create synthetic graph edges."""
+    limit = min(_RELATED_MAX_PAGES, neighbors_limit - len(neighbors))
+    if limit <= 0 or not seed_page_ids or not page_similarities:
+        return []
+
+    # Keep the highest-ranked hit in each scope as the reason for suggesting the page.
+    topics: dict[tuple[str, str, str], str] = {}
+    domains: dict[tuple[str, str], str] = {}
+    for pid in seed_page_ids:
+        if pid.count("/") < 2:  # Brain-level pages have no physical Domain.
+            continue
+        page = allowed_pages[pid]
+        domain = (page["brain"], page["domain"])
+        domains.setdefault(domain, pid)
+        if page["topic"]:
+            topics.setdefault((*domain, page["topic"]), pid)
+    if not domains:
+        return []
+
+    skip = set(seed_page_ids) | {n["page_id"] for n in neighbors}
+    minimum = max(_HYBRID_MIN_COSINE, max(page_similarities.values()) * _RELATED_MIN_RATIO)
+    ranked: list[tuple[bool, float, str, str]] = []
+    for pid, similarity in page_similarities.items():
+        if similarity < minimum or pid in skip or pid not in allowed_pages or pid.count("/") < 2:
+            continue
+        page = allowed_pages[pid]
+        domain = (page["brain"], page["domain"])
+        if domain not in domains:
+            continue
+        topic_seed = topics.get((*domain, page["topic"]))
+        score = similarity * status_multiplier(page["status"])
+        ranked.append((topic_seed is None, -score, pid, topic_seed or domains[domain]))
+
+    # Recheck real paths at emission time, just as for primary hits and graph neighbors.
+    exclude_root = set(ctx.config.get("vault", {}).get("exclude_root_files", ["Home.md"]))
+    exclude_reals = build_excluded_root_realpaths(ctx.vault_root, exclude_root)
+    related: list[dict[str, Any]] = []
+    for domain_only, _, pid, via in sorted(ranked):
+        if is_vault_target_blocked(ctx.vault_root, pid, ctx.blocked_prefixes) or is_excluded_root_target(
+            ctx.vault_root / pid, pid, exclude_root, exclude_reals
+        ):
+            continue
+        page = allowed_pages[pid]
+        related.append({
+            "page_id": pid,
+            "title": page["title"],
+            "status": page["status"],
+            "relation": "domain" if domain_only else "topic",
+            "via": via,
+            "similarity": round(page_similarities[pid], 4),
+        })
+        if len(related) >= limit:
+            break
+    return related
+
+
 def _search_raw_only(ctx: XpkmContext, query: str, filters: SearchFilters) -> dict[str, Any]:
     """
     Isolated `--raw-only` search strictly anchored at `ctx.vault_root` (`only_subtree='@raw'`)
@@ -462,6 +540,7 @@ def _search_raw_only(ctx: XpkmContext, query: str, filters: SearchFilters) -> di
             "pending_vectors": 0,
             "hits": [],
             "neighbors_1hop": [],
+            "related_pages": [],
             "warnings": ["empty_or_punctuation_query"],
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         }
@@ -535,9 +614,23 @@ def _search_raw_only(ctx: XpkmContext, query: str, filters: SearchFilters) -> di
         "pending_vectors": 0,
         "hits": hits,
         "neighbors_1hop": [],
+        "related_pages": [],
         "warnings": warns,
         "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
     }
+
+
+def _navigation(ctx: XpkmContext, query: str, pages: Iterable[str]) -> Navigation:
+    terms = extract_search_terms(query)
+    identifiers = extract_exact_identifiers(query)
+    aliases = extract_search_terms(" ".join(find_alias_expansions(query, ctx.alias_lookup)))
+    damp = float(ctx.config["retrieval"]["alias_damp"])
+
+    def score(text: str) -> float:
+        return (_score_chunk_lexical(text, "", *terms, identifiers)
+                + damp * _score_chunk_lexical(text, "", *aliases, []))
+
+    return trace_indexes(ctx, pages, score)
 
 
 def _tier0_grep_fallback(
@@ -546,7 +639,7 @@ def _tier0_grep_fallback(
     filters: SearchFilters,
     reason: str,
 ) -> dict[str, Any]:
-    """Tier 0 real-time disk grep fallback when `wiki.db` is absent/untrusted (zero writes, strictly enforces `blocked_paths`)."""
+    """Follow live index links, verify actual notes and widen to unlisted pages when necessary."""
     t0 = time.perf_counter()
     top_k = filters.top_k or int(ctx.config.get("judge", {}).get("top_k_out", 6))
     cjk_terms, word_phrases = extract_search_terms(query)
@@ -566,9 +659,9 @@ def _tier0_grep_fallback(
     ignore_globs = v_cfg.get("ignore_globs", [])
     exclude_root = set(v_cfg.get("exclude_root_files", ["Home.md"]))
     excluded_root_reals = build_excluded_root_realpaths(ctx.vault_root, exclude_root)
-    index_names_exact = set(v_cfg.get("index_filenames", ["INDEX.md"]))
+    index_names_exact = set(v_cfg.get("index_filenames", ["@INDEX.md"]))
 
-    scored: list[tuple[float, dict[str, Any]]] = []
+    files: dict[str, Path] = {}
     for fpath, rel_posix in walk_vault_files(
         ctx.vault_root,
         blocked_prefixes=ctx.blocked_prefixes,
@@ -578,10 +671,25 @@ def _tier0_grep_fallback(
     ):
         if is_excluded_root_target(fpath, rel_posix, exclude_root, excluded_root_reals):
             continue
-        if fpath.name in index_names_exact:
+        if fpath.name in index_names_exact or not _in_scope(rel_posix, filters):
             continue
-        if is_vault_target_blocked(ctx.vault_root, rel_posix, ctx.blocked_prefixes):
+        if is_reparse_or_symlink(fpath) or is_vault_target_blocked(ctx.vault_root, rel_posix, ctx.blocked_prefixes):
             continue
+        files[rel_posix] = fpath
+
+    nav = _navigation(ctx, query, files)
+    routed = nav.ranked()
+    checked: dict[str, dict[str, Any]] = {}
+    scored: list[tuple[float, dict[str, Any]]] = []
+    matched: set[str] = set()
+    widened = False
+    # Never resolve link targets as input paths. Only the policy-filtered inventory can be opened.
+    for rel_posix in [*routed, *(pid for pid in files if pid not in nav.scores)]:
+        if rel_posix not in nav.scores:
+            if len(matched) >= top_k:
+                break
+            widened = True
+        fpath = files[rel_posix]
         try:
             text, _ = read_text_with_eol(fpath)
         except OSError:
@@ -598,16 +706,22 @@ def _tier0_grep_fallback(
         }
         if not _page_passes_filters(page_meta, filters):
             continue
-        chunks = chunk_parsed_page(parsed)
-        for ch in chunks:
-            s_main = _score_chunk_lexical(ch.contextual_text, ch.heading_path, cjk_terms, word_phrases, identifiers)
+        checked[rel_posix] = page_meta
+        # Match real metadata and text, not synthetic header words like "File" or "Updated".
+        evidence = "\n".join((parsed.title, parsed.summary, *parsed.tags, *parsed.aliases, rel_posix))
+        metadata_score = 0.4 * _score_chunk_lexical(evidence, "", cjk_terms, word_phrases, identifiers)
+        for ch in chunk_parsed_page(parsed):
+            s_main = _score_chunk_lexical(ch.body_text, ch.heading_path, cjk_terms, word_phrases, identifiers)
+            s_main += metadata_score
             s_alias = (
-                _score_chunk_lexical(ch.contextual_text, ch.heading_path, exp_cjk, exp_wp, []) * alias_damp
+                _score_chunk_lexical(evidence + "\n" + ch.body_text, ch.heading_path, exp_cjk, exp_wp, []) * alias_damp
                 if (exp_cjk or exp_wp)
                 else 0.0
             )
             total = (s_main + s_alias) * status_multiplier(parsed.status)
             if total > 0:
+                matched.add(rel_posix)
+                total *= nav.boost(rel_posix)
                 scored.append(
                     (
                         total,
@@ -615,6 +729,9 @@ def _tier0_grep_fallback(
                             "chunk_id": ch.chunk_id,
                             "page_id": rel_posix,
                             "title": parsed.title,
+                            "brain": parsed.brain,
+                            "domain": parsed.domain,
+                            "index_path": nav.paths.get(rel_posix, []),
                             "heading_path": ch.heading_path,
                             "start_line": ch.start_line,
                             "end_line": ch.end_line,
@@ -623,7 +740,7 @@ def _tier0_grep_fallback(
                             "type": parsed.page_type,
                             "updated": parsed.updated,
                             "snippet": ch.body_text[:360],
-                            "why": "tier0_grep",
+                            "why": "tree+text" if rel_posix in nav.scores else "tier0_grep",
                         },
                     )
                 )
@@ -641,27 +758,42 @@ def _tier0_grep_fallback(
         if len(hits) >= top_k:
             break
 
+    warnings = [] if filters.mode == "tree" else [f"Using local Markdown ({reason})."]
+    for pid in per_page_counts:
+        warnings.extend(_collect_page_warnings(checked[pid], int(ctx.config["lint"]["stale_after_days"])))
+    strategy = "tree+grep" if routed and widened else "tree" if routed else "grep"
     return {
         "ok": True,
         "query": query,
-        "mode": "grep",
+        "mode": "tree" if filters.mode == "tree" or any(h["why"] == "tree+text" for h in hits) else "grep",
+        "navigation": nav.describe(strategy, checked, top_k),
         "low_confidence": len(hits) == 0,
-        "stale_warning": True,
+        "stale_warning": filters.mode != "tree",
         "pending_vectors": 0,
         "hits": hits,
         "neighbors_1hop": [],
-        "warnings": [f"Tier-0 grep fallback active ({reason}); run `xpkm index` to build SQLite hybrid index."],
+        "related_pages": [],
+        "warnings": warnings,
         "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
     }
 
 
 def execute_query(ctx: XpkmContext, query: str, filters: SearchFilters | None = None) -> dict[str, Any]:
+    flt = filters or SearchFilters()
+    try:
+        return _execute_query(ctx, query, flt)
+    except LockOrDependencyError as exc:
+        if flt.mode != "auto" or exc.error_code != "sqlite_fts5_unavailable":
+            raise
+        return _tier0_grep_fallback(ctx, query, flt, reason=exc.error_code)
+
+
+def _execute_query(ctx: XpkmContext, query: str, flt: SearchFilters) -> dict[str, Any]:
     """
     Execute the XPKM 4-tier hybrid search pipeline with 6-layer `blocked_paths` defense,
     pre-LIMIT `type: timeline` exclusion, RRF(k=60), `d3-nano` `/v1/systemone` reranking, and 1-hop graph neighbors.
     """
     t0 = time.perf_counter()
-    flt = filters or SearchFilters()
     _validate_and_enforce_filters(ctx, flt)
 
     if flt.raw_only:
@@ -670,6 +802,8 @@ def execute_query(ctx: XpkmContext, query: str, filters: SearchFilters | None = 
     j_cfg = ctx.config.get("judge", {})
     r_cfg = ctx.config.get("retrieval", {})
     emb_cfg = ctx.config.get("embedding", {})
+    if flt.mode == "vec" and not emb_cfg.get("enabled", True):
+        raise LockOrDependencyError("Vector retrieval is disabled. Check the model mode in setup or use --mode tree.")
     lint_cfg = ctx.config.get("lint", {})
     idx_cfg = ctx.config.get("index", {})
 
@@ -682,7 +816,7 @@ def execute_query(ctx: XpkmContext, query: str, filters: SearchFilters | None = 
     low_conf_noul = float(j_cfg.get("low_conf_noul", 0.15))
     low_conf_score = float(j_cfg.get("low_conf_score", 0.80))
     stale_after_days = int(lint_cfg.get("stale_after_days", 180))
-    index_names_exact = set(ctx.config.get("vault", {}).get("index_filenames", ["INDEX.md"]))
+    index_names_exact = set(ctx.config.get("vault", {}).get("index_filenames", ["@INDEX.md"]))
     req_type_low = (flt.page_type or "").strip().lower()
     allow_timeline = req_type_low in ("timeline", "diary")
 
@@ -700,10 +834,13 @@ def execute_query(ctx: XpkmContext, query: str, filters: SearchFilters | None = 
             "pending_vectors": 0,
             "hits": [],
             "neighbors_1hop": [],
+            "related_pages": [],
             "warnings": ["empty_or_punctuation_query"],
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         }
 
+    if flt.mode == "tree":
+        return _tier0_grep_fallback(ctx, query, flt, reason="explicit_tree")
     if flt.mode == "fts":
         ensure_sqlite_fts5_support()
 
@@ -810,6 +947,8 @@ def execute_query(ctx: XpkmContext, query: str, filters: SearchFilters | None = 
         allowed_pages: dict[str, dict[str, Any]] = {}
         for pr in all_pages_rows:
             pid = str(pr["page_id"])
+            if pid.rsplit("/", 1)[-1] in index_names_exact:
+                continue  # A stale --no-sync snapshot may still contain old navigation pages.
             if is_vault_target_blocked(ctx.vault_root, pid, ctx.blocked_prefixes):
                 continue
             if is_excluded_root_target(
@@ -849,6 +988,7 @@ def execute_query(ctx: XpkmContext, query: str, filters: SearchFilters | None = 
                 "pending_vectors": pending_vectors,
                 "hits": [],
                 "neighbors_1hop": [],
+                "related_pages": [],
                 "warnings": [*warnings, "No pages match active filters."],
                 "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
             }
@@ -973,13 +1113,12 @@ def execute_query(ctx: XpkmContext, query: str, filters: SearchFilters | None = 
                     for rank_within_page, (sc, cid) in enumerate(scored_cids[:max_per_page]):
                         fts_chunk_scores[cid] = sc * (1.0 - 0.08 * rank_within_page)
 
-        fts_ranked = [cid for cid, _ in sorted(fts_chunk_scores.items(), key=lambda x: (-x[1], x[0]))]
-
         # --- Channel 2: Vector Exact Dot-Product KNN ---
         vec_chunk_scores: dict[str, float] = {}
+        page_similarities: dict[str, float] = {}
         vec_available = False
 
-        if flt.mode != "fts" and (bool(emb_cfg.get("enabled", True)) or flt.mode == "vec"):
+        if flt.mode != "fts" and emb_cfg.get("enabled", True):
             vec_rows = conn.execute(
                 """
                 SELECT chunk_id, page_id, chunk_index, start_line, end_line, heading_path, contextual_text, body_text, embedding
@@ -1004,6 +1143,8 @@ def execute_query(ctx: XpkmContext, query: str, filters: SearchFilters | None = 
                             d.pop("embedding", None)
                             chunk_rows_cache[cid] = d
                         vec_chunk_scores[cid] = sim
+                        pid = str(vr["page_id"])
+                        page_similarities[pid] = max(sim, page_similarities.get(pid, sim))
                     vec_available = len(vec_chunk_scores) > 0
                     if flt.mode == "vec" and not vec_available:
                         raise LockOrDependencyError("Stored vector BLOBs failed integrity validation; rebuild with `xpkm index --force-embed`.")
@@ -1014,6 +1155,15 @@ def execute_query(ctx: XpkmContext, query: str, filters: SearchFilters | None = 
             elif flt.mode == "vec":
                 raise LockOrDependencyError("No vector embeddings match active filters for --mode vec.")
 
+        nav = None
+        if not vec_available and flt.mode != "fts":
+            # Directory matches are a bounded prior. Preserve graph traversal and
+            # require independent FTS evidence before returning any hit.
+            nav = _navigation(ctx, query, allowed_pages)
+            for cid in fts_chunk_scores:
+                pid = str(chunk_rows_cache[cid]["page_id"])
+                fts_chunk_scores[cid] *= nav.boost(pid)
+        fts_ranked = [cid for cid, _ in sorted(fts_chunk_scores.items(), key=lambda x: (-x[1], x[0]))]
         vec_ranked = [cid for cid, _ in sorted(vec_chunk_scores.items(), key=lambda x: (-x[1], x[0]))]
 
         # --- Ranking / RRF Fusion ---
@@ -1109,7 +1259,7 @@ def execute_query(ctx: XpkmContext, query: str, filters: SearchFilters | None = 
                 low_confidence = True
                 warnings.append(
                     f"Low confidence (top raw noul={best_raw_dec.raw_noul:.3f} < {low_conf_noul}, "
-                    f"score={best_raw_dec.raw_score:.2f} < {low_conf_score}); inspect Home.md / INDEX.md."
+                    f"score={best_raw_dec.raw_score:.2f} < {low_conf_score}); inspect Home.md / @INDEX.md."
                 )
 
             max_rrf = max((rrf_scores.get(cid, 0.0) for cid in candidate_cids), default=1.0) or 1.0
@@ -1162,7 +1312,7 @@ def execute_query(ctx: XpkmContext, query: str, filters: SearchFilters | None = 
                     low_confidence = True
             elif effective_mode == "hybrid" and not fts_ranked and vec_ranked:
                 best_raw_vec = max((vec_chunk_scores.get(cid, 0.0) for cid in candidate_cids), default=0.0)
-                if best_raw_vec < 0.38:
+                if best_raw_vec < _HYBRID_MIN_COSINE:
                     low_confidence = True
 
             scored_non_judge: list[tuple[float, str]] = []
@@ -1215,6 +1365,13 @@ def execute_query(ctx: XpkmContext, query: str, filters: SearchFilters | None = 
                 warnings.extend(_collect_page_warnings(allowed_pages[pid], stale_after_days))
 
         seed_pids = list(dict.fromkeys(h["page_id"] for h in safe_hits))
+        if nav is None:
+            # A weak hybrid result may have missed the very page the author
+            # highlighted in the index. Only expand to the same filtered scope.
+            hints_needed = flt.mode == "auto" and (low_confidence or not safe_hits)
+            nav = _navigation(ctx, query, allowed_pages if hints_needed else seed_pids)
+        for hit in safe_hits:
+            hit["index_path"] = nav.paths.get(hit["page_id"], [])
         neighbors = (
             _query_1hop_neighbors(
                 ctx,
@@ -1223,8 +1380,14 @@ def execute_query(ctx: XpkmContext, query: str, filters: SearchFilters | None = 
                 index_names_exact,
                 allow_timeline=allow_timeline,
                 limit=neighbors_limit,
+                allowed_pages=allowed_pages,
             )
             if (seed_pids and not low_confidence)
+            else []
+        )
+        related = (
+            _related_pages(ctx, seed_pids, neighbors, allowed_pages, page_similarities, neighbors_limit)
+            if not low_confidence and not allow_timeline
             else []
         )
 
@@ -1232,11 +1395,13 @@ def execute_query(ctx: XpkmContext, query: str, filters: SearchFilters | None = 
             "ok": True,
             "query": query,
             "mode": effective_mode,
+            "navigation": nav.describe("fts5+tree" if not vec_available and flt.mode != "fts" else "paths", allowed_pages, top_k_out),
             "low_confidence": low_confidence,
             "stale_warning": stale_warning,
             "pending_vectors": pending_vectors,
             "hits": safe_hits,
             "neighbors_1hop": neighbors,
+            "related_pages": related,
             "warnings": warnings,
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         }

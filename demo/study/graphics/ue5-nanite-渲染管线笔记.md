@@ -2,7 +2,7 @@
 type: concept
 status: current
 created: 2026-11-15 14:46:17
-updated: 2026-12-23
+updated: 2026-12-25 17:13:31
 summary: UE5 Nanite 虚拟微多边形渲染管线笔记：剖析 BVH/DAG 簇层级剔除、64位 Visibility Buffer 软硬光栅分流与材质 Shading Bin 着色合并。
 tags:
   - graphics
@@ -20,7 +20,7 @@ aliases:
 
 本页梳理 Unreal Engine 5 Nanite 在 `1440p 60 FPS` 目标预算下的核心几何与着色解耦流水线，配套全局光照交互见 [Lumen GI 与反射调优](lumen-gi-反射调优.md)，帧图 Pass 编排见 [RDG 帧图调度实践](rdg-frame-graph-practice.md)，项目落地约束见 [Project Aurora 架构总览](../../work/project-aurora/architecture-overview.md)。
 
-![Aurora RDG 帧图与异步计算管线](../../@attachments/aurora-frame-graph.svg)
+![Aurora RDG 帧图与异步计算管线](../../@attachments/showcase/aurora-frame-graph.svg)
 
 ## 一、几何与材质彻底解耦的核心思想
 

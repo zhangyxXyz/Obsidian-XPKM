@@ -2,7 +2,7 @@
 type: architecture
 status: current
 created: 2026-12-03 16:17:41
-updated: 2026-12-24 00:14:24
+updated: 2026-12-25 17:13:31
 summary: 个人工作站本地小模型分层编排架构：区分 3425 聚合网关与 19292 llama-swap 单端口推理层，协同托管翻译、2560维向量与 d3-nano 精排模型。
 tags:
   - infra
@@ -19,7 +19,7 @@ aliases:
 
 记录个人开发工作站（16 GiB 桌面独显，日常与 Unreal Engine 编辑器并行运行）托管高频、低延迟 AI 小服务的整体分层、端口边界与显存保护策略。部署配置与登录自启脚本详见 [llama-swap-运维手册.md](llama-swap-运维手册.md#核心配置模板)。
 
-![本地小模型推理管线](../../@attachments/local-llm-pipeline.svg)
+![本地小模型推理管线](../../@attachments/showcase/local-llm-pipeline.svg)
 
 ## 一、分层架构与端口边界（修正历史端口混用）
 

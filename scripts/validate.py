@@ -7,6 +7,7 @@ import re
 import sys
 from pathlib import Path
 
+from assemble_demo import DEMO_PUBLIC_ATTACHMENTS, checked_examples, public_files
 from versions import load_catalog, read_versions, repo_root, sync_target
 
 BLUE_TOPAZ_URL = "https://github.com/pkm-er/Blue-Topaz_Obsidian-css"
@@ -35,6 +36,9 @@ def validate_repo(root: Path) -> list[str]:
         "docs/philosophy.zh-CN.md",
         "docs/query-and-taxonomy.md",
         "docs/query-and-taxonomy.zh-CN.md",
+        "setup/examples/@example/@INDEX.md",
+        "engine/xpkm/xpkm_core/example_paths.py",
+        "engine/xpkm/xpkm_core/example_links.py",
         "versions.ini",
         ".github/catalog.json",
         ".github/workflows/release.yml",
@@ -49,6 +53,16 @@ def validate_repo(root: Path) -> list[str]:
 
     if errors:
         return errors
+
+    # Validate the public kit before assembling a vault. Contributor practice
+    # notes belong in demo/@example/custom, never in the distributable sources.
+    try:
+        checked_examples(root / "setup/examples")
+    except (OSError, ValueError) as exc:
+        errors.append(f"Invalid example kit: {exc}")
+    for path in sorted(DEMO_PUBLIC_ATTACHMENTS):
+        if not (root / "demo" / path).is_file():
+            errors.append(f"Missing standalone demo attachment: {path}")
 
     # 2. Bilingual README switchers
     if "README.zh-CN.md" not in (root / "README.md").read_text(encoding="utf-8"):
@@ -93,17 +107,14 @@ def validate_repo(root: Path) -> list[str]:
 
     # 5. Commercial font redistribution guard (only verified open-source fonts may be bundled)
     forbidden_font_re = re.compile(r"monolisa", re.I)
-    for p in sorted(root.rglob("*")):
-        if not p.is_file() or ".git" in p.parts:
-            continue
+    files = sorted(public_files(root))
+    for p in files:
         if p.suffix.lower() in {".woff2", ".woff", ".ttf", ".otf"} and forbidden_font_re.search(p.name):
             errors.append(f"Forbidden commercial font binary found: {p.relative_to(root).as_posix()}")
 
     # 6. Privacy regression scan (exclude this validator file itself)
     self_path = (root / "scripts/validate.py").resolve()
-    for p in sorted(root.rglob("*")):
-        if not p.is_file():
-            continue
+    for p in files:
         if p.resolve() == self_path:
             continue
         if any(part in SKIP_DIRS for part in p.parts) or p.suffix.lower() in SKIP_EXTS:

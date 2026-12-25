@@ -1,0 +1,49 @@
+---
+type: sop
+status: current
+created: 2026-12-25
+updated: 2026-12-25
+summary: "诊断查错库、模型不可用、目录断链与安装冲突，核对本机状态并恢复升级前文件。"
+tags: [setup, xpkm, troubleshooting]
+aliases: [升级和回滚, 离线自检]
+---
+
+# 检索排查与升级恢复
+
+## 先确认在查哪个库
+
+在目标库根运行。macOS 和 Linux 可将 `python` 替换为 `python3`。
+
+```bash
+python -B setup/tools/xpkm/xpkm.py --vault . status
+python -B setup/tools/xpkm/xpkm.py --vault . doctor --offline
+python -B setup/tools/xpkm/xpkm.py --vault . query "知识库" --mode tree --top-k 2
+```
+
+`status` 显示实际路径、数据库可信状态和待补向量数。显式 `--vault` 优先，其次是进程 `XPKM_ROOT`、本机默认路径，最后才是从脚本位置向上发现。新终端和新 AI 会话会重新读环境。分享诊断结果前，删去本机路径、受限范围和私有配置。
+
+## 按症状处理
+
+| 症状 | 先做什么 | 后续 |
+| --- | --- | --- |
+| 模型离线或向量待补 | 直接用 `query "问题" --mode tree` | 有 FTS5 时可先 `index --no-embed`，服务恢复后 `index --incremental` |
+| 修改 YAML 后仍连接旧服务 | 检查 `status` 中的 `models` 和本机 `@local/models.json` | [重新选择服务](model-access.md)，或用 `--model-mode config` 恢复 YAML |
+| 原生链接未出现 | 检查 `blocked_paths` 和桌面端是否打开目标库 | [核对自动发现条件](obsidian-cli.md)，保留已有隐私规则 |
+| 只有目录提示，没有正文命中 | 用 `read` 核实提示页，改用正文术语或别名再查 | 仅有目录说明不能证明正文结论 |
+| 新文能打开，目录没有 | 先运行 `directories` 预演 | 核对后 `directories --apply`，再 `lint --strict --check` |
+| 原有链接失效或有两个同名目录页 | 对照旧 `INDEX.md`、`@INDEX.md` 和同步冲突副本 | 保留各自知识与人工导读，合并、修链后再次体检 |
+| 找不到日记 | 核对日期、轨道和月份路径 | 使用 `--type diary` 或 `--type timeline` |
+| 权限拒绝或本机配置解析错误 | 停止访问相关范围，检查本机授权和 YAML | 保留原阻断设置，不能借另一个库或直接扫描绕过 |
+| 多台设备报数据库归属不一致 | 停止同步 `@local/`，保留本机配置和备份 | 先用 `--mode tree`，再在本机重新建索引 |
+
+退出码 `0` 表示正常执行，结果仍可能为空。`1` 表示体检发现错误，`2` 检查参数或配置，`3` 属于访问阻断，`4` 检查锁、数据库扩展或强制使用的模型。需要检查模型连通性时单独执行 `doctor`。
+
+## 升级时保护本机修改
+
+1. 从可信的原工程或完整示例包运行[安装预演](getting-started.md)，核对目标目录。只更新库内工具时加 `--skip-user`。只安装用户工具时可从已同步的库内运行。
+2. `ADD` 表示新增，`UPDATE` 表示准备更新，`KEEP` 表示保留本地版本。遇到 `CONFLICT` 时先比较差异。需要保留两份修改时先手工合并，在副本验证。
+3. 旧版没有安装记录时，先用 `--overwrite-tools --dry-run` 核对范围。确认后去掉 `--dry-run`，备份并更新 CLI、安装脚本、技能和角色。已有的指南、模板和默认库保持原样。PowerShell 对应 `-OverwriteTools`。若工具有定制内容，请先合并。另一个互斥选项 `--overwrite` 连定制模板和指南也会替换。
+4. 替换已有文件时，查看安装器打印的 `@local/backups/install-…/manifest.json`。其中 `destination` 是安装位置，`original` 对应备份文件名。恢复前先保存安装后的新编辑，按清单逐个还原。没有原件的新增文件先确认用途。不要把备份目录同步给其他设备。
+5. 重新运行 `doctor --offline` 和一次实际查询。若切换过默认库，回到原库重新登记默认路径。桌面端更新插件后重新加载插件。
+
+日常查阅与记录方式见[使用手册](usage.md)。

@@ -3,6 +3,8 @@ import { Decoration, type DecorationSet, type EditorView, ViewPlugin, type ViewU
 import { MarkdownView, Menu, TFile, TFolder, WorkspaceLeaf, setIcon } from "obsidian";
 import type { XpkmSuiteHost } from "../context.ts";
 import { VIEW_TYPE_HOME, VIEW_TYPE_RECENT, VIEW_TYPE_TODO, type XpkmModule } from "../types.ts";
+import { DeclaredViewModeSync } from "../utils/declared-view-mode.ts";
+import { DIRECTORY_INDEX, DirectoryIndexes, isDirectoryIndex } from "../services/directory-index.ts";
 import {
   computeEncodedRelativeLink,
   formatDateISO,
@@ -13,10 +15,10 @@ import {
 import {
   cycleNthMarkdownTaskCheckbox,
   cycleTaskLineText,
-  extractDeclaredViewMode,
   findKinsokuGlueRanges,
   isMocNoteFrontmatter,
   isTimelineFrontmatter,
+  resolveFolderNote,
   nextTriStateMarker,
   shouldHandleEditorQolFileOpen,
   type DeclaredNoteViewMode,
@@ -348,11 +350,6 @@ async function copyRelativeAnchorLink(
   toast(`✓ 已复制相对链接：${markdownLink}`);
 }
 
-interface LeafViewModeMemory {
-  path: string;
-  forcedByFm: boolean;
-}
-
 function getVaultDefaultMode(host: XpkmSuiteHost): DeclaredNoteViewMode {
   const vaultAny = host.app.vault as unknown as {
     getConfig?: (k: string) => unknown;
@@ -364,68 +361,6 @@ function getVaultDefaultMode(host: XpkmSuiteHost): DeclaredNoteViewMode {
   if (defMode === "preview") return "preview";
   const livePreview = getCfg("livePreview");
   return livePreview === false ? "source" : "live";
-}
-
-function setLeafDeclaredMode(leaf: WorkspaceLeaf, desired: DeclaredNoteViewMode): void {
-  const state = leaf.getViewState();
-  const cur = { ...(state.state ?? {}) } as Record<string, unknown>;
-  if (desired === "preview") {
-    if (cur.mode === "preview") return;
-    cur.mode = "preview";
-  } else if (desired === "source") {
-    if (cur.mode === "source" && cur.source === true) return;
-    cur.mode = "source";
-    cur.source = true;
-  } else {
-    if (cur.mode === "source" && cur.source === false) return;
-    cur.mode = "source";
-    cur.source = false;
-  }
-  void leaf.setViewState({ ...state, state: cur });
-}
-
-function syncLeafFrontmatterViewMode(
-  host: XpkmSuiteHost,
-  leaf: WorkspaceLeaf,
-  memory: WeakMap<WorkspaceLeaf, LeafViewModeMemory>,
-): void {
-  if (!host.on("editor-qol") || leaf.getRoot() !== host.app.workspace.rootSplit) return;
-  const view = leaf.view instanceof MarkdownView ? leaf.view : null;
-  const file = view?.file ?? null;
-  if (!view || !file || host.blk(file.path)) return;
-
-  const prev = memory.get(leaf);
-  if (prev?.path === file.path) {
-    // Respect user's manual toggle (Ctrl+E / header mode button) while staying on the same note!
-    return;
-  }
-
-  const cache = host.mc(file);
-  if (!cache) {
-    // MetadataCache not populated yet; wait for metadataCache "changed" / "resolved"
-    return;
-  }
-
-  const declared = extractDeclaredViewMode(cache.frontmatter);
-  if (declared) {
-    memory.set(leaf, { path: file.path, forcedByFm: true });
-    setTimeout(() => {
-      if (view.file?.path === file.path && host.on("editor-qol")) {
-        setLeafDeclaredMode(leaf, declared);
-      }
-    }, 0);
-  } else {
-    const shouldRestoreDefault = Boolean(prev?.forcedByFm);
-    memory.set(leaf, { path: file.path, forcedByFm: false });
-    if (shouldRestoreDefault) {
-      const defMode = getVaultDefaultMode(host);
-      setTimeout(() => {
-        if (view.file?.path === file.path && host.on("editor-qol")) {
-          setLeafDeclaredMode(leaf, defMode);
-        }
-      }, 0);
-    }
-  }
 }
 
 function executeObsidianCommand(host: XpkmSuiteHost, cmdId: string): boolean {
@@ -454,6 +389,7 @@ async function navigateToVaultHome(host: XpkmSuiteHost, currentLeaf: WorkspaceLe
   }
   const homeFile =
     host.app.vault.getAbstractFileByPath("Home.md") ??
+    host.app.vault.getAbstractFileByPath(DIRECTORY_INDEX) ??
     host.app.vault.getAbstractFileByPath("INDEX.md");
   if (homeFile instanceof TFile && !host.blk(homeFile.path)) {
     await currentLeaf.openFile(homeFile);
@@ -619,6 +555,15 @@ function syncViewMocNavBar(host: XpkmSuiteHost, view: MarkdownView): void {
     !host.blk(file!.path) &&
     isMocNoteFrontmatter(cache?.frontmatter, file!.path);
 
+  // Disambiguate multiple @INDEX tabs without changing the editable title.
+  const header = (view.leaf as WorkspaceLeaf & { tabHeaderEl?: HTMLElement }).tabHeaderEl;
+  const tabTitle = header?.querySelector<HTMLElement>(".workspace-tab-header-inner-title");
+  if (tabTitle) {
+    const folder = isMoc && file && isDirectoryIndex(file.name) && file.parent?.path !== "/" ? file.parent?.name : null;
+    if (folder) tabTitle.dataset.xpkmIndexFolder = folder;
+    else delete tabTitle.dataset.xpkmIndexFolder;
+  }
+
   if (!isMoc) {
     clearViewMocNavBars(container);
     return;
@@ -658,6 +603,14 @@ function syncViewMocNavBar(host: XpkmSuiteHost, view: MarkdownView): void {
       cmSizer.appendChild(bar);
     }
   }
+}
+
+export function folderNavigationTarget(host: XpkmSuiteHost, path: string) {
+  if (host.fc()) return;
+  return resolveFolderNote(path, candidate => {
+    const file = host.af(candidate);
+    if (file instanceof TFile) return host.mc(file) ?? {};
+  }, p => host.blk(p), [...host.s.excludedSystemDirs, ...host.cfg.getState().excludeDirs]);
 }
 
 function revealInFileExplorer(host: XpkmSuiteHost, file: TFile): void {
@@ -727,6 +680,7 @@ export class EditorQolModule implements XpkmModule {
   #cl: (() => void)[] = [];
   #cmExts: Extension[] = [];
   #extReg = false;
+  #indexes?: DirectoryIndexes;
 
   constructor(host: XpkmSuiteHost) {
     this.#h = host;
@@ -771,9 +725,14 @@ export class EditorQolModule implements XpkmModule {
     });
   }
 
+  refreshIndexes(quiet = false) {
+    return this.#indexes?.refresh(true, quiet);
+  }
+
   load(): void {
     const host = this.#h;
     const ws = host.app.workspace;
+    this.#indexes = new DirectoryIndexes(host, toast);
 
     this.#cmExts.splice(0, this.#cmExts.length, createKinsokuGlueExtension(() => host.on("editor-qol")));
     if (!this.#extReg) {
@@ -862,12 +821,31 @@ export class EditorQolModule implements XpkmModule {
     };
     on(document, "mouseover", onTitleHover, true);
 
-    const leafModeMemory = new WeakMap<WorkspaceLeaf, LeafViewModeMemory>();
+    const modeTimers = new Set<ReturnType<typeof setTimeout>>();
+    const modes = new DeclaredViewModeSync((resume, delay) => {
+      if (disposed) return;
+      const timer = setTimeout(() => {
+        modeTimers.delete(timer);
+        resume();
+        syncAllMarkdownViews(); // recheck active files, metadata and privacy after navigation
+      }, delay);
+      modeTimers.add(timer);
+    });
+    const defaultMode = () => getVaultDefaultMode(host);
+    let explicitOpenPath: string | null = null;
+    let disposed = false;
     const syncAllMarkdownViews = () => {
+      if (disposed || ws.layoutReady === false || !host.on("editor-qol")) return;
+      const target = explicitOpenPath ? (ws.getMostRecentLeaf?.(ws.rootSplit) ?? ws.activeLeaf) : null;
       const leaves = ws.getLeavesOfType?.("markdown") ?? [];
       for (const leaf of leaves) {
         if (leaf.view instanceof MarkdownView) {
-          syncLeafFrontmatterViewMode(host, leaf, leafModeMemory);
+          const file = leaf.view.file;
+          if (file && leaf.getRoot() === ws.rootSplit && !host.fc() && !host.blk(file.path)) {
+            const explicit = leaf === target && file.path === explicitOpenPath;
+            if (explicit) explicitOpenPath = null;
+            void modes.sync(leaf, leaf.view, host.mc(file), defaultMode, explicit);
+          }
           syncViewMocNavBar(host, leaf.view);
         }
       }
@@ -885,12 +863,49 @@ export class EditorQolModule implements XpkmModule {
       mocFollowTimer = setTimeout(() => {
         mocFollowTimer = null;
         syncAllMarkdownViews();
+        explicitOpenPath = null;
       }, 90);
     };
+    const requestDeclaredMode = (path: string) => {
+      explicitOpenPath = path;
+      scheduleMocResync();
+    };
+    const explorerTarget = (ev: MouseEvent) => {
+      if (ev.defaultPrevented || ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey ||
+          !host.on("editor-qol") || host.fc()) return;
+      const target = ev.target;
+      if (!(target instanceof Element) || !target.closest('[data-type="file-explorer"]') ||
+          target.closest(".collapse-icon, .is-being-renamed, [contenteditable=true], input, button")) return;
+      return target;
+    };
+    // Preserve native folder expansion, selection and arrow behavior on every single click.
+    let navigation = 0;
+    const onExplorerClick = (ev: MouseEvent) => {
+      const target = explorerTarget(ev);
+      if (!target) return;
+      navigation++; // A later click cancels navigation waiting for a new @INDEX.
+      const file = target.closest<HTMLElement>(".nav-file-title[data-path]")?.dataset.path;
+      if (file?.endsWith(".md") && !host.blk(file)) requestDeclaredMode(file);
+    };
+    const onFolderDoubleClick = async (ev: MouseEvent) => {
+      const target = explorerTarget(ev);
+      if (!host.s.openFolderNoteOnClick || !target?.closest(".nav-folder-title-content")) return;
+      const folder = target.closest<HTMLElement>(".nav-folder-title[data-path]")?.dataset.path;
+      if (!folder || folder === "/" || host.blk(folder)) return;
+      halt(ev, true);
+      const seq = ++navigation;
+      const path = await this.#indexes?.ensure(folder);
+      if (disposed || seq !== navigation || !path || !host.on("editor-qol") ||
+          !host.s.openFolderNoteOnClick || host.fc() || host.blk(path)) return;
+      requestDeclaredMode(path);
+      await host.go(path);
+    };
+    on(document, "click", onExplorerClick, true);
+    on(document, "dblclick", onFolderDoubleClick, true);
 
     // Re-mount MOC nav bar immediately whenever Reading View asynchronously re-renders a section!
     host.pl.registerMarkdownPostProcessor((_el, ctx) => {
-      if (!host.on("editor-qol") || !ctx.sourcePath.endsWith("INDEX.md")) return;
+      if (!host.on("editor-qol") || !isDirectoryIndex(ctx.sourcePath)) return;
       requestAnimationFrame(syncAllMarkdownViews);
     });
 
@@ -917,24 +932,21 @@ export class EditorQolModule implements XpkmModule {
       }
     };
 
-    const refLeafMode = ws.on("active-leaf-change", (leaf) => {
-      if (leaf && leaf.view instanceof MarkdownView) {
-        syncLeafFrontmatterViewMode(host, leaf, leafModeMemory);
-      }
-      scheduleMocResync();
-    });
+    // File and leaf events can precede Obsidian's own view-state restoration.
+    // Read the actual leaf on the next frame, after navigation has committed.
+    const refLeafMode = ws.on("active-leaf-change", scheduleMocResync);
     const refLayoutMoc = ws.on("layout-change", () => {
       scheduleMocResync();
     });
     const refMetaChanged = host.app.metadataCache.on("changed", (changedFile) => {
       for (const leaf of ws.getLeavesOfType?.("markdown") ?? []) {
         if (leaf.view instanceof MarkdownView && leaf.view.file?.path === changedFile.path) {
-          syncLeafFrontmatterViewMode(host, leaf, leafModeMemory);
-          syncViewMocNavBar(host, leaf.view);
+          scheduleMocResync();
+          break;
         }
       }
-      requestAnimationFrame(syncAllMarkdownViews);
     });
+    const refMetaResolved = host.app.metadataCache.on("resolved", scheduleMocResync);
     ws.onLayoutReady(() => {
       attachMocObserver();
       scheduleMocResync();
@@ -947,9 +959,6 @@ export class EditorQolModule implements XpkmModule {
       const mdView = activeLeaf?.view instanceof MarkdownView ? activeLeaf.view : null;
       const inMainRoot = Boolean(activeLeaf && activeLeaf.getRoot() === ws.rootSplit);
 
-      if (activeLeaf && mdView) {
-        syncLeafFrontmatterViewMode(host, activeLeaf, leafModeMemory);
-      }
       scheduleMocResync();
 
       if (
@@ -1262,11 +1271,15 @@ export class EditorQolModule implements XpkmModule {
       ws.offref(refLayoutCrest);
       if (resizeTimer) clearTimeout(resizeTimer);
       if (cursorTimer) clearTimeout(cursorTimer);
+      disposed = true;
       if (mocRafId) cancelAnimationFrame(mocRafId);
+      for (const timer of modeTimers) clearTimeout(timer);
       if (mocFollowTimer) clearTimeout(mocFollowTimer);
       mocPreviewObs?.disconnect();
       off(window, "resize", onResize);
       off(document, "mouseover", onTitleHover, true);
+      off(document, "click", onExplorerClick, true);
+      off(document, "dblclick", onFolderDoubleClick, true);
       off(document, "keyup", onKeyOrPointer);
       off(document, "mouseup", onKeyOrPointer);
       off(document, "mousedown", onCheckboxMouseDown, true);
@@ -1275,6 +1288,7 @@ export class EditorQolModule implements XpkmModule {
       ws.offref(refLeafMode);
       ws.offref(refLayoutMoc);
       host.app.metadataCache.offref(refMetaChanged);
+      host.app.metadataCache.offref(refMetaResolved);
       ws.offref(refLeafPath);
       ws.offref(refFilePath);
       unsubCfgPath();
@@ -1284,10 +1298,12 @@ export class EditorQolModule implements XpkmModule {
       for (const leaf of ws.getLeavesOfType?.("markdown") ?? []) {
         if (leaf.view instanceof MarkdownView) clearViewMocNavBars(leaf.view.containerEl);
       }
+      for (const title of qsa(ws.containerEl, "[data-xpkm-index-folder]")) title.removeAttribute("data-xpkm-index-folder");
     });
   }
 
   unload(): void {
+    this.#indexes?.dispose();
     this.#pEl?.remove();
     this.#pEl = null;
     this.#cmExts.length = 0;

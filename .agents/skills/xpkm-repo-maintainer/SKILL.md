@@ -16,6 +16,7 @@ Follow this procedure whenever iterating on the **Obsidian-XPKM** repository its
    - User-facing vault kit (fonts, base JSONs, templates, vault skills/agents, installers) → `setup/`
    - Long-form architecture/philosophy docs → `docs/`
    - Never hand-edit assembled outputs under `demo/.obsidian/themes/`, `demo/.obsidian/plugins/`, `demo/.obsidian/fonts/`, `demo/@templates/`, or `demo/setup/{tools,skills,agents,installers}/`.
+   - Maintain official notes and images under `setup/examples/@example/`. Store their images in `@example/@attachments/` and verify Markdown, banner and cover paths against the kit manifest. Preserve shared root assets during upgrades. Never import, overwrite, prune, package or publish `@example/custom/`. Check clean installation, opt-out and repeat updates with `scripts.tests.test_install_xpkm` and verify demo links with `scripts.tests.test_demo_navigation`.
 2. **Preserve documentation & attribution**:
    - Update affected component `README.md` / `README.zh-CN.md` when adding user-visible features or settings.
    - Preserve explicit attribution to `https://github.com/pkm-er/Blue-Topaz_Obsidian-css` in `themes/xpkm/README*.md` and root `README*.md`.

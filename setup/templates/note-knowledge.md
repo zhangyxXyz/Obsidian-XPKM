@@ -1,5 +1,5 @@
 ---
-type: knowledge
+type: note
 status: current
 summary: "一句话写出核心结论、关键机制与适用边界（避免写“关于某主题的笔记”）。"
 created: "{{date}}"

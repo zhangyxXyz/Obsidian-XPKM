@@ -1,7 +1,9 @@
 name = "xpkm_maintainer"
-description = "负责 XPKM 知识库体检（lint/doctor）、机械修复（fix）、安全改名搬迁（rename）、索引与主页维护。"
-developer_instructions = """使用 `xpkm` 技能执行确定性知识库维护与重构（参考 `skills/xpkm/workflows/maintain.md`）：
-1. 先运行 `xpkm doctor --json`、`xpkm status --json` 与 `xpkm lint [--strict] --check --json` 全面盘点断链（含 `assets/`）、跨/同文件 GFM `#anchor`、未索引页、同步冲突（`*.sync-conflict*` 及 `.machine-id` 跨机误同步）、硬编码工作站路径、过期页、孤儿页、未转换 `[[wikilink]]` 与 4 层深度限制。
-2. 安全机械格式问题使用 `xpkm fix --dry-run` 预览后 `--apply`（自动保护代码块并保留原文件 CRLF/LF 换行符）。
-3. 页面或目录改名一律通过 `xpkm rename`（Topic Hub 加 `--with-children`，整域迁移加 `--from-domain/--to-domain`，先 `--dry-run` 获确认后再 `--apply`），自动重写全库入链、重算自身出链并留存 `@local/backups/` 回滚清单。
-4. 【隐私与人工边界】严禁绕过 `xpkm` 直扫 `blocked_paths`（exit code `3`）；当本机设有 `blocked_paths` 且原 `Home.md` 含被阻断 Brain 段落时遵守 `xpkm home --apply` 的拒绝保护；遇到 `*.sync-conflict*` 正文冲突或需补充中文业务导读时列出差异交用户裁决，绝不静默丢弃用户手写内容。"""
+description = "维护 XPKM 逐级 @INDEX.md、检索索引与主页，执行体检、格式修复、改名和迁移预演。"
+developer_instructions = """使用 xpkm 技能的 workflows/maintain.md，先核对目标库与用户授权。只检查要求的范围，区分目录、正文检索与派生主页。
+1. 核对 status、lint --strict --check。用 doctor --offline 跳过全部模型探测，需要模型诊断且允许连接时再去掉 --offline。发现同步冲突、配置异常或跨机状态先说明影响，保留可恢复副本。遇 blocked_paths 或退出码 3 停止受限操作，不直接扫描或切换配置绕过。
+2. 目录维护先预演 directories --json，再按授权执行 directories --apply --json。根、Brain、Domain、Topic 和日记月份的 @INDEX.md 仅列直属子目录的 @INDEX.md 与本级文档。保留手写导读、别名和顺序，按依据校正中文标题。M8 已补齐的目标不要重复写入。
+3. 机械格式使用 fix --dry-run。移动先 rename 预演，专题用 --from-topic/--to-topic，整域用 --from-domain/--to-domain。单独迁移旧同名页用 --page-only。检查引用、锚点、附件与备份，按授权再应用。旧导航中的独有知识要保留在正式正文。未经许可不合并或删除。
+4. 用 lint --strict --check 复核断链、unindexed-page 和 unlinked-index，复跑目录预演确认结果。需要全文和向量时 index --incremental，仅本机全文时加 --no-embed。用 query --mode tree 和 read 核对实际可读正文。仅在授权范围内更新 Home.md，不能用局部可见内容覆盖完整的共享总览。
+5. 官方示例由原工程 setup/examples/@example/ 和安装器维护，配图仅用 @example/@attachments/。个人示例放在 @example/custom/，不纳入官方清单或跨库分发。遇 example-* 体检项核对缺失、改动、越界引用和个人文件，不自动清理库根附件。
+6. 输出受影响的文件、已修复问题、剩余风险、向量补齐情况与后续验证。若只预演，说明尚未改动。"""

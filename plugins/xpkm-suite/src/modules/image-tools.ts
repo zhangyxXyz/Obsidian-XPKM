@@ -1,18 +1,20 @@
 import { Editor, EditorPosition, MarkdownFileInfo, MarkdownView, Modal, TFile, TFolder, setIcon } from "obsidian";
 import type { XpkmSuiteHost } from "../context.ts";
 import { DEFAULT_BANNER_FOLDERS, type XpkmModule } from "../types.ts";
-import { formatTimestampCompact, normalizeVaultPath } from "../utils/markdown.ts";
+import { normalizeVaultPath } from "../utils/markdown.ts";
 import {
   buildPastedImageTarget,
+  pasteLineShift,
+  imageArchive,
   paginateItems,
   parseBannerFrontmatter,
   parseImageAltModifiers,
-  sanitizeAttachmentSubfolder,
-  sanitizeCustomImageStem,
   type ParsedBannerFrontmatter,
 } from "../utils/module-logic.ts";
-import { div, el, halt, mkBtn, mountOuterCornerModalClose, off, on, qsa, renderPagerBar, setTip, span, toast } from "../utils/ui.ts";
+import { desktopRuntime, div, el, halt, mkBtn, mountOuterCornerModalClose, off, on, qsa, renderPagerBar, setTip, span, toast } from "../utils/ui.ts";
 import { isRichMediaEmbedUrl } from "./link-embeds.ts";
+import { collectGallery, trackGallerySection } from "../utils/gallery-items.ts";
+import { ImageGallery } from "./image-gallery.ts";
 
 const MIME_EXT_MAP: Record<string, string> = {
   "image/png": "png",
@@ -29,11 +31,26 @@ const BANNER_IMG_EXTS = new Set(["png", "jpg", "jpeg", "webp", "gif", "avif", "s
 interface PasteImageDraftItem {
   file: File;
   ext: string;
-  recommendedStem: string;
-  customStem: string;
-  altModifier: string;
-  subfolder: string;
+  customStem?: string;
+  altModifier?: string;
 }
+
+function planImages(host: XpkmSuiteHost, note: TFile, images: PasteImageDraftItem[], subfolder: string) {
+  const targetMode = host.s.imagePasteTarget;
+  const { folder } = imageArchive(note.path, targetMode, subfolder);
+  const dir = !host.blk(folder) && host.af(folder);
+  const taken = new Set(dir instanceof TFolder ? dir.children.filter(f => !host.blk(f.path)).map(f => f.name.toLowerCase()) : []);
+  return images.map(item => ({
+    file: item.file,
+    ...buildPastedImageTarget({
+      notePath: note.path, noteBasename: note.basename, targetMode, subfolder,
+      sourceName: item.file.name, ext: item.ext, customStem: item.customStem,
+      altText: item.altModifier, taken,
+    }),
+  }));
+}
+
+type PastePlan = ReturnType<typeof planImages>;
 
 function formatByteSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, Math.round(bytes || 0))} B`;
@@ -42,7 +59,7 @@ function formatByteSize(bytes: number): string {
 }
 
 function discoverAttachmentSubfolders(host: XpkmSuiteHost): string[] {
-  const root = host.app.vault.getAbstractFileByPath("@attachments");
+  const root = !host.blk("@attachments") && host.af("@attachments");
   if (!(root instanceof TFolder)) return [];
   const out: string[] = [];
   const walk = (folder: TFolder, depth: number) => {
@@ -61,142 +78,20 @@ function discoverAttachmentSubfolders(host: XpkmSuiteHost): string[] {
   return out.sort((a, b) => a.localeCompare(b));
 }
 
-class XpkmImageLightboxModal extends Modal {
-  #s: string;
-  #a: string;
-
-  constructor(host: XpkmSuiteHost, src: string, alt: string) {
-    super(host.app);
-    this.#s = src;
-    this.#a = alt;
-  }
-
-  onOpen(): void {
-    const { modalEl, contentEl } = this;
-    modalEl.addClass("xpkm-lightbox-shell");
-    contentEl.empty();
-    contentEl.addClass("xpkm-suite", "xpkm-lightbox");
-
-    let scale = 1;
-    let tx = 0;
-    let ty = 0;
-    let dragging = false;
-    let lastX = 0;
-    let lastY = 0;
-
-    const stage = div(contentEl, "xpkm-lightbox-stage");
-    const img = el(stage, "img", "xpkm-lightbox-img", undefined, {
-      src: this.#s,
-      alt: this.#a,
-      draggable: "false",
-    });
-
-    const controls = div(contentEl, "xpkm-lightbox-controls xpkm-glass");
-    const applyTransform = () => {
-      img.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
-      zoomLabel.setText(`${Math.round(scale * 100)}%`);
-    };
-    const zoomBy = (delta: number) => {
-      scale = Math.min(6, Math.max(0.25, Number((scale + delta).toFixed(2))));
-      applyTransform();
-    };
-    mkBtn(controls, "xpkm-lb-btn", "－", () => zoomBy(-0.25), "缩小");
-    const zoomLabel = span(controls, "xpkm-lb-zoom", "100%");
-    mkBtn(controls, "xpkm-lb-btn", "＋", () => zoomBy(0.25), "放大");
-    mkBtn(
-      controls,
-      "xpkm-lb-btn",
-      "重置",
-      () => {
-        scale = 1;
-        tx = 0;
-        ty = 0;
-        applyTransform();
-      },
-      "重置视图",
-    );
-    mkBtn(controls, "xpkm-lb-btn", "✕", () => this.close(), "关闭灯箱");
-
-    on(
-      stage,
-      "wheel",
-      (ev: WheelEvent) => {
-        halt(ev);
-        zoomBy(ev.deltaY < 0 ? 0.2 : -0.2);
-      },
-      { passive: false },
-    );
-    on(stage, "pointerdown", (ev: PointerEvent) => {
-      if (ev.target === stage) return this.close();
-      dragging = true;
-      lastX = ev.clientX;
-      lastY = ev.clientY;
-      stage.setPointerCapture(ev.pointerId);
-    });
-    on(stage, "pointermove", (ev: PointerEvent) => {
-      if (!dragging) return;
-      tx += ev.clientX - lastX;
-      ty += ev.clientY - lastY;
-      lastX = ev.clientX;
-      lastY = ev.clientY;
-      applyTransform();
-    });
-    const stopDrag = (ev: PointerEvent) => {
-      if (!dragging) return;
-      dragging = false;
-      try {
-        stage.releasePointerCapture(ev.pointerId);
-      } catch {
-        // Ignore
-      }
-    };
-    on(stage, "pointerup", stopDrag);
-    on(stage, "pointercancel", stopDrag);
-  }
-}
-
 class XpkmPasteImageModal extends Modal {
   #h: XpkmSuiteHost;
   #items: PasteImageDraftItem[];
   #originFile: TFile;
-  #ts: string;
-  #sub: string;
   #urls: string[] = [];
   #done = false;
-  #onConfirm: (items: PasteImageDraftItem[]) => void;
+  #onConfirm: (plan: PastePlan) => void;
 
-  constructor(
-    host: XpkmSuiteHost,
-    rawImages: { file: File; ext: string }[],
-    originFile: TFile,
-    ts: string,
-    onConfirm: (items: PasteImageDraftItem[]) => void,
-  ) {
+  constructor(host: XpkmSuiteHost, images: PasteImageDraftItem[], note: TFile, onConfirm: (plan: PastePlan) => void) {
     super(host.app);
     this.#h = host;
-    this.#originFile = originFile;
-    this.#ts = ts;
-    this.#sub = sanitizeAttachmentSubfolder(host.s.imagePasteSubfolder, originFile.path);
+    this.#originFile = note;
+    this.#items = images;
     this.#onConfirm = onConfirm;
-    this.#items = rawImages.map((img, idx) => {
-      const target = buildPastedImageTarget({
-        notePath: originFile.path,
-        noteBasename: originFile.basename,
-        ext: img.ext,
-        targetMode: host.s.imagePasteTarget,
-        subfolder: this.#sub,
-        timestampCompact: ts,
-        batchIndex: rawImages.length > 1 ? idx : 0,
-      });
-      return {
-        file: img.file,
-        ext: img.ext,
-        recommendedStem: target.recommendedStem,
-        customStem: target.recommendedStem,
-        altModifier: "",
-        subfolder: this.#sub,
-      };
-    });
   }
 
   onOpen(): void {
@@ -207,9 +102,8 @@ class XpkmPasteImageModal extends Modal {
     mountOuterCornerModalClose(this);
 
     const host = this.#h;
-    const normNote = normalizeVaultPath(this.#originFile.path);
-    const firstSlash = normNote.indexOf("/");
-    const currentBrain = firstSlash > 0 ? normNote.slice(0, firstSlash) : "";
+    const note = this.#originFile;
+    const { article, sub } = imageArchive(note.path, host.s.imagePasteTarget, host.s.imagePasteSubfolder);
 
     const head = div(contentEl, "xpkm-paste-head");
     const titleWrap = div(head, "xpkm-paste-title-wrap");
@@ -222,49 +116,39 @@ class XpkmPasteImageModal extends Modal {
     span(subTop, "xpkm-paste-layout-lbl", "归档子目录：");
     const subInp = el(subTop, "input", "xpkm-paste-sub-input", undefined, {
       type: "text",
-      value: this.#sub,
-      placeholder: "留空存根目录，或输入子目录如 screenshots / work/aurora",
+      value: sub,
+      placeholder: "留空保存到基准目录",
       spellcheck: "false",
     });
 
     const subChips = div(subBar, "xpkm-paste-subchips");
-    const candidateSubs: [string, string][] = [["", "根目录"]];
-    if (currentBrain) candidateSubs.push([currentBrain, `当前域 (${currentBrain})`]);
+    const candidateSubs: [string, string][] = [[article, "本文"], ["shared", "共享"], ["", "根目录"]];
     for (const preset of ["screenshots", "diagrams", "banners", ...discoverAttachmentSubfolders(host)]) {
       if (!candidateSubs.some(([v]) => v.toLowerCase() === preset.toLowerCase())) {
         candidateSubs.push([preset, preset]);
       }
     }
 
-    const previewSyncFns: (() => void)[] = [];
+    let plan: PastePlan;
+    const previews: ((target: PastePlan[number]) => void)[] = [];
     const subChipBtns: { val: string; btn: HTMLButtonElement }[] = [];
-    const refreshFolderHeaderAndPreviews = () => {
-      const cleanSub = sanitizeAttachmentSubfolder(subInp.value, this.#originFile.path);
-      this.#sub = cleanSub;
-      for (const it of this.#items) it.subfolder = cleanSub;
-      const sample = buildPastedImageTarget({
-        notePath: this.#originFile.path,
-        noteBasename: this.#originFile.basename,
-        ext: this.#items[0]?.ext ?? "png",
-        targetMode: host.s.imagePasteTarget,
-        subfolder: cleanSub,
-        timestampCompact: this.#ts,
-      });
-      folderPill.setText(`📁 ${sample.folder}/`);
-      for (const c of subChipBtns) {
-        c.btn.classList.toggle("is-active", c.val.toLowerCase() === cleanSub.toLowerCase());
-      }
-      for (const fn of previewSyncFns) fn();
+    const refresh = () => {
+      const raw = subInp.value.trim() || "/";
+      plan = planImages(host, note, this.#items, raw);
+      folderPill.setText(`📁 ${plan[0].folder}/`);
+      const { sub } = imageArchive(note.path, host.s.imagePasteTarget, raw);
+      for (const c of subChipBtns) c.btn.classList.toggle("is-active", c.val === sub);
+      previews.forEach((fn, i) => fn(plan[i]));
     };
 
     for (const [subVal, subLabel] of candidateSubs.slice(0, 8)) {
       const b = mkBtn(subChips, "xpkm-paste-chip", subLabel, () => {
         subInp.value = subVal;
-        refreshFolderHeaderAndPreviews();
+        refresh();
       });
       subChipBtns.push({ val: subVal, btn: b });
     }
-    on(subInp, "input", refreshFolderHeaderAndPreviews);
+    on(subInp, "input", refresh);
 
     const listWrap = div(contentEl, "xpkm-paste-list");
     let firstInput: HTMLInputElement | null = null;
@@ -272,9 +156,8 @@ class XpkmPasteImageModal extends Modal {
     const submitNow = () => {
       if (this.#done) return;
       this.#done = true;
-      const snapshot = this.#items.map((it) => ({ ...it, subfolder: this.#sub }));
       this.close();
-      this.#onConfirm(snapshot);
+      this.#onConfirm(plan);
     };
 
     on(subInp, "keydown", (ev: KeyboardEvent) => {
@@ -302,7 +185,7 @@ class XpkmPasteImageModal extends Modal {
 
       const imgEl = el(thumbBox, "img", "xpkm-paste-thumb-img", undefined, {
         src: objUrl,
-        alt: item.recommendedStem,
+        alt: item.file.name,
       });
       const metaBadge = span(
         thumbBox,
@@ -329,8 +212,6 @@ class XpkmPasteImageModal extends Modal {
       const inpWrap = div(inputRow, "xpkm-paste-input-wrap");
       const inp = el(inpWrap, "input", "xpkm-paste-input", undefined, {
         type: "text",
-        value: item.customStem,
-        placeholder: item.recommendedStem,
         spellcheck: "false",
       });
       span(inpWrap, "xpkm-paste-ext", `.${item.ext}`);
@@ -341,13 +222,11 @@ class XpkmPasteImageModal extends Modal {
         "xpkm-paste-rec-btn",
         "↺ 推荐命名",
         () => {
-          item.customStem = item.recommendedStem;
-          inp.value = item.recommendedStem;
-          syncPreview();
+          item.customStem = undefined;
+          refresh();
           inp.focus();
           inp.select();
         },
-        `一键应用推荐规划名：${item.recommendedStem}.${item.ext}`,
       );
 
       const layoutRow = div(form, "xpkm-paste-layout-row");
@@ -357,63 +236,25 @@ class XpkmPasteImageModal extends Modal {
         const b = mkBtn(layoutRow, "xpkm-paste-chip", modLabel, () => {
           item.altModifier = modVal;
           presetBtns.forEach((btn, bi) => btn.classList.toggle("is-active", LAYOUT_PRESETS[bi][0] === modVal));
-          syncPreview();
+          refresh();
         });
-        if (modVal === item.altModifier) b.addClass("is-active");
+        if (!modVal) b.addClass("is-active");
         presetBtns.push(b);
       }
 
       const previewBox = div(form, "xpkm-paste-preview");
       const pathLine = div(previewBox, "xpkm-paste-preview-line");
       const mdLine = div(previewBox, "xpkm-paste-preview-line is-code");
-
-      const resolvePreviewTarget = () => {
-        let collision = 0;
-        let t = buildPastedImageTarget({
-          notePath: this.#originFile.path,
-          noteBasename: this.#originFile.basename,
-          ext: item.ext,
-          targetMode: host.s.imagePasteTarget,
-          subfolder: this.#sub,
-          timestampCompact: this.#ts,
-          batchIndex: this.#items.length > 1 ? idx : 0,
-          customStem: item.customStem,
-          altText: item.altModifier,
-          collisionIndex: collision,
-        });
-        while (host.app.vault.getAbstractFileByPath(t.vaultSavePath)) {
-          collision++;
-          t = buildPastedImageTarget({
-            notePath: this.#originFile.path,
-            noteBasename: this.#originFile.basename,
-            ext: item.ext,
-            targetMode: host.s.imagePasteTarget,
-            subfolder: this.#sub,
-            timestampCompact: this.#ts,
-            batchIndex: this.#items.length > 1 ? idx : 0,
-            customStem: item.customStem,
-            altText: item.altModifier,
-            collisionIndex: collision,
-          });
-        }
-        return { target: t, collision };
-      };
-
-      const syncPreview = () => {
-        const cleaned = sanitizeCustomImageStem(inp.value, item.ext);
-        const isRec = !cleaned || cleaned === item.recommendedStem;
-        resetBtn.classList.toggle("is-match", isRec);
-        const { target, collision } = resolvePreviewTarget();
-        pathLine.setText(
-          `归档路径：${target.vaultSavePath}${collision > 0 ? "（同名自动避让）" : ""}`,
-        );
+      previews.push(target => {
+        if (item.customStem === undefined) inp.value = target.stem;
+        resetBtn.classList.toggle("is-match", item.customStem === undefined);
+        pathLine.setText(`归档路径：${target.vaultSavePath}`);
         mdLine.setText(`插入链接：${target.markdownEmbed}`);
-      };
-      previewSyncFns.push(syncPreview);
+      });
 
       on(inp, "input", () => {
         item.customStem = inp.value;
-        syncPreview();
+        refresh();
       });
       on(inp, "keydown", (ev: KeyboardEvent) => {
         if (ev.key === "Enter" && !ev.isComposing) {
@@ -423,7 +264,7 @@ class XpkmPasteImageModal extends Modal {
       });
     });
 
-    refreshFolderHeaderAndPreviews();
+    refresh();
 
     const foot = div(contentEl, "xpkm-paste-foot");
     span(foot, "xpkm-paste-hint", "Enter 确认归档并插入 · Esc 取消粘贴");
@@ -451,105 +292,47 @@ class XpkmPasteImageModal extends Modal {
   }
 }
 
-async function ensureFolderChain(host: XpkmSuiteHost, folderPath: string): Promise<void> {
-  let current = "";
-  for (const seg of normalizeVaultPath(folderPath).split("/").filter(Boolean)) {
-    current = current ? `${current}/${seg}` : seg;
-    if (!host.app.vault.getAbstractFileByPath(current)) {
-      try {
-        await host.app.vault.createFolder(current);
-      } catch {
-        // Folder may already exist
-      }
-    }
-  }
-}
-
 async function saveAndInsertPastedImages(
-  host: XpkmSuiteHost,
-  images: { file: File; ext: string; customStem?: string; altModifier?: string; subfolder?: string }[],
-  editor: Editor,
-  originFile: TFile,
-  policyVer: number,
-  fromPos: EditorPosition,
-  toPos: EditorPosition,
-  docSnapshot: string,
-  selSnapshot: string,
-  ts = formatTimestampCompact(new Date()),
+  host: XpkmSuiteHost, plan: PastePlan, editor: Editor, originFile: TFile,
+  notePath: string, policyVer: number, from: EditorPosition, to: EditorPosition, snapshot: string,
 ): Promise<void> {
-  const isAuthorized = (savePath?: string): boolean =>
-    host.on("image-tools") &&
-    host.cfg.isReady() &&
-    host.cfg.getPolicyVersion() === policyVer &&
-    !host.blk(originFile.path) &&
-    (!savePath || !host.blk(savePath));
-
-  const isEditRangeIntact = (): boolean => {
-    const activeView = host.app.workspace.getActiveViewOfType(MarkdownView);
-    return (
-      activeView?.file === originFile &&
-      activeView.editor === editor &&
-      editor.getValue() === docSnapshot &&
-      editor.getRange(fromPos, toPos) === selSnapshot
-    );
+  const { vault, workspace } = host.app;
+  let shift = 0;
+  const intact = () => {
+    const view = workspace.getActiveViewOfType(MarkdownView);
+    if (!host.on("image-tools") || !host.cfg.isReady() || host.cfg.getPolicyVersion() !== policyVer ||
+        originFile.path !== notePath || host.blk(notePath) || view?.file !== originFile || view.editor !== editor) return false;
+    const delta = pasteLineShift(snapshot, editor.getValue(), from.line);
+    if (delta === undefined) return false;
+    shift = delta;
+    return true;
   };
-
-  if (!isAuthorized()) {
-    toast("🔒 当前受保护笔记已禁用共享附件粘贴重命名");
+  if (!intact() || plan.some(t => host.blk(t.vaultSavePath) || host.af(t.vaultSavePath))) {
+    toast("笔记、权限或目标路径已变化，请重新粘贴");
     return;
   }
+  const folder = plan[0].folder;
   const embeds: string[] = [];
-  let lastFolder = "@attachments";
-
-  for (let idx = 0; idx < images.length; idx++) {
-    const item = images[idx];
-    let collision = 0;
-    const mkTarget = () =>
-      buildPastedImageTarget({
-        notePath: originFile.path,
-        noteBasename: originFile.basename,
-        ext: item.ext,
-        targetMode: host.s.imagePasteTarget,
-        subfolder: item.subfolder ?? host.s.imagePasteSubfolder,
-        timestampCompact: ts,
-        batchIndex: images.length > 1 ? idx : 0,
-        customStem: item.customStem,
-        altText: item.altModifier,
-        collisionIndex: collision,
-      });
-    let target = mkTarget();
-    lastFolder = target.folder;
-    if (!isAuthorized(target.vaultSavePath)) {
-      toast("🔒 目标附件目录受隐私策略保护");
-      return;
+  try {
+    let path = "";
+    for (const part of folder.split("/")) {
+      path = path ? path + "/" + part : part;
+      if (!intact() || host.blk(path)) throw Error();
+      const existing = host.af(path);
+      if (!existing) await vault.createFolder(path);
+      else if (!(existing instanceof TFolder)) throw Error();
     }
-
-    const buf = await item.file.arrayBuffer();
-    if (!isAuthorized(target.vaultSavePath)) {
-      toast("🔒 隐私策略已变更，已中止粘贴附件写入");
-      return;
+    for (const { file, vaultSavePath, markdownEmbed } of plan) {
+      const buf = await file.arrayBuffer();
+      if (!intact() || host.blk(vaultSavePath) || host.af(vaultSavePath)) throw Error();
+      await vault.createBinary(vaultSavePath, buf);
+      embeds.push(markdownEmbed);
     }
-
-    while (host.app.vault.getAbstractFileByPath(target.vaultSavePath)) {
-      collision++;
-      target = mkTarget();
-    }
-    if (!isAuthorized(target.vaultSavePath)) return;
-
-    const slashIdx = target.vaultSavePath.lastIndexOf("/");
-    if (slashIdx > 0) await ensureFolderChain(host, target.vaultSavePath.slice(0, slashIdx));
-
-    if (!isAuthorized(target.vaultSavePath) || !isEditRangeIntact()) {
-      toast("⚠️ 粘贴期间编辑器内容或策略发生变动，已安全取消覆盖写入");
-      return;
-    }
-    await host.app.vault.createBinary(target.vaultSavePath, buf);
-    embeds.push(target.markdownEmbed);
-  }
-
-  if (embeds.length > 0 && isAuthorized() && isEditRangeIntact()) {
-    editor.replaceRange(embeds.join("\n"), fromPos, toPos);
-    toast(`🖼️ 已归档至 ${lastFolder}/ 并插入相对链接`);
+    if (!intact()) throw Error();
+    editor.replaceRange(embeds.join("\n"), { ...from, line: from.line + shift }, { ...to, line: to.line + shift });
+    toast(`🖼️ 已归档至 ${folder}/ 并插入相对链接`);
+  } catch {
+    toast(`粘贴中止，已保存 ${embeds.length} 张。请检查路径、权限和编辑状态。`);
   }
 }
 
@@ -1173,8 +956,8 @@ function enhanceImagesInScope(scope: ParentNode): void {
 
 export class ImageToolsModule implements XpkmModule {
   readonly id = "image-tools" as const;
-  readonly name = "图片归档子目录、顶部横幅 Banner 与阅读灯箱";
-  readonly description = "粘贴图片弹窗重命名与指定 @attachments 子目录、笔记顶部 Banner 预览选择及图片缩放灯箱。";
+  readonly name = "图片归档子目录、顶部横幅 Banner 与正文图片画廊";
+  readonly description = "粘贴图片时重命名并指定 @attachments 子目录，选择笔记顶部横幅，在画廊中浏览正文插图。";
 
   #h: XpkmSuiteHost;
   #cl: (() => void)[] = [];
@@ -1231,6 +1014,7 @@ export class ImageToolsModule implements XpkmModule {
       this.#ppReg = true;
       host.pl.registerMarkdownPostProcessor((elNode, ctx) => {
         if (!this.#on || !host.on("image-tools") || host.fc() || host.blk(ctx.sourcePath)) return;
+        trackGallerySection(elNode, ctx);
         enhanceImagesInScope(elNode);
         scheduleBannerSync();
       });
@@ -1386,9 +1170,6 @@ export class ImageToolsModule implements XpkmModule {
     });
     const refLayout = ws.on("layout-change", () => scheduleBannerSync());
     const refMeta = host.app.metadataCache.on("changed", () => scheduleBannerSync());
-    const unsubBus = host.sub((topic) => {
-      if (topic === "all" || topic === "config") scheduleFullSync();
-    });
     const refMenu = ws.on("file-menu", (menu, file) => {
       if (!host.on("image-tools") || !host.s.bannerEnabled) return;
       if (file instanceof TFile && file.extension === "md" && !host.blk(file.path)) {
@@ -1423,7 +1204,7 @@ export class ImageToolsModule implements XpkmModule {
         const ext =
           MIME_EXT_MAP[f.type.toLowerCase()] ??
           (f.name.match(/\.(png|jpe?g|webp|gif|bmp|svg)$/i)?.[1]?.toLowerCase().replace("jpeg", "jpg") || "");
-        if (ext) imageFiles.push({ file: f, ext });
+        if (ext) imageFiles.push({ file: f, ext: ext === "svg" && /\.drawio\.svg$/i.test(f.name) ? "drawio.svg" : ext });
       }
       if (!imageFiles.length) return;
 
@@ -1438,45 +1219,12 @@ export class ImageToolsModule implements XpkmModule {
       const fromPos = { ...editor.getCursor("from") };
       const toPos = { ...editor.getCursor("to") };
       const docSnapshot = editor.getValue();
-      const selSnapshot = editor.getRange(fromPos, toPos);
-      const ts = formatTimestampCompact(new Date());
-
-      if (!host.s.confirmBeforeImagePaste) {
-        void saveAndInsertPastedImages(
-          host,
-          imageFiles.map((x) => ({ ...x, subfolder: host.s.imagePasteSubfolder })),
-          editor,
-          originFile,
-          policyVer,
-          fromPos,
-          toPos,
-          docSnapshot,
-          selSnapshot,
-          ts,
-        );
-        return;
-      }
-
-      new XpkmPasteImageModal(host, imageFiles, originFile, ts, (confirmed) => {
-        void saveAndInsertPastedImages(
-          host,
-          confirmed.map((c) => ({
-            file: c.file,
-            ext: c.ext,
-            customStem: c.customStem,
-            altModifier: c.altModifier,
-            subfolder: c.subfolder,
-          })),
-          editor,
-          originFile,
-          policyVer,
-          fromPos,
-          toPos,
-          docSnapshot,
-          selSnapshot,
-          ts,
-        );
-      }).open();
+      const notePath = originFile.path;
+      const save = (plan: PastePlan) => void saveAndInsertPastedImages(
+        host, plan, editor, originFile, notePath, policyVer, fromPos, toPos, docSnapshot,
+      );
+      if (host.s.confirmBeforeImagePaste) new XpkmPasteImageModal(host, imageFiles, originFile, save).open();
+      else save(planImages(host, originFile, imageFiles, host.s.imagePasteSubfolder));
     };
 
     const refPaste = ws.on("editor-paste", (evt: ClipboardEvent, editor: Editor, info: MarkdownFileInfo) => {
@@ -1487,28 +1235,44 @@ export class ImageToolsModule implements XpkmModule {
       handleIncomingImages(evt, evt.dataTransfer?.files, editor, info);
     });
 
+    let gallery: ImageGallery | undefined;
+    const enabled = () => host.on("image-tools") && host.s.imageLightboxEnabled && !host.fc();
     const onDocClick = (ev: MouseEvent) => {
-      if (!host.on("image-tools") || !host.s.imageLightboxEnabled) return;
-      const af = host.app.workspace.getActiveFile();
-      if (af && host.blk(af.path)) return;
-      const target = ev.target as HTMLElement | null;
-      if (!target || target.tagName !== "IMG") return;
-      const imgEl = target as HTMLImageElement;
-      if (
-        !imgEl.closest(".markdown-preview-view") ||
-        imgEl.closest("a, .xpkm-embed-container, .xpkm-note-banner-wrap")
-      ) {
-        return;
-      }
-
-      const src = imgEl.currentSrc || imgEl.src;
-      if (!src) return;
+      const img = ev.target as HTMLImageElement | null;
+      if (img?.tagName !== "IMG" || ev.button !== 0 || ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.shiftKey ||
+          gallery || !enabled()) return;
+      // Leave both clicks available to the desktop diagram editor.
+      if (desktopRuntime(host.app) && host.s.drawioDoubleClick !== false && /\.drawio\.svg(?:[?#]|$)/i.test(img.currentSrc || img.src) && !ev.altKey) return;
+      const result = collectGallery(host, img);
+      if (!result) return;
       halt(ev, true);
-      const cleanAlt = parseImageAltModifiers(imgEl.alt || "").cleanAlt;
-      new XpkmImageLightboxModal(host, src, cleanAlt).open();
+      gallery = new ImageGallery(host.app, result.items, result.index, () => { gallery = undefined; });
+      gallery.open();
     };
 
-    on(document, "click", onDocClick);
+    // The theme's press-and-hold preview must not move the click target on pointerdown.
+    const documents = new Set<Document>();
+    const bindGallery = (doc: Document) => {
+      if (documents.has(doc)) return;
+      documents.add(doc);
+      doc.body.classList.toggle("xpkm-gallery-enabled", enabled());
+      on(doc, "click", onDocClick, true);
+    };
+    const unbindGallery = (doc: Document) => {
+      off(doc, "click", onDocClick, true);
+      doc.body?.classList.remove("xpkm-gallery-enabled");
+      documents.delete(doc);
+    };
+    bindGallery(document);
+    ws.iterateAllLeaves(leaf => { bindGallery(leaf.view.containerEl.ownerDocument); });
+    const opened = ws.on("window-open", (_, win) => bindGallery(win.document));
+    const closed = ws.on("window-close", (_, win) => unbindGallery(win.document));
+    const unsubBus = host.sub((topic) => {
+      if (topic !== "all" && topic !== "config") return;
+      if (topic === "config" || !enabled()) gallery?.close();
+      for (const doc of documents) doc.body.classList.toggle("xpkm-gallery-enabled", enabled());
+      scheduleFullSync();
+    });
     this.#cl.push(() => {
       if (bannerRafId) cancelAnimationFrame(bannerRafId);
       if (imgRafId) cancelAnimationFrame(imgRafId);
@@ -1524,7 +1288,10 @@ export class ImageToolsModule implements XpkmModule {
       unsubBus();
       ws.offref(refPaste);
       ws.offref(refDrop);
-      off(document, "click", onDocClick);
+      ws.offref(opened);
+      ws.offref(closed);
+      gallery?.close();
+      for (const doc of documents) unbindGallery(doc);
       if (typeof document !== "undefined") {
         for (const b of qsa(document.body, ".xpkm-note-banner-wrap, .xpkm-banner-prop-pick-btn")) {
           b.remove();

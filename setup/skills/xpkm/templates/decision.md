@@ -1,5 +1,7 @@
 ---
 type: decision
+aliases: []
+source: []
 summary: 记录关键架构或工具选型的锁定结论、备选取舍与回退条件
 created: YYYY-MM-DD
 updated: YYYY-MM-DD

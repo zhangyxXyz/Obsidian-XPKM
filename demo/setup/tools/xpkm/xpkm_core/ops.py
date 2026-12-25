@@ -12,13 +12,16 @@ import sys
 import uuid
 from pathlib import Path
 from typing import Any, Sequence
+from urllib.parse import quote
 
 from . import CHUNKER_VERSION, SCHEMA_VERSION, __version__
 from .clients import probe_models_endpoint, redact_url, resolve_inference_api_key
-from .config import DEFAULT_CONFIG, XpkmContext, _load_local_privacy_yaml_strict
+from .config import DEFAULT_CONFIG, RESERVED_INDEX_FILENAMES, XpkmContext, _load_local_privacy_yaml_strict
+from .obsidian import discover, supplement_links
 from .parser import (
     _FENCE_OPEN_RE,
     ParsedPage,
+    expects_fresh_updates,
     line_bq_depth_and_rest,
     parse_markdown_page,
     resolve_relative_link_target,
@@ -42,6 +45,7 @@ from .safety import (
     is_rel_path_blocked,
     is_reparse_or_symlink,
     is_vault_target_blocked,
+    matches_ignore_globs,
     normalize_blocked_prefixes,
     normalize_rel_path,
     read_text_with_eol,
@@ -62,7 +66,7 @@ DEFAULT_BRAINS = (
     ("inbox", "顶级暂存区（未归类草稿，status: draft）"),
 )
 
-_EXTERNAL_SCHEMES = ("http://", "https://", "mailto:", "tel:", "ssh://", "obsidian://", "data:", "javascript:", "ftp://")
+_EXTERNAL_URL_RE = re.compile(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//)")
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 
 
@@ -81,8 +85,8 @@ def run_init(vault_path: Path, *, force: bool = False) -> dict[str, Any]:
     Idempotently scaffold an XPKM vault (policy-aware):
     - Reads existing `@config/config.yaml` + `@local/config.yaml` `blocked_paths` (Fail-Closed if corrupt!).
     - Never overwrites an existing `@local/config.yaml` or `@config/config.yaml` carrying privacy policy even under `--force`,
-      never scaffolds/touches directories or `INDEX.md` inside `blocked_paths`, and never clobbers an existing `Home.md`
-      or root `INDEX.md` under `--force` when `blocked_paths` is active!
+      never scaffolds/touches directories or `@INDEX.md` inside `blocked_paths`, and never clobbers an existing `Home.md`
+      or root `@INDEX.md` under `--force` when `blocked_paths` is active!
     """
     vault_root = vault_path.expanduser().resolve()
     vault_root.mkdir(parents=True, exist_ok=True)
@@ -169,7 +173,10 @@ def run_init(vault_path: Path, *, force: bool = False) -> dict[str, Any]:
         atomic_write_text(fp, content, eol=None, preserve_bom=None)
         created_files.append(rel_posix)
 
-    _write_if_needed("@config/config.yaml", dump_yaml(DEFAULT_CONFIG), never_clobber=preserve_shared_cfg)
+    # Newly scaffolded vaults use directory-local navigation. Legacy configurations
+    # without layout_mode continue to inherit the compat default at load time.
+    init_config = {**DEFAULT_CONFIG, "vault": {**DEFAULT_CONFIG["vault"], "layout_mode": "strict"}}
+    _write_if_needed("@config/config.yaml", dump_yaml(init_config), never_clobber=preserve_shared_cfg)
     _write_if_needed(
         "@config/aliases.yaml",
         "# Shared non-sensitive synonym groups (0.6x damped expansion)\naliases: {}\n",
@@ -190,7 +197,11 @@ def run_init(vault_path: Path, *, force: bool = False) -> dict[str, Any]:
     _write_if_needed(
         "meta/knowledge-conventions.md",
         "# XPKM 知识库维护规范\n\n"
-        "- 目录骨架（Brain / Domain / Topic）采用英文 `lower-kebab-case`，物理深度硬上限 4 段。\n"
+        "- 知识页路径为 `brain/domain/[topic]/slug.md`，专题目录可省略。目录名采用英文 `lower-kebab-case`。\n"
+        "- 根目录、Brain、Domain、Topic 和日记月份目录都使用 `@INDEX.md`。每页仅列直属文档和直接子目录的 `@INDEX.md`。\n"
+        "- 使用普通 Markdown 列表和可读标题。上级链接 `- [图形学基础](rendering/@INDEX.md)`，专题内链接 `- [光照模型](lighting.md)`。\n"
+        "- 每篇日记在当月目录登记。常规检索跳过导航页、日记与时间轴，查阅日志使用 `--type timeline`。\n"
+        "- 新建普通笔记默认使用 `type: note` 与 `status: current`，补充摘要、别名、标签和来源。目录层级由路径推导。\n"
         "- 独立页与叶子页允许中英混合 slug，跨页统一采用标准相对 `.md` 链接。\n"
         "- 本机独占索引与隐私阻断统一存放在 `@local/`，同步客户端仅需排除 `@local/`。\n",
     )
@@ -201,21 +212,25 @@ def run_init(vault_path: Path, *, force: bool = False) -> dict[str, Any]:
         if not is_rel_path_blocked(b, active_blocked_prefixes)
         and not is_vault_target_blocked(vault_root, b, active_blocked_prefixes)
     ]
-    idx_rows = "\n".join(f"| [{b}/]({b}/INDEX.md) | {desc} |" for b, desc in unblocked_brains)
+    moc_header = "---\ncssclasses: [moc-index, noyaml]\nview-mode: preview\ntags: [moc]\n---\n\n"
+    root_links = "".join(
+        f"- **[{b}]({b}/@INDEX.md)** — {desc}\n"
+        for b, desc in [*unblocked_brains, ("meta", "知识库归档与维护约定")]
+        if not is_vault_target_blocked(vault_root, f"{b}/@INDEX.md", active_blocked_prefixes)
+    )
+    if not active_blocked_prefixes:
+        root_links += "\n- **[全库汇总](Home.md)** — 浏览各知识域的文章与摘要\n"
     _write_if_needed(
-        "INDEX.md",
-        "# XPKM · 个人知识库\n\n## 内容索引\n\n| 目录 | 说明 |\n|---|---|\n"
-        + idx_rows
-        + ("\n" if idx_rows else "")
-        + "| [meta/](meta/INDEX.md) | 知识库归档与维护约定 |\n",
+        "@INDEX.md",
+        moc_header + "# XPKM · 个人知识库\n\n## 内容索引\n\n" + root_links,
         never_clobber=bool(active_blocked_prefixes),
     )
-    _write_if_needed(
-        "meta/INDEX.md",
-        "# Meta · 规则与约定\n\n| 文件 | 说明 |\n|---|---|\n| [knowledge-conventions.md](knowledge-conventions.md) | 知识库核心维护规范 |\n",
-    )
+    meta_links = ""
+    if not is_vault_target_blocked(vault_root, "meta/knowledge-conventions.md", active_blocked_prefixes):
+        meta_links = "- **[知识库维护规范](knowledge-conventions.md)** — 目录、文件命名与链接约定\n"
+    _write_if_needed("meta/@INDEX.md", moc_header + "# Meta · 规则与约定\n\n" + meta_links)
     for b, desc in unblocked_brains:
-        _write_if_needed(f"{b}/INDEX.md", f"# {b} · {desc}\n\n| 文件/目录 | 说明 |\n|---|---|\n")
+        _write_if_needed(f"{b}/@INDEX.md", moc_header + f"# {b} · {desc}\n")
 
     _write_if_needed(
         "Home.md",
@@ -246,7 +261,7 @@ def _disk_1hop_neighbors(
 ) -> list[dict[str, str]]:
     """
     Bidirectional (`in`, `out`, `both`) 1-hop page graph fallback when `wiki.db` is absent or untrusted:
-    Scans formal non-blocked pages on disk while excluding `exclude_root_files` (`Home.md`), `INDEX.md`,
+    Scans formal non-blocked pages on disk while excluding `exclude_root_files` (`Home.md`), `@INDEX.md`,
     and `type: timeline` (unless `parsed` itself is `type: timeline`).
     """
     allow_timeline = parsed.page_type.strip().lower() in ("timeline", "diary")
@@ -389,16 +404,27 @@ def run_read(
         if leaked_brains:
             raise BlockedPathError(
                 "Access denied: synced Home.md contains sections restricted by active blocked_paths; "
-                "use `xpkm read INDEX.md` or `xpkm query` instead.",
+                "use `xpkm read @INDEX.md` or `xpkm query` instead.",
                 details={"path": rel_norm},
             )
 
     parsed = parse_markdown_page(rel_norm, text, vault_root=ctx.vault_root)
     raw_lines = text.splitlines()
+    warnings: list[str] = []
+    if ctx.blocked_prefixes and clean_realpath(target_path).name in RESERVED_INDEX_FILENAMES:
+        # A synced parent index can still advertise restricted children.
+        # Omit the whole entry, including its label, and preserve line numbers.
+        hidden = {link.line_no for link in parsed.links
+                  if link.dst and not link.escapes_root and not link.is_same_file
+                  and is_vault_target_blocked(ctx.vault_root, link.dst, ctx.blocked_prefixes)}
+        if hidden:
+            for line_no in hidden:
+                raw_lines[line_no - 1] = ""
+            parsed = parse_markdown_page(rel_norm, "\n".join(raw_lines), vault_root=ctx.vault_root)
+            warnings.append("restricted_index_entries_omitted")
     start_l, end_l = _parse_line_range(lines_spec, len(raw_lines))
     sliced_lines = raw_lines[start_l - 1 : end_l] if raw_lines else []
 
-    warnings: list[str] = []
     if is_raw or bool(parsed.frontmatter.get("untrusted")):
         warnings.append("untrusted_raw_source: verify facts before promoting to formal wiki")
     st_low = parsed.status.lower()
@@ -408,7 +434,7 @@ def run_read(
         warnings.append("page_status_draft: treat as unconfirmed clue")
 
     stale_days = int(ctx.config.get("lint", {}).get("stale_after_days", 180))
-    if parsed.updated and len(parsed.updated) >= 10:
+    if len(parsed.updated) >= 10 and expects_fresh_updates(parsed.page_type, parsed.status):
         try:
             dt = datetime.date.fromisoformat(parsed.updated[:10])
             age = (datetime.date.today() - dt).days
@@ -418,8 +444,9 @@ def run_read(
             pass
 
     neighbors: list[dict[str, str]] = []
+    obsidian_links = False
     if with_neighbors:
-        index_names_exact = set(ctx.config.get("vault", {}).get("index_filenames", ["INDEX.md"]))
+        index_names_exact = set(ctx.config.get("vault", {}).get("index_filenames", ["@INDEX.md"]))
         used_db = False
         if ctx.db_path.is_file():
             try:
@@ -446,6 +473,10 @@ def run_read(
 
         if not used_db:
             neighbors = _disk_1hop_neighbors(ctx, rel_norm, parsed, index_names_exact, limit=20)
+        if not is_raw:
+            neighbors, obsidian_links = supplement_links(
+                ctx, rel_norm, neighbors, allow_timeline=parsed.page_type.lower() in ("diary", "timeline"),
+            )
 
     return {
         "ok": True,
@@ -469,12 +500,25 @@ def run_read(
         "content": "\n".join(sliced_lines),
         "warnings": warnings,
         "neighbors_1hop": neighbors,
+        "obsidian_links": obsidian_links,
     }
 
 
 # ---------------------------------------------------------------------------
 # 3. `xpkm rename`
 # ---------------------------------------------------------------------------
+def _relative_markdown_url(raw_path: str, source: str, target: str, *, directory: bool, angled: bool) -> str:
+    """Keep the original spelling when it still resolves correctly after the move."""
+    current, _, _, was_dir, escapes = resolve_relative_link_target(source, raw_path)
+    if not escapes and current == target and directory == was_dir:
+        return raw_path
+    relative = posixpath.relpath(target, posixpath.dirname(source) or ".")
+    # The resolver URL-decodes paths. Re-escape delimiters and whitespace
+    # before reattaching query strings, fragments and optional link titles.
+    unsafe = r"[%#?<>\r\n]" if angled else r"[%#?<>()\s]"
+    return re.sub(unsafe, lambda m: quote(m[0], safe=""), relative) + ("/" if directory else "")
+
+
 def _rewrite_markdown_links_for_moves(
     text: str,
     file_old_id: str,
@@ -491,9 +535,8 @@ def _rewrite_markdown_links_for_moves(
     fence_len = 0
     fence_bq_depth = 0
     rewritten_count = 0
-    new_src_dir = posixpath.dirname(file_new_id)
-    file_moved = file_old_id != file_new_id
-    is_index_doc = Path(file_new_id).name == "INDEX.md"
+    parent_changed = posixpath.dirname(file_old_id) != posixpath.dirname(file_new_id)
+    is_index_doc = Path(file_new_id).name in RESERVED_INDEX_FILENAMES
 
     out_lines: list[str] = []
     for line in lines:
@@ -526,8 +569,7 @@ def _rewrite_markdown_links_for_moves(
         chars = list(line)
         for _, _, _, op, cp, _, raw_inner in reversed(spans):
             inner_str = raw_inner.strip()
-            low = inner_str.lower()
-            if not inner_str or inner_str.startswith("#") or low.startswith("//") or any(low.startswith(s) for s in _EXTERNAL_SCHEMES):
+            if not inner_str:
                 continue
 
             title_suffix = ""
@@ -538,40 +580,39 @@ def _rewrite_markdown_links_for_moves(
             else:
                 target_part = inner_str
 
-            anc_suffix = f"#{target_part.split('#', 1)[1]}" if "#" in target_part else ""
+            angled = target_part.startswith("<") and target_part.endswith(">")
+            if angled:
+                target_part = target_part[1:-1].strip()
+            if not target_part or _EXTERNAL_URL_RE.match(target_part):
+                continue
+            path_query, hash_sep, fragment = target_part.partition("#")
+            raw_path, query_sep, query = path_query.partition("?")
             dst_rel, _, is_same, is_dir, escapes = resolve_relative_link_target(file_old_id, target_part)
-            if is_same or escapes or not dst_rel:
+            if escapes or not dst_rel or is_same:
                 continue
 
-            check_dst = f"{dst_rel}/INDEX.md" if (is_dir and not dst_rel.endswith(".md")) else dst_rel
+            check_dst = f"{dst_rel}/@INDEX.md" if (is_dir and not dst_rel.endswith(".md")) else dst_rel
             new_dst = move_map_ci.get(check_dst.lower()) or move_map_ci.get(dst_rel.lower())
-            target_changed = new_dst is not None
-            effective_dst = new_dst if new_dst is not None else dst_rel
-
-            if is_dir and not target_changed and effective_dst.endswith("/INDEX.md"):
-                effective_dir = posixpath.dirname(effective_dst)
-                if file_moved:
-                    new_rel_url = posixpath.relpath(effective_dir, new_src_dir or ".") + "/"
-                    chars[op + 1 : cp] = list(f"{new_rel_url}{anc_suffix}{title_suffix}")
-                    rewritten_count += 1
+            if not new_dst and not parent_changed:
                 continue
 
-            if target_changed or file_moved:
-                if is_dir and effective_dst.endswith("/INDEX.md"):
-                    new_rel_url = posixpath.relpath(posixpath.dirname(effective_dst), new_src_dir or ".") + "/"
-                else:
-                    new_rel_url = posixpath.relpath(effective_dst, new_src_dir or ".")
-                new_full_inner = f"{new_rel_url}{anc_suffix}{title_suffix}"
-                if new_full_inner != inner_str:
-                    chars[op + 1 : cp] = list(new_full_inner)
-                    rewritten_count += 1
-                    if is_index_doc and target_changed and new_dst:
-                        old_fname = Path(dst_rel).name
-                        new_fname = Path(new_dst).name
-                        lbl_prefix = f"[{old_fname}]"
-                        lb_start = op - len(lbl_prefix)
-                        if lb_start >= 0 and "".join(chars[lb_start:op]) == lbl_prefix:
-                            chars[lb_start:op] = list(f"[{new_fname}]")
+            effective_dst = new_dst or dst_rel
+            if is_dir and effective_dst.endswith("/@INDEX.md"):
+                effective_dst = posixpath.dirname(effective_dst)
+            url = _relative_markdown_url(raw_path, file_new_id, effective_dst, directory=is_dir, angled=angled)
+            url += f"{query_sep}{query}{hash_sep}{fragment}"
+            new_full_inner = (f"<{url}>" if angled else url) + title_suffix
+            if new_full_inner == inner_str:
+                continue
+            chars[op + 1 : cp] = list(raw_inner.replace(inner_str, new_full_inner, 1))
+            rewritten_count += 1
+            if is_index_doc and new_dst:
+                old_fname = Path(dst_rel).name
+                new_fname = Path(new_dst).name
+                lbl_prefix = f"[{old_fname}]"
+                lb_start = op - len(lbl_prefix)
+                if lb_start >= 0 and "".join(chars[lb_start:op]) == lbl_prefix:
+                    chars[lb_start:op] = list(f"[{new_fname}]")
 
         out_lines.append("".join(chars))
 
@@ -597,18 +638,115 @@ def _canonical_disk_rel(vault_root: Path, rel_posix: str) -> str:
     return "/".join(actual_parts)
 
 
+def _check_directory_path(ctx: XpkmContext, value: str, *, topic: bool) -> tuple[Path, str]:
+    """Only allow complete, visible trees. Never move part of a blocked subtree."""
+    rel = value.strip().replace("\\", "/").rstrip("/")
+    if topic and not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*){2}", rel):
+        raise ConfigOrArgError("Topic paths must be brain/domain/topic using lower-kebab-case.")
+    if not rel or rel.startswith("/") or ".." in rel.split("/"):
+        raise ConfigOrArgError("Specify a vault-relative directory path.")
+    path, rel = resolve_safe_vault_path(ctx.vault_root, rel, ctx.blocked_prefixes)
+    if any(prefix.lower().startswith(rel.lower() + "/") for prefix in ctx.blocked_prefixes):
+        raise BlockedPathError("Cannot rename a directory with restricted descendants.")
+    cfg = ctx.config.get("vault", {})
+    if is_excluded_dir(rel, cfg.get("exclude_dirs", [])):
+        raise ConfigOrArgError("Cannot rename within excluded system directories.")
+    current = ctx.vault_root
+    for segment in rel.split("/"):
+        current /= segment
+        if is_reparse_or_symlink(current):
+            raise BlockedPathError("Cannot rename a directory through a symlink or junction.")
+        if current.exists() and not current.is_dir():
+            raise ConfigOrArgError(f"A path component is not a directory: {segment}")
+    return path, rel
+
+
+def _prepare_navigation_move(
+    ctx: XpkmContext,
+    src: str,
+    dst: str,
+    move_map_ci: dict[str, str],
+    warnings: list[str],
+    *,
+    directory: bool,
+) -> dict[str, tuple[str, str, int]]:
+    """Move only the relevant list entry between parent indexes. Child @INDEX.md
+    pages and all incoming links use the normal graph-aware file move plan.
+    """
+    old_idx = posixpath.join(posixpath.dirname(src), "@INDEX.md")
+    new_idx = posixpath.join(posixpath.dirname(dst), "@INDEX.md")
+    old_target = f"{src}/@INDEX.md" if directory else src
+    new_target = f"{dst}/@INDEX.md" if directory else dst
+    src_file, _ = resolve_safe_vault_path(ctx.vault_root, old_idx, ctx.blocked_prefixes)
+    dst_file, _ = resolve_safe_vault_path(ctx.vault_root, new_idx, ctx.blocked_prefixes)
+    if is_reparse_or_symlink(src_file) or is_reparse_or_symlink(dst_file):
+        raise BlockedPathError("Cannot edit a directory index through a symlink or junction.")
+    if old_target.lower() not in move_map_ci:
+        warnings.append(f"Missing {old_target}. Check directory navigation after the move.")
+        return {}
+    for idx, path in ((old_idx, src_file), (new_idx, dst_file)):
+        if "@INDEX.md" not in exact_dir_filenames(path.parent):
+            warnings.append(f"Missing {idx}. Check directory navigation after the move.")
+            return {}
+
+    original, _ = read_text_with_eol(src_file, strict_utf8=True)
+    source = parse_markdown_page(old_idx, original)
+    matches = [lk for lk in source.links if lk.kind == "page" and lk.dst.lower() == old_target.lower()]
+    if old_idx == new_idx:
+        if matches and old_target.lower() != new_target.lower() and any(
+            lk.dst.lower() == new_target.lower() for lk in source.links
+        ):
+            raise ConfigOrArgError(f"Stale destination link to {new_target} in {old_idx}. Resolve it before renaming.")
+        return {}  # Rewrite in place, preserving custom labels and annotations.
+    if not matches:
+        warnings.append(f"No entry for {old_target} in {old_idx}. Check navigation after the move.")
+        return {}
+    destination, _ = read_text_with_eol(dst_file, strict_utf8=True)
+    target = parse_markdown_page(new_idx, destination)
+    if len(matches) != 1 or any(
+        lk.dst.lower() in (old_target.lower(), new_target.lower()) for lk in target.links
+    ):
+        raise ConfigOrArgError(f"Duplicate navigation entries for {old_target} or {new_target}.")
+    lines = original.splitlines(keepends=True)
+    start = matches[0].line_no - 1
+    if re.match(r"^ {0,3}(?:\*\*)?\[", lines[start]):
+        lines[start] = "- " + lines[start].lstrip()
+    bullet = re.match(r"^( {0,3})(?:[-+*]|\d+[.)])\s+", lines[start])
+    if not bullet:
+        raise ConfigOrArgError(f"Put {old_target} on its own Markdown list line in {old_idx} before moving it.")
+    # Preserve any indented continuation of a hand-written item. Never transfer
+    # other pages, local fragment links or unrelated prose into another index.
+    end = start + 1
+    while end < len(lines) and lines[end].strip() and lines[end].startswith(bullet.group(1) + " "):
+        end += 1
+    if any(lk.kind == "page" and lk is not matches[0] and start < lk.line_no <= end for lk in source.links):
+        raise ConfigOrArgError(f"Mixed navigation entry in {old_idx}. Separate unrelated links before moving {old_target}.")
+
+    entry, n_move = _rewrite_markdown_links_for_moves("".join(lines[start:end]), old_idx, new_idx, move_map_ci)
+    remaining, n_src = _rewrite_markdown_links_for_moves("".join(lines[:start] + lines[end:]), old_idx, old_idx, move_map_ci)
+    updated, n_dst = _rewrite_markdown_links_for_moves(destination, new_idx, new_idx, move_map_ci)
+    separator = "\n" if updated.rstrip("\n").split("\n")[-1].lstrip().startswith(("- ", "* ", "+ ")) else "\n\n"
+    return {
+        old_idx: (original, remaining, n_src),
+        new_idx: (destination, updated.rstrip("\n") + separator + entry.rstrip("\n") + "\n", n_dst + n_move),
+    }
+
+
 def run_rename(
     ctx: XpkmContext,
     old_path: str | None = None,
     new_path: str | None = None,
     *,
     with_children: bool = False,
+    page_only: bool = False,
+    from_topic: str | None = None,
+    to_topic: str | None = None,
     from_domain: str | None = None,
     to_domain: str | None = None,
     apply: bool = False,
 ) -> dict[str, Any]:
     """
-    Safe graph-aware page/Hub/domain rename (`xpkm rename`):
+    Safe graph-aware page/Topic/Domain rename (`xpkm rename`):
     - Resolves canonical disk casing, validates every source & destination via `resolve_safe_vault_path`,
       rejects overlapping destinations, only unlinks verified written sources, and saves unique backup manifests.
     """
@@ -627,40 +765,53 @@ def run_rename(
     move_map: dict[str, str] = {}
     asset_move_map: dict[str, str] = {}
 
-    if from_domain or to_domain:
-        if not (from_domain and to_domain):
-            raise ConfigOrArgError("Both --from-domain and --to-domain must be specified together.")
-        src_dom_in = normalize_rel_path(from_domain)
-        dst_dom = normalize_rel_path(to_domain)
-        if is_rel_path_blocked(src_dom_in, ctx.blocked_prefixes) or is_rel_path_blocked(dst_dom, ctx.blocked_prefixes):
-            raise BlockedPathError(f"Access denied: cannot rename across blocked_paths ({src_dom_in!r} -> {dst_dom!r})")
-        src_dom_dir, _ = resolve_safe_vault_path(ctx.vault_root, src_dom_in, ctx.blocked_prefixes)
-        resolve_safe_vault_path(ctx.vault_root, dst_dom, ctx.blocked_prefixes)
-        if not src_dom_dir.is_dir():
-            raise ConfigOrArgError(f"Source domain directory does not exist: {src_dom_in}")
-        src_dom = _canonical_disk_rel(ctx.vault_root, src_dom_in)
-        if src_dom.lower() == dst_dom.lower() or dst_dom.lower().startswith(src_dom.lower() + "/") or src_dom.lower().startswith(dst_dom.lower() + "/"):
-            raise ConfigOrArgError(f"Source domain ({src_dom}) and destination domain ({dst_dom}) cannot overlap.")
+    if page_only and with_children:
+        raise ConfigOrArgError("--page-only and --with-children cannot be used together.")
+    topic_move = from_topic is not None or to_topic is not None
+    domain_move = from_domain is not None or to_domain is not None
+    if (topic_move and domain_move) or (
+        (topic_move or domain_move) and (old_path or new_path or with_children or page_only)
+    ):
+        raise ConfigOrArgError("Choose one rename mode: page, --from-topic/--to-topic, or --from-domain/--to-domain.")
+    topic_dirs: dict[str, str] = {}
+    if topic_move or domain_move:
+        source, target = (from_topic, to_topic) if topic_move else (from_domain, to_domain)
+        kind = "topic" if topic_move else "domain"
+        if not (source and target):
+            raise ConfigOrArgError(f"Both --from-{kind} and --to-{kind} must be specified together.")
+        src_path, src_root = _check_directory_path(ctx, source, topic=topic_move)
+        dst_path, dst_root = _check_directory_path(ctx, target, topic=topic_move)
+        if not src_path.is_dir():
+            raise ConfigOrArgError(f"Source {kind} does not exist: {src_root}")
+        src_root = _canonical_disk_rel(ctx.vault_root, src_root)
+        if os.path.lexists(dst_path) or dst_root.lower().startswith(src_root.lower() + "/"):
+            raise ConfigOrArgError(f"Destination {kind} already exists or overlaps the source: {dst_root}")
 
-        for _, full_old_rel in walk_vault_files(
-            ctx.vault_root,
-            blocked_prefixes=ctx.blocked_prefixes,
-            exclude_dirs=exclude_dirs,
-            ignore_globs=ignore_globs,
-            suffixes=None,
-            only_subtree=src_dom,
-        ):
-            sub_rel = full_old_rel[len(src_dom) :].lstrip("/")
-            new_rel = f"{dst_dom}/{sub_rel}" if sub_rel else dst_dom
-            resolve_safe_vault_path(ctx.vault_root, full_old_rel, ctx.blocked_prefixes)
-            resolve_safe_vault_path(ctx.vault_root, new_rel, ctx.blocked_prefixes)
-            if full_old_rel.lower().endswith(".md"):
-                move_map[full_old_rel] = new_rel
-            else:
-                asset_move_map[full_old_rel] = new_rel
+        # Unlike a best-effort index scan, renaming a whole directory must stop if
+        # an ignored or redirected child would be silently left behind.
+        pending = [(src_root, dst_root)]
+        while pending:
+            src_dir, dst_dir = pending.pop()
+            topic_dirs[src_dir] = dst_dir
+            folder, _ = resolve_safe_vault_path(ctx.vault_root, src_dir, ctx.blocked_prefixes)
+            for child in sorted(folder.iterdir(), key=lambda p: p.name):
+                old, new = f"{src_dir}/{child.name}", f"{dst_dir}/{child.name}"
+                if is_reparse_or_symlink(child):
+                    raise BlockedPathError("Cannot move a directory containing a symlink or junction.")
+                for rel in (old, new):
+                    resolve_safe_vault_path(ctx.vault_root, rel, ctx.blocked_prefixes)
+                    if is_excluded_dir(rel, exclude_dirs) or matches_ignore_globs(rel, ignore_globs):
+                        raise ConfigOrArgError("Directory contains excluded entries. Resolve them before renaming.")
+                if child.is_dir():
+                    pending.append((old, new))
+                elif child.is_file():
+                    (move_map if old.lower().endswith(".md") else asset_move_map)[old] = new
+                else:
+                    raise ConfigOrArgError("Cannot rename a directory containing special files.")
+
     else:
         if not (old_path and new_path):
-            raise ConfigOrArgError("Specify `<old> <new>` or `--from-domain <s> --to-domain <d>`.")
+            raise ConfigOrArgError("Specify a page pair, --from-topic/--to-topic, or --from-domain/--to-domain.")
         old_rel_in = normalize_rel_path(old_path)
         new_rel = normalize_rel_path(new_path)
         if not old_rel_in.lower().endswith(".md"):
@@ -701,10 +852,11 @@ def run_rename(
         old_topic_dir_rel = old_rel[:-3]
         new_topic_dir_rel = new_rel[:-3]
         old_topic_dir_abs = ctx.vault_root / Path(*old_topic_dir_rel.split("/"))
-        if old_topic_dir_abs.is_dir():
+        if not page_only and old_topic_dir_abs.is_dir():
             if not with_children:
                 raise ConfigOrArgError(
-                    f"{old_rel!r} is a Topic Hub with child directory {old_topic_dir_rel + '/'!r}; pass `--with-children` to move children safely."
+                    f"{old_rel!r} has a sibling directory {old_topic_dir_rel + '/'!r}. "
+                    "Use --page-only to keep that directory or --with-children to move both."
                 )
             resolve_safe_vault_path(ctx.vault_root, old_topic_dir_rel, ctx.blocked_prefixes)
             resolve_safe_vault_path(ctx.vault_root, new_topic_dir_rel, ctx.blocked_prefixes)
@@ -725,7 +877,7 @@ def run_rename(
                 else:
                     asset_move_map[c_old] = c_new
 
-    if not move_map and not asset_move_map:
+    if not move_map and not asset_move_map and not topic_dirs:
         raise ConfigOrArgError("Nothing matched to rename.")
 
     combined_map = {**move_map, **asset_move_map}
@@ -743,6 +895,12 @@ def run_rename(
 
     combined_map_ci = {k.lower(): v for k, v in combined_map.items()}
     move_map_ci = {k.lower(): v for k, v in move_map.items()}
+    nav_edits: dict[str, tuple[str, str, int]] = {}
+    if topic_move or domain_move:
+        combined_map_ci.update({key.lower(): value for key, value in topic_dirs.items()})
+        nav_edits = _prepare_navigation_move(ctx, src_root, dst_root, combined_map_ci, warnings, directory=True)
+    elif posixpath.basename(old_rel) not in RESERVED_INDEX_FILENAMES:
+        nav_edits = _prepare_navigation_move(ctx, old_rel, new_rel, combined_map_ci, warnings, directory=False)
 
     rewrites: list[dict[str, Any]] = []
     planned_contents: dict[str, tuple[str, str, str, bool]] = {}  # old_id -> (new_id, new_text, eol, has_bom)
@@ -768,9 +926,16 @@ def run_rename(
             )
             continue
         dest_id = move_map.get(rel_posix) or move_map_ci.get(rel_posix.lower(), rel_posix)
-        new_text, n_rewritten = _rewrite_markdown_links_for_moves(orig_text, rel_posix, dest_id, combined_map_ci)
+        if rel_posix in nav_edits:
+            expected, new_text, n_rewritten = nav_edits.pop(rel_posix)
+            if orig_text != expected:
+                raise ConfigOrArgError("Directory navigation changed while planning this rename. Retry.")
+        else:
+            new_text, n_rewritten = _rewrite_markdown_links_for_moves(
+                orig_text, rel_posix, dest_id, combined_map_ci
+            )
 
-        if n_rewritten > 0 or dest_id != rel_posix:
+        if new_text != orig_text or dest_id != rel_posix:
             planned_contents[rel_posix] = (dest_id, new_text, orig_eol, has_bom)
             backup_originals[rel_posix] = {
                 "dest_id": dest_id,
@@ -778,7 +943,7 @@ def run_rename(
                 "has_bom": has_bom,
                 "original_text": orig_text,
             }
-            if n_rewritten > 0:
+            if new_text != orig_text:
                 rewrites.append(
                     {
                         "page_id": dest_id,
@@ -788,6 +953,8 @@ def run_rename(
                     }
                 )
 
+    if nav_edits:
+        raise ConfigOrArgError("Could not safely prepare the directory navigation edits.")
     # Verify EVERY planned `.md` move in `move_map` was actually read into `planned_contents`!
     missing_from_plan = [o for o in move_map if o not in planned_contents]
     if missing_from_plan:
@@ -805,6 +972,7 @@ def run_rename(
                     "vault_root": str(ctx.vault_root),
                     "moves": move_map,
                     "asset_moves": asset_move_map,
+                    "topic_directories": topic_dirs,
                     "files": backup_originals,
                 },
                 ensure_ascii=False,
@@ -814,6 +982,10 @@ def run_rename(
             eol="\n",
         )
         backup_file_str = str(backup_path)
+
+        for new_dir in topic_dirs.values():
+            target, _ = resolve_safe_vault_path(ctx.vault_root, new_dir, ctx.blocked_prefixes)
+            target.mkdir(parents=True, exist_ok=False)
 
         for a_old, a_new in asset_move_map.items():
             a_src, _ = resolve_safe_vault_path(ctx.vault_root, a_old, ctx.blocked_prefixes)
@@ -836,6 +1008,15 @@ def run_rename(
             if os.path.normcase(str(old_p)) not in written_dest_norms and old_p.is_file():
                 old_p.unlink()
 
+        # Remove only verified empty directories, deepest first. Preserve any
+        # files created by another editor or sync client during this operation.
+        for old_dir in reversed(topic_dirs):
+            old_folder, _ = resolve_safe_vault_path(ctx.vault_root, old_dir, ctx.blocked_prefixes)
+            try:
+                old_folder.rmdir()
+            except OSError:
+                warnings.append(f"Could not remove old directory {old_dir!r}. Check for concurrent edits.")
+
         if ctx.db_path.is_file():
             try:
                 WikiStore(ctx).sync_index(incremental=True, compute_embeddings=False)
@@ -848,6 +1029,7 @@ def run_rename(
         "applied": apply,
         "moves": move_map,
         "asset_moves": asset_move_map,
+        "topic_directories": topic_dirs,
         "rewritten_files_count": len(rewrites),
         "rewrites": rewrites,
         "backup_manifest": backup_file_str,
@@ -915,7 +1097,7 @@ def _existing_home_contains_blocked_brain(ctx: XpkmContext, existing_home_text: 
     for lk in parsed_home.links:
         if lk.dst:
             _check_blocked_link_candidate(lk.dst)
-            if lk.is_dir_link and lk.dst.endswith("/INDEX.md"):
+            if lk.is_dir_link and lk.dst.endswith("/@INDEX.md"):
                 _check_blocked_link_candidate(posixpath.dirname(lk.dst))
 
     # Check all Obsidian `[[wikilink]]` and `![[embed]]` targets inside `Home.md` (with & without `.md`)
@@ -941,12 +1123,21 @@ def _existing_home_contains_blocked_brain(ctx: XpkmContext, existing_home_text: 
 
 def generate_home_markdown(ctx: XpkmContext) -> tuple[str, dict[str, int]]:
     """Deterministically build root `Home.md` overview respecting `home.exclude_brains` and `blocked_paths`."""
+    def navigation_path(directory: str) -> str | None:
+        names = exact_dir_filenames(ctx.vault_root / directory)
+        for name in RESERVED_INDEX_FILENAMES:
+            rel = posixpath.join(directory, name)
+            if name in names and not is_vault_target_blocked(ctx.vault_root, rel, ctx.blocked_prefixes):
+                if (ctx.vault_root / rel).is_file():
+                    return rel
+        return None
+
     v_cfg = ctx.config.get("vault", {})
     exclude_dirs = v_cfg.get("exclude_dirs", [])
     ignore_globs = v_cfg.get("ignore_globs", [])
     exclude_root = set(v_cfg.get("exclude_root_files", ["Home.md"]))
     excluded_root_reals = build_excluded_root_realpaths(ctx.vault_root, exclude_root)
-    index_names_exact = set(v_cfg.get("index_filenames", ["INDEX.md"]))
+    index_names_exact = set(v_cfg.get("index_filenames", ["@INDEX.md"]))
     exclude_brains_low = {
         str(b).strip().strip("/").lower() for b in (ctx.config.get("home", {}).get("exclude_brains") or []) if str(b).strip()
     }
@@ -992,8 +1183,9 @@ def generate_home_markdown(ctx: XpkmContext) -> tuple[str, dict[str, int]]:
     total_diaries = sum(diary_shards_by_brain.values())
     diary_sfx = f"（另含按月单日日记 `{total_diaries}` 篇）" if total_diaries else ""
     lines.append(f"- **收录正式页**：`{total_pages}` 篇{diary_sfx} · **分类目录**：`{len(set(by_brain.keys()) | set(diary_shards_by_brain.keys()))}` 个")
-    if "INDEX.md" in exact_dir_filenames(ctx.vault_root) and (ctx.vault_root / "INDEX.md").is_file():
-        lines.append("- **根目录入口**：[INDEX.md](INDEX.md)")
+    root_index = navigation_path("")
+    if root_index:
+        lines.append(f"- **根目录入口**：[{root_index}]({root_index})")
     lines.append("")
 
     counts_per_brain: dict[str, int] = {}
@@ -1001,7 +1193,10 @@ def generate_home_markdown(ctx: XpkmContext) -> tuple[str, dict[str, int]]:
         entries = sorted(by_brain.get(brain, []), key=lambda x: x[0])
         n_d = diary_shards_by_brain.get(brain, 0)
         counts_per_brain[brain] = len(entries) + n_d
-        hdr_sfx = f"，另含单日日记 `{n_d}` 篇 → [{brain}/diary/]({brain}/diary/INDEX.md)" if n_d else ""
+        hdr_sfx = f"，另含单日日记 `{n_d}` 篇" if n_d else ""
+        diary_dir = f"{brain}/{diary_dir_name}"
+        if n_d and (diary_index := navigation_path(diary_dir)):
+            hdr_sfx += f" → [{diary_dir}/]({diary_index})"
         lines.append(f"## {brain}（{len(entries)}{hdr_sfx}）")
         lines.append("")
         if entries:
@@ -1241,6 +1436,7 @@ def run_status(ctx: XpkmContext) -> dict[str, Any]:
         "blocked_paths": ctx.blocked_prefixes,
         "blocked_paths_hash": ctx.blocked_paths_hash,
         "disk_pages": len(disk_files),
+        "model_mode": ctx.config["model_mode"],
         "disk_brains": dict(sorted(disk_by_brain.items())),
         "db_exists": db_exists,
         "db_path": str(ctx.db_path),
@@ -1258,6 +1454,7 @@ def _sanitize_effective_config(cfg: dict[str, Any]) -> dict[str, Any]:
     emb = cfg.get("embedding", {})
     jdg = cfg.get("judge", {})
     return {
+        "model_mode": cfg["model_mode"],
         "layout_mode": cfg.get("vault", {}).get("layout_mode", "compat"),
         "exclude_dirs": cfg.get("vault", {}).get("exclude_dirs", []),
         "auto_sync_on_query": cfg.get("index", {}).get("auto_sync_on_query", True),
@@ -1287,7 +1484,7 @@ def _sanitize_effective_config(cfg: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def run_doctor(ctx: XpkmContext) -> dict[str, Any]:
+def run_doctor(ctx: XpkmContext, *, offline: bool = False) -> dict[str, Any]:
     """
     Full-chain read-only diagnostics (`xpkm doctor`):
     - `XPKM_ROOT` source, sanitized effective merged config, `blocked_paths` & hash
@@ -1320,7 +1517,7 @@ def run_doctor(ctx: XpkmContext) -> dict[str, Any]:
         "config_merge",
         "ok",
         f"shared={ctx.shared_config_exists} ({ctx.config_dir}), local={ctx.local_config_exists} ({ctx.local_dir}), "
-        f"shared_aliases={len(ctx.shared_aliases)} groups, total_aliases={len(ctx.aliases)} groups",
+        f"models={ctx.config['model_mode']}, shared_aliases={len(ctx.shared_aliases)} groups, total_aliases={len(ctx.aliases)} groups",
         {"effective_config": _sanitize_effective_config(ctx.config)},
     )
     _add(
@@ -1395,7 +1592,7 @@ def run_doctor(ctx: XpkmContext) -> dict[str, Any]:
         except Exception as exc:
             _add("sqlite_db", "error", f"Failed to inspect wiki.db: {exc}")
     else:
-        _add("sqlite_db", "info", f"wiki.db not built yet at {ctx.db_path} (Tier-0 grep active until `xpkm index`)")
+        _add("sqlite_db", "info", f"wiki.db not built yet at {ctx.db_path}. Use query --mode tree or run index --no-embed.")
 
     from .lint import _scan_conflict_artifacts
 
@@ -1416,17 +1613,20 @@ def run_doctor(ctx: XpkmContext) -> dict[str, Any]:
     judge_key = resolve_inference_api_key(j_cfg, "XPKM_JUDGE_API_KEY")
 
     probed_cache: dict[tuple[str, str], dict[str, Any]] = {}
-    for url, k in [
-        (emb_base, emb_key),
-        (judge_base, judge_key),
-        *[(str(u).rstrip("/"), judge_key) for u in (j_cfg.get("fallback_urls") or []) if str(u).strip()],
-    ]:
-        if (url, k) not in probed_cache:
-            probed_cache[(url, k)] = probe_models_endpoint(url, timeout_s=3.0, api_key=k)
+    if not offline:
+        if ctx.blocked_prefixes:
+            _add("obsidian_cli", "info", "skipped by blocked_paths; using local links")
+        else:
+            _add("obsidian_cli", "info", "open vault verified" if discover(ctx)
+                 else "optional desktop connection unavailable; using local links")
+    def probe(url: str, key: str) -> dict[str, Any]:
+        if (url, key) not in probed_cache:
+            probed_cache[(url, key)] = probe_models_endpoint(url, timeout_s=3.0, api_key=key)
+        return probed_cache[(url, key)]
 
-    p_emb = probed_cache[(emb_base, emb_key)]
-    if not bool(emb_cfg.get("enabled", True)):
-        _add("embedding_service", "info", "embedding.enabled=false")
+    p_emb = probe(emb_base, emb_key) if not offline and emb_cfg.get("enabled", True) else None
+    if p_emb is None:
+        _add("embedding_service", "info", "offline" if offline else "embedding.enabled=false")
     elif p_emb["ok"] and p_emb["models"] and emb_model in p_emb["models"]:
         _add(
             "embedding_service",
@@ -1439,9 +1639,9 @@ def run_doctor(ctx: XpkmContext) -> dict[str, Any]:
     else:
         _add("embedding_service", "warn", f"{redact_url(emb_base)} unreachable (will gracefully degrade to FTS5): {p_emb.get('error')}")
 
-    p_jdg = probed_cache[(judge_base, judge_key)]
-    if not bool(j_cfg.get("enabled", True)):
-        _add("judge_service", "info", "judge.enabled=false")
+    p_jdg = probe(judge_base, judge_key) if not offline and j_cfg.get("enabled", True) else None
+    if p_jdg is None:
+        _add("judge_service", "info", "offline" if offline else "judge.enabled=false")
     elif p_jdg["ok"] and p_jdg["models"] and judge_model in p_jdg["models"]:
         _add(
             "judge_service",
@@ -1455,7 +1655,7 @@ def run_doctor(ctx: XpkmContext) -> dict[str, Any]:
         _add("judge_service", "warn", f"{redact_url(judge_base)} unreachable (will gracefully degrade to RRF hybrid): {p_jdg.get('error')}")
 
     # Also report companion llama-swap resident translation model (`hy-mt3-1.8b`) status from Section 5 baseline
-    if p_emb["ok"]:
+    if p_emb and p_emb["ok"]:
         has_mt = "hy-mt3-1.8b" in p_emb["models"]
         _add(
             "llama_swap_companion_models",
@@ -1463,8 +1663,8 @@ def run_doctor(ctx: XpkmContext) -> dict[str, Any]:
             f"hy-mt3-1.8b={'registered' if has_mt else 'not_listed'} on {redact_url(emb_base)}",
         )
 
-    for fb_url in [str(u).rstrip("/") for u in (j_cfg.get("fallback_urls") or []) if str(u).strip()]:
-        p_fb = probed_cache[(fb_url, judge_key)]
+    for fb_url in [str(u).rstrip("/") for u in (j_cfg.get("fallback_urls") or []) if p_jdg and str(u).strip()]:
+        p_fb = probe(fb_url, judge_key)
         _add(
             f"fallback:{redact_url(fb_url)}",
             "ok" if (p_fb["ok"] and bool(p_fb["models"])) else "warn",

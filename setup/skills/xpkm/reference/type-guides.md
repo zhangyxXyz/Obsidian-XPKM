@@ -10,11 +10,21 @@
 | `checklist` | **高风险操作前后逐项核对** | 触发场景、操作前必检项（备份/权限/回滚准备）、执行中红线、上线后逐项验收标准 |
 | `architecture` | **理解系统全局拓扑与分工** | 分层架构图（优先 Mermaid，禁正文 ASCII 框图）、核心组件职责表、端口/域名/数据流转链路、上下游关联入口 |
 | `concept` | **理解领域知识、设备档案或原理** | 核心定义/设备角色摘要、关键状态或原理拆解、对比表格、复查依据与适用边界 |
-| `index` | **Topic Hub 渐进式主题导航** | 主题簇定位简介、按阅读顺序或任务场景组织的全部直接叶子页相对链接与一句话导读 |
+| `note` | **普通笔记与专题综述** | 结论、来源、边界及相关正文链接。本级 `@INDEX.md` 负责导航 |
+| `diary` | **单日日记** | 按月归档，独立 `#todo`、`#memo` 与每日总结，见[日记规则](diary.md) |
 | `timeline` | **每日 Todo 时间轴与工作总结** | `# YYYY-MM-DD` 日期节、`> [!timeline]` 待办树（支持缩进子任务）、`> [!summary]` 每日总结日志 |
+
+## 选模板
+
+优先读已有页面，新增文档时根据任务挑一份模板即可。填写真实的 `source`、`summary`、日期和 `status`。模板文字只提示结构，无法核验的内容保留为 `draft`，不要把示例或空标题写进知识库。正文完成核验后按实际情况改为 `current`。
+
+- [普通笔记或概念](../templates/knowledge-note.md) · [排障经验](../templates/experience.md) · [手册](../templates/sop.md)
+- [核对清单](../templates/checklist.md) · [系统架构](../templates/architecture.md) · [决策](../templates/decision.md)
+- [含子目录的入口](../templates/domain-index.md) · [专题或月份入口](../templates/topic-index.md)
+- [上下文包](../templates/context-package.md)供交接，默认只返回给调用方。[原始剪藏](../templates/raw-clip.md)由 `clip` 负责归档，不能直接当作正式页。
 
 ## `type: timeline` 跨方案特殊契约
 
 - `work/todo-timeline.md`、`life/todo-timeline.md` 及按年归档 `archive/todo-YYYY.md` 必须在 frontmatter 声明 `type: timeline`。
-- **检索隔离**：`xpkm query` 默认自动排除 `type: timeline`，防止数百条细碎日常待办污染技术检索 Top-20 精排窗口；仅显式传 `--type timeline` 时专门检索待办与工作日志。
-- **体检白名单**：`xpkm lint` 自动将 `type: timeline` 列入 `orphan-page`、`hub-unlisted-leaf` 与 `unindexed-page` 免检白名单。
+- 按月归档时，`diary/@INDEX.md` 链接 `YYYY-MM/@INDEX.md`，月索引按日期倒序链接本月日记。时间轴文件也登记在所在目录的 `@INDEX.md`。
+- 常规检索过滤 `timeline` 和 `diary`，`--type timeline` 同时召回两者，`--type diary` 仅召回日记。可用 `--domain work/diary/2025-04` 进一步限定月份。

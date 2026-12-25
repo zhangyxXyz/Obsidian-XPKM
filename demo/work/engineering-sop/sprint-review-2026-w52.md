@@ -43,7 +43,7 @@ aliases:
 ## 一、本周四色高亮里程碑速览
 
 1. **几何与声学管线优化**：通过收紧远景植被 WPO 上界（见 [UE5 Nanite 渲染管线笔记](../../study/graphics/ue5-nanite-渲染管线笔记.md)）并落地 [战术瞄准与空间声纹雷达优化方案](../project-aurora/aiming-acoustics-优化方案.md)，**==16 人室内混战 GPU 帧耗时下降 1.5 ms 且 HUD 零闪烁==**。
-2. **知识库与推理底座合流**：完成 ***==XPKM 单文件 SQLite 混合向量库与 d3-nano 决策精排闭环==***（见 [本地小模型服务架构](../../infra/ai-services/local-llm-architecture.md)），每日待办全部迁入 [工作时间轴](../diary/INDEX.md)。
+2. **知识库与推理底座合流**：完成 ***==XPKM 单文件 SQLite 混合向量库与 d3-nano 决策精排闭环==***（见 [本地小模型服务架构](../../infra/ai-services/local-llm-architecture.md)），每日待办全部迁入 [工作时间轴](../diary/@INDEX.md)。
 3. **重点风险跟踪**：发现两处实验性 Niagara 计算变体未自动进入图形录制表，*==必须在下午 17:00 封板前补齐 fx.Niagara.Shader.Precache 校验==*（操作步骤见 [Shader PSO 卡顿排查手册](shader-pso-stutter-排查手册.md)）。
 4. **阅读与个人节奏协同**：采用 ==每晚五分钟暖琥珀每日总结卡== 低阻力固化当日结论（方法论映射见 [认知觉醒读书笔记](../../study/reading/认知觉醒-读书笔记.md)）。
 
@@ -65,7 +65,7 @@ aliases:
 ```dataview
 TABLE type AS "类型", status AS "状态", updated AS "最后更新", summary AS "核心摘要"
 FROM "work"
-WHERE type != "timeline" AND file.name != "INDEX"
+WHERE type != "timeline" AND file.name != "@INDEX"
 SORT updated DESC
 ```
 
@@ -73,7 +73,7 @@ SORT updated DESC
 
 ```dataviewjs
 const pages = dv.pages('"study" or "work"')
-  .where(p => p.file.name !== "INDEX" && p.type !== "timeline")
+  .where(p => p.file.name !== "@INDEX" && p.type !== "timeline")
   .sort(p => p.updated, 'desc')
   .limit(8);
 

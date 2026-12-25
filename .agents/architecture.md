@@ -28,14 +28,16 @@ This document defines how **Obsidian-XPKM** separates editable sources, companio
 | `setup/obsidian-base/plugins/{dataview,obsidian-style-settings}` | `demo/.obsidian/plugins/` | Copy baseline community plugins |
 | `setup/obsidian-base/*.json` | `demo/.obsidian/` | Enforce `app.json`, `appearance.json`, `core-plugins.json`, `community-plugins.json`, `hotkeys.json`, `templates.json`, `types.json`, `daily-notes.json`, `workspaces.json` |
 | `setup/templates/` | `demo/@templates/` | Sync native templates & user scripts |
+| `setup/examples/@example/` | `demo/@example/` and `demo/setup/examples.json` | Bundle images under `@example/@attachments/`. Preserve personal files under `@example/custom/` and exclude them from distribution. |
 | `engine/xpkm/{xpkm.py,mcp_server.py,xpkm_core/}` | `demo/setup/tools/xpkm/` | Copy Python runtime (excluding `__pycache__`, tests, eval) |
 | `setup/skills/` & `setup/agents/` & `setup/installers/` | `demo/setup/{skills,agents,installers}/` | Sync companion distribution kit |
+| `setup/guides/*.md` | `demo/setup/*.md` | Update only the corresponding guide files, preserving custom pages and navigation |
 
 ### Owned Directly in `demo/` (Editable Demo Content)
 
 - Knowledge notes across `inbox/`, `infra/`, `life/`, `meta/`, `shared/`, `study/`, `work/`
-- Curated guides: `demo/Home.md`, `demo/INDEX.md`, `demo/SHOWCASE-GUIDE.md`, `demo/setup/*.md`
-- Demo attachments & config samples: `demo/@attachments/`, `demo/@config/`, `demo/@raw/`, `demo/@local/config.company-demo.yaml`
+- Curated guides: `demo/Home.md`, `demo/@INDEX.md`, `demo/SHOWCASE-GUIDE.md`, `demo/setup/@INDEX.md`, `demo/setup/obsidian-workstation-guide.md`
+- Other demo attachments outside the example inventory, `demo/@config/`, `demo/@raw/` and `demo/@local/config.company-demo.yaml`
 
 ### Excluded from Git (`.gitignore`)
 

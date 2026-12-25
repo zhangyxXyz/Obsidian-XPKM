@@ -32,6 +32,7 @@ Read these companion playbooks before making structural changes:
 ## 2. Hard Invariants (Never Violate)
 
 1. **Never hand-edit assembled outputs inside `demo/`**:
+   - Edit official examples in `setup/examples/@example/` and their images in its `@attachments/` subfolder. The builder owns the listed notes and images plus `demo/setup/examples.json`. Preserve shared root attachments. Leave `@example/custom/` for personal work and exclude it from distribution.
    - `demo/.obsidian/themes/XPKM/`, `demo/.obsidian/plugins/xpkm-suite/`, `demo/.obsidian/fonts/`, `demo/@templates/`, `demo/setup/tools/xpkm/`, `demo/setup/skills/`, `demo/setup/agents/`, and `demo/setup/installers/` are **owned by `scripts/assemble_demo.py`**.
    - Always edit the SSOT under `themes/`, `plugins/`, `engine/`, or `setup/`, then run `python scripts/assemble_demo.py` so `demo/` stays bit-for-bit synchronized before committing.
 2. **Single source of truth for versions (`versions.ini`)**:

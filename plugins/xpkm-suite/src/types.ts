@@ -53,7 +53,20 @@ export const DEFAULT_TODO_TRACKS: TodoTrackConfig[] = [
 ];
 export type ToolbarPosition = "statusbar-brush" | "floating-aa" | "top-docked" | "bottom-docked";
 export type TocDockSide = "left" | "right";
-export type TodoFilterTab = "all" | "todo" | "doing" | "done" | "summary";
+export const TIMELINE_TABS = [
+  ["all", "全部"],
+  ["todo", "待办"],
+  ["doing", "进行中"],
+  ["done", "已完成"],
+  ["memo", "速记"],
+  ["summary", "总结"],
+] as const;
+export type TodoFilterTab = (typeof TIMELINE_TABS)[number][0];
+
+export function isTodoFilterTab(value: unknown): value is TodoFilterTab {
+  return TIMELINE_TABS.some(([id]) => value === id);
+}
+
 export type TimelineSplitPeriod = "month" | "quarter" | "year" | "flat";
 export type BannerDisplayStyle = "gradient" | "solid";
 export type WorkspaceBgPreset =
@@ -114,6 +127,8 @@ export interface XpkmSuiteSettings {
   threeStateCheckboxClick: boolean;
   showStatusBarPath: boolean;
   mocNavBarEnabled: boolean;
+  openFolderNoteOnClick: boolean;
+  autoMaintainIndexes: boolean;
   // Native Dynamic Template & User-Script Engine (Templater migration)
   templateEngineEnabled: boolean;
   templatesFolder: string;
@@ -125,6 +140,11 @@ export interface XpkmSuiteSettings {
   imagePasteSubfolder: string;
   confirmBeforeImagePaste: boolean;
   imageLightboxEnabled: boolean;
+  drawioFolder: string;
+  drawioWidth: number;
+  drawioTheme: "auto" | "light" | "dark";
+  drawioDoubleClick: boolean;
+  drawioEditNew: boolean;
   bannerEnabled: boolean;
   bannerFolders: string[];
   bannerStyle: BannerDisplayStyle;
@@ -234,6 +254,8 @@ export const DEFAULT_SETTINGS: XpkmSuiteSettings = {
   threeStateCheckboxClick: true,
   showStatusBarPath: true,
   mocNavBarEnabled: true,
+  openFolderNoteOnClick: true,
+  autoMaintainIndexes: true,
   templateEngineEnabled: true,
   templatesFolder: "@templates",
   templateUserScriptsFolder: "@templates/scripts",
@@ -243,6 +265,11 @@ export const DEFAULT_SETTINGS: XpkmSuiteSettings = {
   imagePasteSubfolder: "",
   confirmBeforeImagePaste: true,
   imageLightboxEnabled: true,
+  drawioFolder: "@attachments/drawio",
+  drawioWidth: 0,
+  drawioTheme: "auto",
+  drawioDoubleClick: true,
+  drawioEditNew: true,
   bannerEnabled: true,
   bannerFolders: [...DEFAULT_BANNER_FOLDERS],
   bannerStyle: "gradient",

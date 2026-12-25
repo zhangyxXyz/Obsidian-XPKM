@@ -2,7 +2,7 @@
 type: architecture
 status: current
 created: 2026-11-23 14:03:15
-updated: 2026-12-24 00:12:10
+updated: 2026-12-25 17:13:31
 summary: 虚构实验室全链路域名解析、Caddy 反向代理子规则与示例端口映射总表（100% 合成示范数据）。
 tags:
   - infra
@@ -17,9 +17,9 @@ aliases:
 
 > 本页全部 IP（`172.29.40.0/24`、`172.29.50.0/24`、`100.118.40.0/24`、RFC 5737 `198.51.100.42` / `203.0.113.88`）与域名（`*.lab.example.org` / `*.demo.example.net`）均为**虚构示例数据**。
 
-按业务**域名、路径、监听端口和访问来源**定位示例实验室入口。各承载节点的容器与进程清单见 [实验室服务部署导航](service-inventory.md)，各设备硬件与系统状态见 [设备专题 Hub](devices.md)，通配符证书签发与重载流程见 [TLS 证书运维清单](tls-certificate-ops.md)。
+按业务**域名、路径、监听端口和访问来源**定位示例实验室入口。各承载节点的容器与进程清单见 [实验室服务部署导航](service-inventory.md)，各设备硬件与系统状态见 [节点分工与启动顺序](devices/node-roles.md)，通配符证书签发与重载流程见 [TLS 证书运维清单](tls-certificate-ops.md)。
 
-![实验室网络与接入拓扑图](../../@attachments/lab-network-topology.svg)
+![实验室网络与接入拓扑图](../../@attachments/showcase/lab-network-topology.svg)
 
 ## 拓扑分层概览
 

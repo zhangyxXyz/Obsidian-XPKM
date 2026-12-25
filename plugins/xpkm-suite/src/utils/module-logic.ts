@@ -1,5 +1,7 @@
+import { canonicalizeRelativeVaultPath } from "../services/local-config.ts";
 import {
   computeEncodedRelativeLink,
+  formatTimelinePeriodFolder,
   getDayOfYear,
   getDaysInYear,
   normalizeVaultPath,
@@ -17,6 +19,12 @@ export const CODE_CONTEXT_SELECTOR = "code, pre, .cm-inline-code, .HyperMD-codeb
 
 export function isInsideCodeContext(node: { closest?: (sel: string) => unknown } | null | undefined): boolean {
   return Boolean(node && typeof node.closest === "function" && node.closest(CODE_CONTEXT_SELECTOR));
+}
+
+/** Dataview can replace literal examples in <code>, including the placeholder N. */
+export function literalTimelineField(key: string, value: string): string | null {
+  if (!/^timeline(?:\d+|N)?$/i.test(key) || value.toLowerCase() !== "timeline") return null;
+  return `[${key}::${value}]`;
 }
 
 export function resolveAnnualTimelineMetrics(
@@ -591,7 +599,7 @@ export interface CodeSubBlock {
   readonly indentCols: number;
 }
 
-function measureLeadingIndentCols(line: string, tabSize: number): number {
+export function measureLeadingIndentCols(line: string, tabSize: number): number {
   let cols = 0;
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
@@ -600,6 +608,12 @@ function measureLeadingIndentCols(line: string, tabSize: number): number {
     else break;
   }
   return cols;
+}
+
+/** Only the Markdown prefix shared with the opening fence is a hanging indent.
+ * Code indentation beyond it remains ordinary, editable source text. */
+export function fenceWrapIndent(line: string, fenceCols: number, tabSize: number): number {
+  return fenceCols ? Math.min(fenceCols, measureLeadingIndentCols(line, tabSize)) : 0;
 }
 
 const CLOSER_LINE_RE = /^(?:[)\]}]+|end\b|fi\b|done\b|esac\b|<\/)/i;
@@ -734,13 +748,128 @@ function collectFrontmatterTokens(val: unknown): string[] {
   return [];
 }
 
+export interface FolderNoteTarget {
+  path: string;
+  line?: number;
+}
+
+interface IndexedPosition {
+  position: { start: { line: number } };
+}
+
+interface FolderNoteMetadata {
+  headings?: readonly (IndexedPosition & { level: number; heading: string })[];
+  links?: readonly (IndexedPosition & { link: string })[];
+  listItems?: readonly IndexedPosition[];
+}
+
+/** A translated heading identifies its Topic through the actual child notes it lists. */
+function topicHeadingLine(
+  cache: FolderNoteMetadata,
+  topic: string,
+  diary: boolean,
+  isVisibleLeaf: (fileName: string) => boolean,
+): number | undefined {
+  const line = (item: IndexedPosition) => item.position.start.line;
+  const byLine = (a: IndexedPosition, b: IndexedPosition) => line(a) - line(b);
+  // An H1 ends the preceding H2, whereas links under H3 still belong to that H2.
+  const sections = (cache.headings ?? []).filter(h => h.level <= 2).sort(byLine);
+  const listLines = new Set(cache.listItems?.map(line));
+  const groups = sections.map(h => ({
+    heading: h, leaves: new Set<string>(), listed: new Set<string>(), mixed: false,
+  }));
+  let current = -1;
+  for (const link of [...(cache.links ?? [])].sort(byLine)) {
+    while (current + 1 < sections.length && line(sections[current + 1]) <= line(link)) current++;
+    const group = groups[current];
+    if (!group || group.heading.level !== 2 || line(group.heading) === line(link)) continue;
+    let relative: string;
+    try {
+      relative = decodeURIComponent(link.link.trim().split(/[?#]/, 1)[0]).replace(/^(?:\.\/)+/, "");
+    } catch {
+      continue; // Malformed percent escapes are not navigation targets.
+    }
+    const match = /^(?:([a-z0-9-]+)\/)?([^/\\:\0]+\.md)$/i.exec(relative);
+    if (!match || /^@?INDEX\.md$/.test(match[2])) continue;
+    const listed = listLines.has(line(link));
+    if (match[1] !== topic) {
+      if (listed || !listLines.size) group.mixed = true;
+      continue;
+    }
+    if (diary) {
+      const date = match[2].slice(0, -3);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) ||
+          new Date(date).toISOString().slice(0, 10) !== date) continue;
+      const period = topic.length === 4 ? "year" : /-q/i.test(topic) ? "quarter" : "month";
+      if (formatTimelinePeriodFolder(date, period) !== topic.toLowerCase()) continue;
+    }
+    if (!isVisibleLeaf(match[2])) continue;
+    group.leaves.add(match[2]);
+    if (listed) group.listed.add(match[2]);
+  }
+
+  // Prefer dedicated lists to passing references. Multiple links to different
+  // anchors of a single document count only once. Never guess from display text.
+  const rank = (a: typeof groups[number], b: typeof groups[number]) =>
+    b.listed.size - a.listed.size || Number(a.mixed) - Number(b.mixed) || b.leaves.size - a.leaves.size;
+  const [best, next] = groups.filter(g => g.leaves.size).sort(rank);
+  if (best && (!next || rank(best, next) !== 0)) return line(best.heading);
+  if (diary) return;
+  const legacy = sections.find(h => h.level === 2 && h.heading.trim() === topic);
+  return legacy && line(legacy);
+}
+
+/** Each folder owns its INDEX. Older vaults may still group Topics in the Domain index. */
+export function resolveFolderNote(
+  folderPath: string,
+  getNote: (path: string) => FolderNoteMetadata | undefined,
+  isBlocked: (path: string) => boolean,
+  excludedDirs: readonly string[] = [],
+): FolderNoteTarget | undefined {
+  const folder = normalizeVaultPath(folderPath);
+  const read = (path: string) => isBlocked(path) ? undefined : getNote(path);
+  if (!folder) {
+    if (folderPath === "/") {
+      for (const path of ["@INDEX.md", "INDEX.md"]) if (read(path)) return { path };
+    }
+    return;
+  }
+  const parts = folder.split("/");
+  if (parts.some(part => part === "." || part === "..") || isBlocked(folder)) return;
+  for (const path of [`${folder}/@INDEX.md`, `${folder}/INDEX.md`]) {
+    if (read(path)) return { path };
+  }
+  const name = parts[parts.length - 1];
+  const diary = parts[1] === "diary";
+  const validTopic = diary ? /^\d{4}(?:-(?:0[1-9]|1[0-2]|[qQ][1-4]))?$/.test(name) : /^[a-z0-9-]+$/.test(name);
+  if (parts.length === 3 && validTopic && parts.slice(0, 2).every(part => /^[a-z0-9-]+$/.test(part)) &&
+      !excludedDirs.some(prefix => {
+        const dir = normalizeVaultPath(prefix).toLowerCase();
+        return folder.toLowerCase() === dir || folder.toLowerCase().startsWith(dir + "/");
+      })) {
+    for (const nameOfIndex of ["@INDEX.md", "INDEX.md"]) {
+      const path = `${parts[0]}/${parts[1]}/${nameOfIndex}`;
+      const cache = read(path);
+      if (!cache) continue;
+      const line = topicHeadingLine(cache, name, diary, leaf => !!read(`${folder}/${leaf}`));
+      if (line !== undefined) return { path, line };
+      break;
+    }
+  }
+
+  // Legacy folder notes remain usable in vaults without the new navigation.
+  for (const path of [`${folder}/${name}.md`, `${folder}.md`]) {
+    if (read(path)) return { path };
+  }
+}
+
 export function isMocNoteFrontmatter(
   frontmatter: Record<string, unknown> | null | undefined,
   filePath?: string | null,
 ): boolean {
   if (typeof filePath === "string" && filePath) {
     const base = filePath.replace(/\\/g, "/").split("/").pop() ?? "";
-    if (base === "INDEX.md") return true;
+    if (base === "@INDEX.md" || base === "INDEX.md") return true;
   }
   if (!frontmatter || typeof frontmatter !== "object") return false;
 
@@ -1161,10 +1290,45 @@ export function shouldSkipCodeblockEnhancement(langClass: string): boolean {
 // M7: XPKM CLI `query --json` Response Normalizer + Privacy Filter
 // ============================================================================
 
+/** Never look outside the active vault unless the user supplied an absolute script path. */
+export function selectXpkmScript(
+  vault: string | null,
+  override: string | undefined,
+  path: Pick<typeof import("node:path"), "resolve" | "relative" | "isAbsolute">,
+  isFile: (absolute: string) => boolean,
+  checkVaultPath: (relative: string) => void,
+): string | null {
+  if (!vault) return null;
+  for (const candidate of [override?.trim(), "setup/tools/xpkm/xpkm.py", "xpkm.py"]) {
+    if (!candidate) continue;
+    try {
+      const full = path.resolve(vault, candidate);
+      const rel = path.relative(vault, full);
+      if (path.isAbsolute(rel) || /^\.\.(?:[\\/]|$)/.test(rel)) {
+        if (!path.isAbsolute(candidate)) continue;
+      } else {
+        checkVaultPath(rel);
+      }
+      if (isFile(full)) return full;
+    } catch {
+      // Missing, blocked or inaccessible candidate. Try the next local entry.
+    }
+  }
+  return null;
+}
+
 export interface NormalizedNeighbor {
   pageId: string;
   label: string;
   direction?: string;
+}
+
+export interface NormalizedRelatedPage {
+  pageId: string;
+  label: string;
+  relation: "topic" | "domain";
+  via: string;
+  similarity: number;
 }
 
 export interface NormalizedQueryHit {
@@ -1187,6 +1351,9 @@ export interface NormalizedQueryResponse {
   warnings: string[];
   hits: NormalizedQueryHit[];
   globalNeighbors1Hop: NormalizedNeighbor[];
+  relatedPages: NormalizedRelatedPage[];
+  directoryHints: NormalizedNeighbor[];
+  directoryBoost: boolean;
 }
 
 function parseNeighborList(
@@ -1299,13 +1466,52 @@ export function normalizeXpkmQueryJson(
     });
   }
 
+  const globalNeighbors1Hop = parseNeighborList(root.neighbors_1hop ?? root.neighbors, isBlocked);
+  const relatedPages: NormalizedRelatedPage[] = [];
+  const directoryHints: NormalizedNeighbor[] = [];
+  const nav = root.navigation as Record<string, unknown> | undefined;
+  const seeds = new Set(hits.map(h => h.pageId));
+  const shown = new Set([...seeds, ...globalNeighbors1Hop.map(n => n.pageId)]);
+  for (const h of hits) for (const n of h.neighbors1Hop) shown.add(n.pageId);
+  if ((lowConfidence || !hits.length) && Array.isArray(nav?.candidates)) {
+    for (const hint of nav.candidates) {
+      if (typeof hint?.page_id !== "string" || /^[\\/]/.test(hint.page_id.trim())) continue;
+      const pageId = canonicalizeRelativeVaultPath(hint.page_id);
+      if (!pageId || !/\.md$/i.test(pageId) || /(?:^|\/)(?:[.@]|INDEX\.md$)/.test(pageId) ||
+          shown.has(pageId) || isBlocked(pageId) || !Array.isArray(hint.index_path) ||
+          hint.index_path.some((p: unknown) => typeof p !== "string" || isBlocked(p))) continue;
+      shown.add(pageId);
+      directoryHints.push({ pageId, label: pageId });
+      if (directoryHints.length === 3) break;
+    }
+  }
+  if (!lowConfidence && hits.length && Array.isArray(root.related_pages)) {
+    for (const raw of root.related_pages) {
+      if (!raw || typeof raw !== "object") continue;
+      const { page_id, title, relation, via, similarity } = raw;
+      if (typeof page_id !== "string" || typeof via !== "string" ||
+          (relation !== "topic" && relation !== "domain") || !Number.isFinite(similarity)) continue;
+      const pageId = normalizeVaultPath(page_id);
+      const seed = normalizeVaultPath(via);
+      if (!seeds.has(seed) || !pageId || shown.has(pageId) || isBlocked(pageId)) continue;
+      shown.add(pageId);
+      relatedPages.push({
+        pageId, label: typeof title === "string" && title ? title : pageId,
+        via: seed, relation, similarity,
+      });
+    }
+  }
+
   return {
     mode,
     lowConfidence,
     staleWarning,
     warnings,
     hits,
-    globalNeighbors1Hop: parseNeighborList(root.neighbors_1hop ?? root.neighbors, isBlocked),
+    globalNeighbors1Hop,
+    relatedPages,
+    directoryHints,
+    directoryBoost: nav?.strategy === "fts5+tree",
   };
 }
 
@@ -1313,17 +1519,30 @@ export function normalizeXpkmQueryJson(
 // M9: Pasted Image Target Naming, Alt Pipe Modifiers & Depth-Calculated Embed
 // ============================================================================
 
-export function sanitizeCustomImageStem(rawStem: string, ext?: string): string {
-  let s = rawStem
-    .replace(/[\r\n\t\0]/g, " ")
-    .replace(/[\\/:*?"<>|]+/g, "-")
-    .trim()
-    .replace(/^\.+|\.+$/g, "");
-  if (ext) {
-    const extRe = new RegExp(`\\.${ext.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
-    s = s.replace(extRe, "").trim();
-  }
-  return s.replace(/\s+/g, "-").replace(/-{2,}/g, "-").replace(/^-+|-+$/g, "");
+/** M10 can add timestamps while the paste dialog is open. Only rebase an unchanged body. */
+export function pasteLineShift(before: string, current: string, start: number): number | undefined {
+  if (before === current) return 0;
+  const header = (s: string) => /^---\r?\n(?:[^\n]*\n)*?---\r?\n/.exec(s)?.[0] ?? "";
+  const a = header(before), b = header(current);
+  if (!b || (before.startsWith("---\n") && !a) || before.slice(a.length) !== current.slice(b.length)) return;
+  const fields = (h: string) => h.split(/\r?\n/).slice(1, -2)
+    .filter(row => !/^(?:created|updated):[ \t]*["']?\d{4}-\d\d-\d\d(?:[ T]\d\d:\d\d:\d\d)?["']?[ \t]*$/.test(row))
+    .join("\n");
+  const oldLines = a.split("\n").length - 1;
+  if (start < oldLines || fields(a) !== fields(b)) return;
+  return b.split("\n").length - 1 - oldLines;
+}
+
+function safeImageSegment(clean: string): string {
+  return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(clean) ? "_" + clean : clean;
+}
+
+function imageStem(raw: string, ext: string): string {
+  const value = raw.trim();
+  const stem = value.toLowerCase().endsWith("." + ext) ? value.slice(0, -ext.length - 1) : value;
+  const clean = Array.from(stem.replace(/[\x00-\x1f\\/:*?"<>|\s-]+/g, "-"))
+    .slice(0, 60).join("").replace(/^[.-]+|[.-]+$/g, "");
+  return safeImageSegment(clean);
 }
 
 export function sanitizeAttachmentSubfolder(rawSubfolder: string | undefined, notePath?: string): string {
@@ -1334,23 +1553,31 @@ export function sanitizeAttachmentSubfolder(rawSubfolder: string | undefined, no
   const normNote = notePath ? normalizeVaultPath(notePath) : "";
   const firstSlash = normNote.indexOf("/");
   const brainSeg = firstSlash > 0 ? normNote.slice(0, firstSlash) : "";
-  raw = raw.replace(/\{brain\}/gi, brainSeg);
+  raw = raw.replace(/\{brain\}/gi, () => brainSeg);
 
   const parts = raw
     .replace(/\\/g, "/")
     .split("/")
-    .map((seg) =>
-      seg
-        .replace(/[\r\n\t\0:*?"<>|]+/g, "-")
-        .trim()
-        .replace(/^\.+|\.+$/g, ""),
-    )
-    .filter((seg) => seg.length > 0 && seg !== "." && seg !== "..");
+    .map(seg => safeImageSegment(seg.replace(/[\x00-\x1f:*?"<>|]+/g, "-").replace(/^[.\s]+|[.\s]+$/g, "")))
+    .filter(Boolean);
 
   if (parts.length > 0 && (parts[0].toLowerCase() === "@attachments" || parts[0].toLowerCase() === "_attachments")) {
     parts.shift();
   }
   return parts.join("/");
+}
+
+/** Mirror the note path. A literal slash selects the base folder in the dialog. */
+export function imageArchive(notePath: string, targetMode: "attachments" | "local-assets", subfolder?: string) {
+  const note = canonicalizeRelativeVaultPath(notePath);
+  if (!note) throw Error("Invalid note path");
+  const local = targetMode === "local-assets";
+  const example = /^@example\/(?:custom\/)?/i;
+  const root = local ? note.slice(0, note.lastIndexOf("/") + 1) + "assets"
+    : example.test(note) ? "@example/custom/@attachments" : "@attachments";
+  const article = sanitizeAttachmentSubfolder(note.replace(example, "").replace(/\.md$/i, ""));
+  const sub = sanitizeAttachmentSubfolder(subfolder?.trim() || (local ? "" : article), note);
+  return { article, sub, folder: sub ? root + "/" + sub : root };
 }
 
 export function buildPastedImageTarget(options: {
@@ -1359,51 +1586,38 @@ export function buildPastedImageTarget(options: {
   ext: string;
   targetMode: "attachments" | "local-assets";
   subfolder?: string;
-  timestampCompact: string;
-  collisionIndex?: number;
-  batchIndex?: number;
+  sourceName?: string;
   customStem?: string;
   altText?: string;
-}): {
-  vaultSavePath: string;
-  markdownEmbed: string;
-  recommendedStem: string;
-  fileName: string;
-  folder: string;
-} {
+  /** Lowercase names in this directory, including earlier items in this batch. */
+  taken?: Set<string>;
+}) {
+  const { notePath, ext, taken } = options;
+  if (!/^(?:drawio\.)?[a-z0-9]+$/i.test(ext)) throw Error("Invalid image extension");
+  const { folder } = imageArchive(notePath, options.targetMode, options.subfolder);
+  const source = imageStem((options.sourceName || "").replace(/\.jpeg$/i, ".jpg"), ext);
+  const generic = !/\p{L}/u.test(source) ||
+    /^(?:(?:pasted-)?image|screenshot|screen-shot|img|clipboard|截图|屏幕快照|屏幕截图|截屏|微信截图|粘贴的图片)(?:[-_.()\d]|at|上午|下午)*$|^[a-f0-9-]{24,}$/i.test(source);
   const slug = sanitizeNoteSlug(options.noteBasename);
-  const batchPart =
-    options.batchIndex && options.batchIndex > 0 ? `-${options.batchIndex + 1}` : "";
-  const recommendedStem = `${slug}-${options.timestampCompact}${batchPart}`;
-  const cleanCustom = options.customStem
-    ? sanitizeCustomImageStem(options.customStem, options.ext)
-    : "";
-  const baseStem = cleanCustom || recommendedStem;
-  const suffix =
-    options.collisionIndex && options.collisionIndex > 0 ? `-${options.collisionIndex}` : "";
-  const fileName = `${baseStem}${suffix}.${options.ext}`;
+  const fallback = /\p{L}/u.test(slug) ? imageStem(slug, "") : "image";
+  const named = imageStem(options.customStem || "", ext) || (!generic && source);
+  const base = named || fallback;
+  let n = named ? 0 : 1;
+  let stem: string, fileName: string;
+  do {
+    stem = n ? base + "-" + String(n).padStart(2, "0") : base;
+    fileName = stem + "." + ext;
+    n++;
+  } while (taken?.has(fileName.toLowerCase()));
+  taken?.add(fileName.toLowerCase());
 
-  let folder = "@attachments";
-  if (options.targetMode === "local-assets") {
-    const normNote = normalizeVaultPath(options.notePath);
-    const idx = normNote.lastIndexOf("/");
-    const noteDir = idx >= 0 ? normNote.slice(0, idx) : "";
-    folder = noteDir ? `${noteDir}/assets` : "assets";
-  }
-  const cleanSub = sanitizeAttachmentSubfolder(options.subfolder, options.notePath);
-  if (cleanSub) {
-    folder = `${folder}/${cleanSub}`;
-  }
-
-  const vaultSavePath = `${folder}/${fileName}`;
-  const relLink = computeEncodedRelativeLink(options.notePath, vaultSavePath);
+  const vaultSavePath = folder + "/" + fileName;
+  const relLink = computeEncodedRelativeLink(notePath, vaultSavePath);
   const alt = (options.altText ?? "").replace(/[\[\]\r\n]/g, "").trim();
   return {
     vaultSavePath,
     markdownEmbed: `![${alt}](${relLink})`,
-    recommendedStem,
-    fileName,
-    folder,
+    stem, fileName, folder,
   };
 }
 

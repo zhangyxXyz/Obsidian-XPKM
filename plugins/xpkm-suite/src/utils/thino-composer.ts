@@ -8,6 +8,7 @@ import {
 } from "obsidian";
 import type { XpkmSuiteHost } from "../context.ts";
 import type { TimelineTrack } from "../types.ts";
+import { editComposer, inspectComposer, type ComposerKind } from "./composer-entry.ts";
 import { computeEncodedRelativeLink, formatDateISO, formatDateTimeISO, normalizeVaultPath } from "./markdown.ts";
 import {
   createComposerEditorOwner,
@@ -41,7 +42,7 @@ import {
 } from "./ui.ts";
 
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "gif", "svg", "avif", "bmp"]);
-const DEFAULT_QUICK_TAGS = ["#todo", "#工作日志", "#xpkm"];
+const DEFAULT_QUICK_TAGS = ["#工作日志", "#xpkm"];
 const COMPOSER_PLACEHOLDER = "你现在在想什么？";
 const embeddedEditorCtorCache = new WeakMap<object, EmbeddedMarkdownEditorCtor>();
 
@@ -185,6 +186,8 @@ export function renderThinoComposer(
   ownerComp.load();
 
   const card = div(parent, `xpkm-thino-composer ${isModal ? "is-modal is-expanded" : ""}`.trim());
+  const kindBar = div(card, "xpkm-thino-modes");
+  const modeButtons = new Map<ComposerKind, HTMLButtonElement>();
   const editorHost = div(card, "xpkm-thino-editor-host is-empty");
   editorHost.setAttr("data-placeholder", COMPOSER_PLACEHOLDER);
 
@@ -194,44 +197,82 @@ export function renderThinoComposer(
   let destroyed = false;
 
   let backend!: ComposerInputBackend;
+  let fallback = host.st.getState().composerKind;
+
+  const draft = () => {
+    const diary = host.tl.isDiaryTarget(opts.tp());
+    const info = inspectComposer(backend.v(), backend.s().start, opts.dt(), diary ? fallback : "todo");
+    return { ...info, diary };
+  };
 
   const syncUi = () => {
     if (destroyed || !backend) return;
     const val = backend.v();
+    if (!val) fallback = host.st.getState().composerKind;
+    const { kind, hasBody, diary } = draft();
+    for (const [key, btn] of modeButtons) {
+      btn.toggleClass("is-active", key === kind);
+      btn.setAttribute("aria-pressed", String(key === kind));
+      btn.disabled = !diary && key === "memo";
+    }
     editorHost.toggleClass("is-empty", val.length === 0);
     backend.lay();
     if (submitBtn) {
-      submitBtn.disabled = val.trim().length === 0;
+      submitBtn.disabled = submitting || !hasBody;
     }
   };
 
   const doSubmit = async () => {
     if (submitting || destroyed) return;
+    const { kind, hasBody, hasMemo, wrongDay, diary } = draft();
+    if (!hasBody) return;
+    if (!diary && hasMemo) {
+      toast("此轨道使用旧版单文件时间轴。请切换到日记轨道再提交速记。");
+      return;
+    }
+    const trackPath = opts.tp();
+    const targetDate = opts.dt();
+    if (diary && wrongDay) {
+      toast("时间戳日期与所选日期 " + targetDate + " 不一致。请调整时间戳或重新选择日历日期。");
+      return;
+    }
     const text = backend.v().trim();
-    if (!text) return;
     submitting = true;
     backend.dis(true);
     if (submitBtn) submitBtn.disabled = true;
     try {
       await host.cfg.whenIdle();
       if (destroyed) return;
-      const trackPath = opts.tp();
+      if (trackPath !== opts.tp() || targetDate !== opts.dt()) {
+        toast("目标轨道或日期已切换，请确认草稿后重新提交。");
+        return;
+      }
       if (host.blk(trackPath)) {
         toast("🔒 当前轨道受隐私策略保护");
         return;
       }
-      const targetDate = opts.dt();
       const ok = await host.tl.quickAddTask(trackPath, text, {
         dateISO: targetDate,
+        kind: diary ? fallback : "todo",
         allowLegacyFallback: isLegacyWorkWritePath(host, trackPath),
       });
       if (ok && !destroyed) {
+        if (diary && kind !== host.st.getState().composerKind) host.st.update({ composerKind: kind });
+        if (trackPath !== opts.tp() || targetDate !== opts.dt() || text !== backend.v().trim()) {
+          toast("原草稿已提交到 " + targetDate + "，当前编辑内容已保留。");
+          host.emit("timeline");
+          return;
+        }
         backend.w("");
         if (!isModal) card.removeClass("is-expanded");
         toast(`✅ 已记录到 ${targetDate} 时间轴`);
         host.emit("timeline");
         opts.ok?.();
+      } else if (!ok && !destroyed) {
+        toast("未写入时间轴，请检查记录内容与目标章节。草稿已保留。");
       }
+    } catch (error) {
+      toast("记录提交失败，草稿已保留。" + (error instanceof Error ? error.message : String(error)));
     } finally {
       submitting = false;
       if (!destroyed) {
@@ -563,10 +604,10 @@ export function renderThinoComposer(
         const s = input.selectionStart;
         const lineStart = s <= 0 ? 0 : input.value.lastIndexOf("\n", s - 1) + 1;
         const curLine = input.value.slice(lineStart, s);
-        const listMatch = curLine.match(/^([ \t]*-\s+\[[ !/]\])\s+(.+)$/);
+        const listMatch = curLine.match(/^([ \t]*-(?:\s+\[[ !/xX]\])?)\s+(.+)$/);
         if (listMatch) {
           halt(ev);
-          taBackend.ins(`\n${listMatch[1].replace(/\[[!/]\]/, "[ ]")} `);
+          taBackend.ins("\n" + listMatch[1].replace(/\[[!/xX]\]/, "[ ]") + " ");
         }
       }
     });
@@ -615,6 +656,33 @@ export function renderThinoComposer(
 
   backend = mountLiveCm6Backend() ?? mountFallbackTextareaBackend();
 
+  const targetStamp = () => opts.dt() + " " + formatDateTimeISO(new Date()).slice(-8);
+  const editHeader = (action: Parameters<typeof editComposer>[4]) => {
+    if (submitting || destroyed) return;
+    const { diary, hasBody } = draft();
+    const val = backend.v();
+    const start = backend.s().start;
+    const edit = editComposer(val, start, targetStamp(), diary ? fallback : "todo", action);
+    if ("kind" in action && diary) {
+      // Keep implicit earlier groups in a mixed draft in their original mode.
+      if (!hasBody) fallback = action.kind;
+      if (host.st.getState().composerKind !== action.kind) host.st.update({ composerKind: action.kind });
+    }
+    backend.w(edit.value, edit.cursor);
+    backend.f();
+  };
+  kindBar.setAttribute("role", "group");
+  kindBar.setAttribute("aria-label", "记录类型");
+  for (const [key, label, icon] of [["todo", "待办", "list-checks"], ["memo", "速记", "lightbulb"]] as const) {
+    const btn = el(kindBar, "button", "xpkm-thino-mode is-" + key, undefined, { type: "button" });
+    modeButtons.set(key, btn);
+    setIcon(span(btn, "xpkm-thino-mode-icon"), icon);
+    span(btn, "", label);
+    setTip(btn, "插入或切换为" + label + "（#" + key + "）");
+    on(btn, "mousedown", halt);
+    on(btn, "click", () => editHeader({ kind: key }));
+  }
+
   const toolbar = div(card, "xpkm-thino-toolbar");
   const tools = div(toolbar, "xpkm-thino-tools");
 
@@ -622,9 +690,12 @@ export function renderThinoComposer(
     mkIconBtn(tools, `xpkm-thino-tool-btn ${cls}`.trim(), icon, title, onClick);
 
   // 1. `#` Quick Tag Picker
-  mkTool("hash", "插入标签 (#tag)", "is-tag-btn", (ev) => {
+  mkTool("hash", "添加或移除本次记录的标签", "is-tag-btn", (ev) => {
+    const { diary, kind, tags } = draft();
     const menu = new Menu();
-    const tagSet = new Set<string>(DEFAULT_QUICK_TAGS);
+    const tagSet = new Set<string>(tags);
+    if (kind === "memo") tagSet.add("#待整理");
+    for (const t of DEFAULT_QUICK_TAGS) tagSet.add(t);
     const liveTags = opts.gkt ? opts.gkt() : (opts.kt ?? []);
     for (const t of liveTags) {
       if (t && !host.ref(t)) tagSet.add(t.startsWith("#") ? t : `#${t}`);
@@ -635,8 +706,12 @@ export function renderThinoComposer(
         if (!host.ref(k)) tagSet.add(k);
       }
     }
-    for (const tag of Array.from(tagSet).slice(0, 14)) {
-      menu.addItem((item) => item.setTitle(tag).setIcon("hash").onClick(() => backend.ins(`${tag} `)));
+    const choices = [...tagSet].filter(tag => !/^#(?:todo|memo)$/i.test(tag) && !host.ref(tag));
+    for (const tag of choices.slice(0, 14)) {
+      menu.addItem((item) => item.setTitle(tag).setIcon("hash").setChecked(tags.includes(tag)).onClick(() => {
+        if (diary) editHeader({ tag });
+        else backend.ins(tag + " ");
+      }));
     }
     menu.showAtMouseEvent(ev);
   });
@@ -644,7 +719,10 @@ export function renderThinoComposer(
   mkTool("paperclip", "插入笔记或附件相对链接", "is-link-btn", () => {
     const trackPath = opts.tp();
     if (host.blk(trackPath)) return;
-    new VaultLinkPickerModal(host, trackPath, (mdLink) => backend.ins(mdLink)).open();
+    const writePath = host.tl.isDiaryTarget(trackPath)
+      ? host.tl.resolveDiaryWritePath(trackPath, opts.dt())
+      : host.tl.resolveWriteTargetPath(trackPath);
+    if (!host.blk(writePath)) new VaultLinkPickerModal(host, writePath, (mdLink) => backend.ins(mdLink)).open();
   });
 
   mkTool("list-todo", "切换待办 / 高优清单前缀 ([ ] / [!])", "is-todo-btn", () => {
@@ -658,12 +736,9 @@ export function renderThinoComposer(
 
   // 4. `🕒` Insert Standard Second-Level Timestamp (`YYYY-MM-DD HH:mm:ss`)
   mkTool("clock-3", "插入当前秒级标准时间戳 (开启新时间段列表)", "is-timestamp-btn", () => {
-    const targetDate = opts.dt();
-    const nowFull = formatDateTimeISO(new Date());
-    const timePart = nowFull.split(" ")[1] ?? "00:00:00";
-    const stamp = /^\d{4}-\d{2}-\d{2}$/.test(targetDate) ? `${targetDate} ${timePart}` : nowFull;
+    if (host.tl.isDiaryTarget(opts.tp())) return editHeader({ clock: true });
     const sel = backend.s();
-    const res = insertComposerTimestampSnippet(backend.v(), sel.start, sel.end, stamp);
+    const res = insertComposerTimestampSnippet(backend.v(), sel.start, sel.end, targetStamp());
     card.addClass("is-expanded");
     backend.w(res.value, res.cursor, res.cursor);
     backend.f();
@@ -887,7 +962,9 @@ export class ThinoComposerModal extends Modal {
     span(dateBadge, "", this.#dateISO);
 
     const boundPath = getTrackFilePath(this.#host, this.#track);
-    const writePath = this.#host.tl.resolveWriteTargetPath(boundPath);
+    const writePath = this.#host.tl.isDiaryTarget(boundPath)
+      ? this.#host.tl.resolveDiaryWritePath(boundPath, this.#dateISO)
+      : this.#host.tl.resolveWriteTargetPath(boundPath);
     const pathBadge = span(headLeft, "xpkm-thino-modal-path");
     setIcon(span(pathBadge, "xpkm-thino-pill-icon"), writePath !== normalizeVaultPath(boundPath) ? "folder" : "file-text");
     span(pathBadge, "", writePath);

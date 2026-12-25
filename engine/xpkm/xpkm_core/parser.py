@@ -10,7 +10,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .safety import exact_dir_filenames
 from .yaml_lite import YamlParseError, load_yaml
 
 
@@ -110,6 +109,11 @@ class ParsedPage:
     wikilinks: list[WikilinkInfo] = field(default_factory=list)
     cleaned_lines: list[str] = field(default_factory=list)
     frontmatter_error: str | None = None
+
+
+def expects_fresh_updates(page_type: str, status: str) -> bool:
+    """Historical records keep their original dates. Explicit review deadlines still apply."""
+    return page_type.strip().lower() not in ("diary", "timeline") and status.strip().lower() != "archived"
 
 
 def _find_closing_backtick_run(line: str, ticks: str, search_from: int) -> int:
@@ -647,14 +651,9 @@ def derive_hierarchy(page_id: str, vault_root: Path | None = None, page_type: st
     else:
         brain, domain, topic = parts[0], parts[1], parts[2]
 
-    is_hub = False
-    if stem not in ("INDEX", "Home"):
-        if vault_root is not None:
-            parent_dir = vault_root / Path(*parts[:-1]) if len(parts) > 1 else vault_root
-            if stem in exact_dir_filenames(parent_dir) and (parent_dir / stem).is_dir():
-                is_hub = True
-        if page_type.lower() == "index":
-            is_hub = True
+    # Preserve explicit legacy metadata for old databases. A same-named
+    # sibling directory alone does not turn an ordinary page into a Hub.
+    is_hub = stem not in ("@INDEX", "INDEX", "Home") and page_type.lower() in ("index", "hub")
     return (brain, domain, topic, is_hub)
 
 
@@ -748,6 +747,10 @@ def parse_markdown_page(
                 )
             )
             anchor_set.add(anchor)
+            # Obsidian also links to the visible heading, including spaces and
+            # punctuation. Keep the canonical GFM slug and its numbering intact.
+            if clean_h:
+                anchor_set.add(clean_h.lower())
 
         masked = strip_inline_code_spans(cline)
 
@@ -785,7 +788,7 @@ def parse_markdown_page(
             elif is_dir:
                 kind = "page"
                 if dst_rel and not dst_rel.endswith(".md"):
-                    dst_rel = f"{dst_rel}/INDEX.md"
+                    dst_rel = f"{dst_rel}/@INDEX.md"
             elif dst_rel.lower().endswith(".md"):
                 kind = "page"
             else:

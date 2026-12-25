@@ -1,5 +1,8 @@
 ---
 type: sop
+created: YYYY-MM-DD
+aliases: []
+source: []
 summary: 一句话说明本操作手册解决的目标与适用平台
 updated: YYYY-MM-DD
 status: current
@@ -31,6 +34,10 @@ tags: [sop]
 | 现象 | 常见原因 | 处理方式 |
 | --- | --- | --- |
 | 示例现象 | 示例原因 | 修复与回退步骤 |
+
+## 回退与复查
+
+说明哪些结果触发回退、如何恢复原配置和数据、如何从实际使用端确认恢复。
 
 ## 核验记录与边界
 

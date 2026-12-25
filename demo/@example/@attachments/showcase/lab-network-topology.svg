@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 420" width="880" height="420">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#17202b"/>
+      <stop offset="100%" stop-color="#1e2b3a"/>
+    </linearGradient>
+    <style>
+      .title { fill: #e6edf3; font: 700 18px 'Segoe UI', Inter, sans-serif; }
+      .sub { fill: #8b9bb0; font: 400 12px 'JetBrains Mono', Consolas, monospace; }
+      .box { fill: #233244; stroke: #4b89dc; stroke-width: 1.5; rx: 10; }
+      .box-warn { fill: #2b2738; stroke: #d6870c; stroke-width: 1.5; rx: 10; }
+      .box-green { fill: #1d332f; stroke: #1fac8b; stroke-width: 1.5; rx: 10; }
+      .lbl { fill: #f0f6fc; font: 600 14px 'Segoe UI', Inter, sans-serif; }
+      .ip { fill: #7dd3fc; font: 400 12px 'JetBrains Mono', Consolas, monospace; }
+      .edge { stroke: #64748b; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    </marker>
+  </defs>
+  <rect width="880" height="420" rx="14" fill="url(#bg)"/>
+  <text x="32" y="38" class="title">Synthetic Demo Lab Network Topology (100% Fictional)</text>
+  <text x="32" y="58" class="sub">Domains: *.lab.example.org / *.demo.example.net | Mesh: 100.118.40.0/24</text>
+
+  <rect x="32" y="95" width="210" height="110" class="box-warn"/>
+  <text x="48" y="125" class="lbl">edge-relay-north (Relay)</text>
+  <text x="48" y="148" class="ip">WAN: 198.51.100.42:443</text>
+  <text x="48" y="168" class="sub">Nginx SNI + Headscale + DERP</text>
+  <text x="48" y="188" class="ip">Mesh: 100.118.40.1</text>
+
+  <rect x="32" y="245" width="210" height="110" class="box-warn"/>
+  <text x="48" y="275" class="lbl">edge-status-01 (Monitor)</text>
+  <text x="48" y="298" class="ip">WAN: 203.0.113.88:443</text>
+  <text x="48" y="318" class="sub">Uptime Kuma + TLS Probe</text>
+  <text x="48" y="338" class="sub">Strict Host Header Guard (444)</text>
+
+  <rect x="315" y="165" width="225" height="125" class="box"/>
+  <text x="332" y="195" class="lbl">gw-edge01 (Edge Gateway)</text>
+  <text x="332" y="218" class="ip">LAN: 172.29.40.2 | Mesh: .2</text>
+  <text x="332" y="240" class="sub">Caddy TLS Reverse Proxy</text>
+  <text x="332" y="260" class="sub">CoreDNS Split-Horizon DNS</text>
+
+  <rect x="615" y="85" width="235" height="130" class="box-green"/>
+  <text x="632" y="115" class="lbl">nsc-compute (KVM Host)</text>
+  <text x="632" y="138" class="ip">LAN: 172.29.40.10 (VLAN .50.x)</text>
+  <text x="632" y="158" class="sub">libvirt Hypervisor + Containers</text>
+  <text x="632" y="178" class="sub">Gitea · MinIO · Ollama</text>
+  <text x="632" y="198" class="sub">PostgreSQL-Git · Prometheus</text>
+
+  <rect x="615" y="245" width="235" height="130" class="box-green"/>
+  <text x="632" y="275" class="lbl">nas-gateway (Storage VM)</text>
+  <text x="632" y="298" class="ip">LAN: 172.29.40.20 (:8088/:8085)</text>
+  <text x="632" y="318" class="sub">Vault Sync · SMB/WebDAV</text>
+  <text x="632" y="338" class="sub">Nextcloud · Syncthing · Restic</text>
+  <text x="632" y="358" class="sub">PostgreSQL-Storage · FileBrowser</text>
+
+  <path d="M 242 150 L 315 205" class="edge"/>
+  <path d="M 242 300 L 315 245" class="edge"/>
+  <path d="M 540 210 L 615 150" class="edge"/>
+  <path d="M 540 245 L 615 305" class="edge"/>
+</svg>

@@ -6,7 +6,7 @@ A lightweight, calibrated standalone Obsidian theme (`manifest.json` + single `t
 
 ![XPKM Theme Cover](screenshot.png)
 
-> Designated theme cover image: [`screenshot.png`](screenshot.png) (`460 KB`, dark/light split showcase).
+The [cover](screenshot.png) shows the same diary entry in dark and light mode in the [demo vault](../../demo/).
 
 ---
 
@@ -17,7 +17,8 @@ A lightweight, calibrated standalone Obsidian theme (`manifest.json` + single `t
 | ![Daily Diary Dark](screenshots/01-diary-timeline-dark.png)<br/>*Daily Diary, Banner, Calendar Card & Right Sidebar* | ![Daily Diary Light](screenshots/02-diary-timeline-light.png)<br/>*Daily Diary (Light Mode)* |
 | ![Home Dashboard Dark](screenshots/03-home-dashboard-dark.png)<br/>*XPKM Home Dashboard & 16-Color File Tree* | ![Home Dashboard Light](screenshots/04-home-dashboard-light.png)<br/>*XPKM Home Dashboard (Light Mode)* |
 | ![Dynamic Timeline Dark](screenshots/05-dynamic-timeline-dark.png)<br/>*Continuous Two-Column Dynamic Timeline* | ![Dynamic Timeline Light](screenshots/06-dynamic-timeline-light.png)<br/>*Dynamic Timeline (Light Mode)* |
-| ![Knowledge Editorial Dark](screenshots/07-knowledge-editorial-dark.png)<br/>*Custom Callouts, Rainbow Tags, Codeblocks & Floating TOC* | ![Knowledge Editorial Light](screenshots/08-knowledge-editorial-light.png)<br/>*Knowledge Editorial (Light Mode)* |
+| ![Knowledge Editorial Dark](screenshots/07-knowledge-editorial-dark.png)<br/>*Callouts, tags and floating table of contents* | ![Knowledge Editorial Light](screenshots/08-knowledge-editorial-light.png)<br/>*Reading view in light mode* |
+| ![Draw.io in dark mode](screenshots/09-drawio-dark.png)<br/>*Draw.io diagrams in a note* | ![Draw.io in light mode](screenshots/10-drawio-light.png)<br/>*The same SVGs in light mode* |
 
 ---
 
@@ -34,6 +35,8 @@ A lightweight, calibrated standalone Obsidian theme (`manifest.json` + single `t
   - Full custom Callout suite (`cloze`, `kanban`, `ad-kanban`, `hibox`, `infobox`, `bookinfo`, `stickies`, `timeline`, floating width & grid modifiers).
   - Image alt layout modifiers (`|left`, `|right`, `|center`, `|100%`, `|px`) with hold-to-zoom preview.
   - Built-in `cssclasses` layouts: `moc-index`, `gridlist`, `kanban`, `cards`, `zettelkasten`, `list2table`, `noyaml`.
+  - In Reading View, `moc-index` arranges top-level internal link lists in responsive columns. Keep the list expanded under a Chinese heading. Use `- [Folder](folder/INDEX.md)` for immediate child indexes and `- [Note](note.md)` for local notes. Optional descriptions can follow the links.
+  - `[!example|grid]` and `[!example|nowrap]` clear preceding floats. Use `> [!blank|wideTable centerAlign]` around a Markdown table for a full-width centered table in Reading View and Live Preview.
   - Clean `@media print` export rules and accessible focus rings.
 
 ---

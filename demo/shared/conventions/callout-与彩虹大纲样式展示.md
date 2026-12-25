@@ -1,8 +1,11 @@
 ---
 type: convention
+view-mode: preview
+cssclasses:
+  - noyaml
 status: current
 created: 2026-12-23 14:42:16
-updated: 2026-12-23
+updated: 2026-12-25 17:13:31
 summary: XPKM 主题全系列自定义 Callout（cloze、kanban、ad-kanban、hibox、infobox、bookinfo、stickies 便签、timeline 康奈尔双栏、宽度浮动与网格修饰符）与六层彩色大纲线完整示例。
 tags:
   - shared
@@ -71,7 +74,7 @@ banner: "@attachments/banners/glowing-blue-cyber-microchip.jpg"
 ## 二、百科人物/设备卡 `[!infobox]` 与图书卡片 `[!bookinfo]`
 
 > [!infobox|notitle right 45%]+ ## Project Aurora 架构档案
-> ![avatar|circle](../../@attachments/xpkm-avatar-badge.svg)
+> ![avatar|circle](../../@attachments/showcase/xpkm-avatar-badge.svg)
 >
 > | 属性 | 核心规格 |
 > | :--- | :--- |
@@ -88,7 +91,7 @@ banner: "@attachments/banners/glowing-blue-cyber-microchip.jpg"
 ### 2.2 图书信息卡片 `[!bookinfo]`（左封面 + 右元数据表）
 
 > [!bookinfo]+ 《系统与个人知识架构实战》
-> ![bookcover|200](../../@attachments/xpkm-book-cover.svg)
+> ![bookcover|200](../../@attachments/showcase/xpkm-book-cover.svg)
 >
 > | 属性 | 内容 |
 > | :--- | :--- |
@@ -108,7 +111,7 @@ banner: "@attachments/banners/glowing-blue-cyber-microchip.jpg"
 > [!stickies2] 便签样式二（`[!stickies2]` 清单贴纸）
 > 本周高频写作自检三要素：
 > - 跨页引用一律写相对路径 `.md`
-> - 超过 4 层目录深度立即收敛为 Topic Hub
+> - 按领域和可选专题组织，含文件名最多四段
 > - 写完随手跑一遍 `xpkm lint --strict --check`
 
 > [!stickies3|center] 便签样式三居中（`[!stickies3|center]`）
@@ -138,7 +141,7 @@ banner: "@attachments/banners/glowing-blue-cyber-microchip.jpg"
 
 ## 四、康奈尔双栏笔记 / 历史轴 `[!timeline]`（对比日常待办时间轴）
 
-> **双时间轴分工说明**：日常精确到秒的待办与打卡在 `cssclasses: [timeline]` 时间轴页面中使用 `[!timeline]` 时间戳条目（见 [工作待办时间轴](../../work/diary/INDEX.md)）；而普通知识页中的体系化读书或技术演进复盘使用下方康奈尔双栏 `[!timeline]`（左栏用双层引用 `>>` 写线索与年代，分割线 `---`，右栏用单层 `>` 写详述内容）：
+> **双时间轴分工说明**：日常精确到秒的待办与打卡在 `cssclasses: [timeline]` 时间轴页面中使用 `[!timeline]` 时间戳条目（见 [工作待办时间轴](../../work/diary/@INDEX.md)）；而普通知识页中的体系化读书或技术演进复盘使用下方康奈尔双栏 `[!timeline]`（左栏用双层引用 `>>` 写线索与年代，分割线 `---`，右栏用单层 `>` 写详述内容）：
 
 > [!timeline]+ **个人知识库架构三阶段演进（康奈尔双栏 `[!timeline]`）**
 >> 阶段一 · 散落纯文本期
@@ -175,10 +178,10 @@ banner: "@attachments/banners/glowing-blue-cyber-microchip.jpg"
 
 > [!example|nowrap] 架构图集单行横向滚动浏览（`nowrap` 不换行修饰）
 >
-> ![网络拓扑](../../@attachments/lab-network-topology.svg)
-> ![本地推理管线](../../@attachments/local-llm-pipeline.svg)
-> ![Aurora 帧图](../../@attachments/aurora-frame-graph.svg)
-> ![XPKM 检索流](../../@attachments/xpkm-retrieval-flow.svg)
+> ![网络拓扑](../../@attachments/showcase/lab-network-topology.svg)
+> ![本地推理管线](../../@attachments/showcase/local-llm-pipeline.svg)
+> ![Aurora 帧图](../../@attachments/showcase/aurora-frame-graph.svg)
+> ![XPKM 检索流](../../@attachments/showcase/xpkm-retrieval-flow.svg)
 >
 > | 维度 | 单库 SQLite 方案（已采用） | 独立重型向量库方案（已放弃） | 跨设备同步维护成本对比说明 |
 > | :--- | :--- | :--- | :--- |
@@ -188,10 +191,10 @@ banner: "@attachments/banners/glowing-blue-cyber-microchip.jpg"
 
 > [!example|noborder grid]+ 四大核心 SVG 架构图网格陈列（`noborder grid`）
 >
-> ![网络拓扑](../../@attachments/lab-network-topology.svg)
-> ![本地推理管线](../../@attachments/local-llm-pipeline.svg)
-> ![Aurora 帧图](../../@attachments/aurora-frame-graph.svg)
-> ![XPKM 检索流](../../@attachments/xpkm-retrieval-flow.svg)
+> ![网络拓扑](../../@attachments/showcase/lab-network-topology.svg)
+> ![本地推理管线](../../@attachments/showcase/local-llm-pipeline.svg)
+> ![Aurora 帧图](../../@attachments/showcase/aurora-frame-graph.svg)
+> ![XPKM 检索流](../../@attachments/showcase/xpkm-retrieval-flow.svg)
 
 ---
 

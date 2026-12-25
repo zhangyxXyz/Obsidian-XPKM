@@ -15,7 +15,7 @@ aliases:
 
 # 实验室服务部署导航
 
-按服务名称与业务职责快速定位示例承载设备。当同一软件（如 PostgreSQL、文件同步、Web 工具）在多台节点上同时存在时，以本页分工矩阵为准。各节点资源配额见 [设备专题 Hub](devices.md)，域名接入链路见 [内外网访问与转发表](network-access-matrix.md#内网与公网转发表)，证书续期见 [TLS 证书运维清单](tls-certificate-ops.md)。
+按服务名称与业务职责快速定位示例承载设备。当同一软件（如 PostgreSQL、文件同步、Web 工具）在多台节点上同时存在时，以本页分工矩阵为准。各节点资源配额见 [节点分工与启动顺序](devices/node-roles.md)，域名接入链路见 [内外网访问与转发表](network-access-matrix.md#内网与公网转发表)，证书续期见 [TLS 证书运维清单](tls-certificate-ops.md)。
 
 ## 服务分工矩阵
 

@@ -21,7 +21,7 @@ vault:
   exclude_root_files:
     - "Home.md"
     - "SHOWCASE-GUIDE.md"
-  index_filenames: ["INDEX.md"]
+  index_filenames: ["@INDEX.md"]
   ignore_globs: ["*.sync-conflict*", ".fnos*", ".DS_Store", "Thumbs.db"]
 
 home:

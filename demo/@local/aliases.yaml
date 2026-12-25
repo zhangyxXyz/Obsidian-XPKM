@@ -1,8 +1,0 @@
-# Local-only private aliases (never synced to shared devices)
-aliases:
-  体检:
-    - "annual-fitness-log"
-    - "有氧基线"
-  年度复盘:
-    - "2026-年度个人复盘"
-    - "personal-reviews"

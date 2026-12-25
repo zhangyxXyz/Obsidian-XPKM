@@ -26,7 +26,29 @@ if ([string]::IsNullOrWhiteSpace($VaultPath)) {
     }
 }
 
-$PluginSrc = Join-Path $ScriptDir "plugins\xpkm-suite"
+# Legacy setup/obsidian, source checkout and assembled vault all have different roots.
+$Assets = $ScriptDir
+$BaseRoot = $ScriptDir
+$TemplatesSrc = Join-Path $ScriptDir "templates"
+$ThemeSrc = Join-Path $ScriptDir "themes\XPKM"
+if ((Split-Path -Leaf $ScriptDir) -eq "installers") {
+    $Kit = Split-Path -Parent $ScriptDir
+    $Root = Split-Path -Parent $Kit
+    $BaseRoot = $Kit
+    if (Test-Path -LiteralPath (Join-Path $Kit "obsidian-base")) {
+        $Assets = $Root
+        $ThemeSrc = Join-Path $Root "themes\xpkm"
+        $TemplatesSrc = Join-Path $Kit "templates"
+        if (-not (Test-Path -LiteralPath (Join-Path $Root "plugins\xpkm-suite\main.js"))) {
+            $Assets = Join-Path $Root "demo\.obsidian"
+        }
+    } else {
+        $Assets = Join-Path $Root ".obsidian"
+        $TemplatesSrc = Join-Path $Root "@templates"
+        $ThemeSrc = Join-Path $Assets "themes\XPKM"
+    }
+}
+$PluginSrc = Join-Path $Assets "plugins\xpkm-suite"
 foreach ($File in @("manifest.json", "main.js", "styles.css")) {
     $SrcFile = Join-Path $PluginSrc $File
     if (-not (Test-Path -LiteralPath $SrcFile)) {
@@ -127,8 +149,8 @@ $PreCorePath = Join-Path $ObsDir "core-plugins.json"
 $PreAppearancePath = Join-Path $ObsDir "appearance.json"
 $PreTemplatesPath = Join-Path $ObsDir "templates.json"
 $PreCommPath = Join-Path $ObsDir "community-plugins.json"
-$BaseAppJson = Join-Path $ScriptDir "obsidian-base\app.json"
-$BaseCoreJson = Join-Path $ScriptDir "obsidian-base\core-plugins.json"
+$BaseAppJson = Join-Path $BaseRoot "obsidian-base\app.json"
+$BaseCoreJson = Join-Path $BaseRoot "obsidian-base\core-plugins.json"
 
 if (Test-Path -LiteralPath $BaseAppJson) { [void](Read-JsonHashtable -Path $BaseAppJson) }
 if (Test-Path -LiteralPath $PreAppPath) { [void](Read-JsonHashtable -Path $PreAppPath) }
@@ -156,9 +178,8 @@ foreach ($RelDir in @(".obsidian", ".obsidian\themes\XPKM", ".obsidian\plugins\x
 }
 
 # 1. Copy Theme `XPKM`
-$ThemeSrc = Join-Path $ScriptDir "themes\XPKM"
 $ThemeDst = Join-Path $ObsDir "themes\XPKM"
-if (Test-Path -LiteralPath $ThemeSrc) {
+if ((Test-Path -LiteralPath $ThemeSrc) -and $ThemeSrc -ne $ThemeDst) {
     foreach ($File in @("manifest.json", "theme.css", "screenshot.png")) {
         $SrcFile = Join-Path $ThemeSrc $File
         if (Test-Path -LiteralPath $SrcFile) {
@@ -171,13 +192,16 @@ if (Test-Path -LiteralPath $ThemeSrc) {
 # 2. Copy Modular Plugin `xpkm-suite`
 $PluginDst = Join-Path $ObsDir "plugins\xpkm-suite"
 foreach ($File in @("manifest.json", "main.js", "styles.css")) {
-    Copy-Item -LiteralPath (Join-Path $PluginSrc $File) -Destination (Join-Path $PluginDst $File) -Force
+    if ($PluginSrc -ne $PluginDst) {
+        Copy-Item -LiteralPath (Join-Path $PluginSrc $File) -Destination (Join-Path $PluginDst $File) -Force
+    }
 }
 Write-Host "  [+] Installed XPKM Suite plugin -> .obsidian/plugins/xpkm-suite/" -ForegroundColor Green
 
 # 2.5 Copy bundled `.woff2` vault fonts (`obsidian-base/fonts/*.woff2` -> `.obsidian/fonts/`)
-$FontsSrc = Join-Path $ScriptDir "obsidian-base\fonts"
-if (Test-Path -LiteralPath $FontsSrc) {
+$FontsSrc = Join-Path $BaseRoot "obsidian-base\fonts"
+if (-not (Test-Path -LiteralPath $FontsSrc)) { $FontsSrc = Join-Path $Assets "fonts" }
+if ((Test-Path -LiteralPath $FontsSrc) -and $FontsSrc -ne (Join-Path $ObsDir "fonts")) {
     $FontAssets = @(Get-ChildItem -LiteralPath $FontsSrc -Filter "*.woff2" -File)
     if ($FontAssets.Count -gt 0) {
         $FontsDst = Join-Path $ObsDir "fonts"
@@ -261,11 +285,18 @@ if ($ExistingCoreTrimmed.StartsWith("[")) {
 Write-Host "  [+] Enforced core-plugins.json baseline (workspaces=true, bases=true, outline=true, templates=true)" -ForegroundColor Green
 
 # 5. Copy standalone CSS snippets (`obsidian-base/snippets/*.css`) & configure `appearance.json` -> theme `XPKM`
-$SnippetsSrc = Join-Path $ScriptDir "obsidian-base\snippets"
+$SnippetsSrc = Join-Path $BaseRoot "obsidian-base\snippets"
 $SnippetsDst = Join-Path $ObsDir "snippets"
 if (Test-Path -LiteralPath $SnippetsSrc) {
     New-Item -ItemType Directory -Path $SnippetsDst -Force | Out-Null
     Copy-Item -Path (Join-Path $SnippetsSrc "*.css") -Destination $SnippetsDst -Force
+} elseif ($Assets -ne $ObsDir) {
+    # In an assembled vault, transfer only the bundled snippet.
+    $Bundled = Join-Path $Assets "snippets\awesome-brain-manager.css"
+    if (Test-Path -LiteralPath $Bundled -PathType Leaf) {
+        New-Item -ItemType Directory -Path $SnippetsDst -Force | Out-Null
+        Copy-Item -LiteralPath $Bundled -Destination $SnippetsDst -Force
+    }
 }
 $AppearancePath = Join-Path $ObsDir "appearance.json"
 $Appearance = Read-JsonHashtable -Path $AppearancePath
@@ -292,7 +323,6 @@ if (Test-Path -LiteralPath (Join-Path $SnippetsDst "awesome-brain-manager.css"))
 Write-Utf8NoBomJsonObject -Path $AppearancePath -Data $Appearance
 
 # 6. Seed `@templates/` system template directory & configure `templates.json`
-$TemplatesSrc = Join-Path $ScriptDir "templates"
 $VaultTemplatesDst = Join-Path $VaultRoot "@templates"
 if ((Test-Path -LiteralPath $TemplatesSrc) -and -not (Test-Path -LiteralPath $VaultTemplatesDst)) {
     New-Item -ItemType Directory -Path $VaultTemplatesDst -Force | Out-Null
@@ -314,7 +344,7 @@ $TemplatesCfg["timeFormat"] = "HH:mm:ss"
 Write-Utf8NoBomJsonObject -Path $TemplatesJsonPath -Data $TemplatesCfg
 
 # 6.5 Pre-seed Dataview `data.json` baseline from `obsidian-base` if not yet present
-$BaseDvData = Join-Path $ScriptDir "obsidian-base\plugins\dataview\data.json"
+$BaseDvData = Join-Path $BaseRoot "obsidian-base\plugins\dataview\data.json"
 $TargetDvDir = Join-Path $ObsDir "plugins\dataview"
 $TargetDvData = Join-Path $TargetDvDir "data.json"
 if ((Test-Path -LiteralPath $BaseDvData) -and -not (Test-Path -LiteralPath $TargetDvData)) {

@@ -2,15 +2,15 @@
 type: sop
 status: current
 created: 2026-12-10
-updated: 2026-12-23
-summary: "XPKM Obsidian 轻量前端接入指南：独立主题 XPKM、十模块插件 XPKM Suite、强制相对链接基准与双社区插件配置。"
+updated: 2026-12-25 00:13:11
+summary: XPKM Obsidian 轻量前端接入指南：独立主题 XPKM、十模块插件 XPKM Suite、强制相对链接基准与双社区插件配置。
 tags:
   - obsidian
   - setup
   - xpkm-suite
 aliases:
-  - "obsidian配置"
-  - "前端工作台"
+  - obsidian配置
+  - 前端工作台
 ---
 
 # Obsidian 轻量工作台部署指南
@@ -19,16 +19,16 @@ aliases:
 
 ## 一、一键初始化 `.obsidian/` 强制基准
 
-通过 `setup/obsidian/` 下的跨平台脚本初始化或更新本机 `.obsidian/`：
+在原工程或 demo 根目录使用下列命令，仅初始化前端。完整安装与更新预演见[新设备接入](getting-started.md)。旧库若保留了 `setup/obsidian/` 的资源与安装脚本，也可使用原目录。
 
 ```powershell
 # Windows PowerShell
-powershell -ExecutionPolicy Bypass -File "<XPKM_ROOT>/setup/obsidian/install-obsidian.ps1" -VaultPath "<XPKM_ROOT>"
+.\setup\installers\install-obsidian.ps1 -VaultPath ..\MyVault
 ```
 
 ```bash
 # macOS / Linux
-bash "<XPKM_ROOT>/setup/obsidian/install-obsidian.sh" "<XPKM_ROOT>"
+bash setup/installers/install-obsidian.sh --vault ../MyVault
 ```
 
 脚本会自动写入并校验以下防退化基准（防止再次产生 `` `[[wikilink]]` `` 或散落附件）：

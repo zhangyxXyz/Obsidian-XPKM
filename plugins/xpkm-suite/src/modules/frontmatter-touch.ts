@@ -1,25 +1,7 @@
 import { TFile } from "obsidian";
 import type { XpkmSuiteHost } from "../context.ts";
 import type { XpkmModule } from "../types.ts";
-import { formatDateISO, formatDateTimeISO, normalizeVaultPath } from "../utils/markdown.ts";
-
-function isSystemNonNotePath(relPath: string): boolean {
-  const norm = normalizeVaultPath(relPath);
-  if (!norm || norm.startsWith(".")) return true;
-  const firstSeg = norm.split("/")[0]?.toLowerCase() ?? "";
-  return (
-    firstSeg === "@raw" ||
-    firstSeg === "@local" ||
-    firstSeg === "@config" ||
-    firstSeg === "@logs" ||
-    firstSeg === "@attachments" ||
-    firstSeg === "_raw" ||
-    firstSeg === "_local" ||
-    firstSeg === "_config" ||
-    firstSeg === "_logs" ||
-    firstSeg === "_attachments"
-  );
-}
+import { formatDateISO, formatDateTimeISO, isArchivedNote, isSystemNonNotePath } from "../utils/markdown.ts";
 
 /**
  * M10: `frontmatter-touch` module
@@ -30,7 +12,7 @@ function isSystemNonNotePath(relPath: string): boolean {
 export class FrontmatterTouchModule implements XpkmModule {
   readonly id = "frontmatter-touch" as const;
   readonly name = "M10 · Frontmatter 秒级时间戳自动维护";
-  readonly description = "新建笔记自动补齐 created/updated，编辑保存防抖刷新精确到秒的 updated（防重入锁）。";
+  readonly description = "新建笔记补齐 created/updated，保存时刷新 updated。归档页保留原时间。";
 
   #h: XpkmSuiteHost;
   #tf = new Set<TFile>();
@@ -159,7 +141,7 @@ export class FrontmatterTouchModule implements XpkmModule {
 
     const stampStr = this.#formatStamp(new Date());
     const cache = host.app.metadataCache.getFileCache(file);
-    if (!cache?.frontmatter || !("updated" in cache.frontmatter)) return;
+    if (!cache?.frontmatter || !("updated" in cache.frontmatter) || isArchivedNote(cache.frontmatter)) return;
     if (String(cache.frontmatter.updated ?? "").trim() === stampStr) return;
 
     const ctimeDate =
@@ -170,7 +152,7 @@ export class FrontmatterTouchModule implements XpkmModule {
     this.#tf.add(file);
     try {
       await host.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-        if (!fm) return;
+        if (!fm || isArchivedNote(fm)) return;
         if (shouldBackfillCreated && !String(fm.created ?? "").trim() && Object.prototype.hasOwnProperty.call(fm, "created")) {
           fm.created = createdFallback;
         }

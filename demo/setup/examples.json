@@ -1,0 +1,31 @@
+{
+  "files": {
+    "@example/01-callouts-and-outlines.md": "eb55b7e7cd5bdfad7b4e3044281af4d76b8ab322524a20d1af9b6e1fbdb868ee",
+    "@example/02-media-images-and-codeview.md": "46ea343e9e8d7145cd3671f8a9340c8a00b7f9ddd9287df1873b823b5946525f",
+    "@example/03-typography-highlights-and-tables.md": "b3d1af5c62b78064efa9a3ec486906d946f3cea26521e587c2cb0949cc63e9a3",
+    "@example/04-cssclasses-and-layouts.md": "30ef8e5c446072429069c4268aebbf491d1c3de6a64620ea3746b1fbc7afbe40",
+    "@example/05-dataview-queries-and-cards.md": "1ce9991818b8bd5e7831d51d71baaa4cd7f99e87a237bcc1e9b1ece524b71c15",
+    "@example/06-legacy-diary-and-timeline.md": "ca8995b4382fc46027f05c46a4f80c28e8d48dc936cf5313d2b94f0b3f67676f",
+    "@example/07-drawio.md": "9246014eaab4fba893940736ee897153c1ed6e12faed9c1732cbdced61e4c318",
+    "@example/@INDEX.md": "d7d8fd946f418092b993b5fe7da97db2fa242c497831552e6e4cfe5a2ecb89ac",
+    "@example/@attachments/banners/glowing-blue-cyber-microchip.jpg": "ca413fbc7d86e1069c4fb13f2af320ca387c5d69a6801c9ba7d6db1182d66e69",
+    "@example/@attachments/banners/layered-blue-ridge-mountains.jpg": "0fda18123dc0c8c8d00da088c54188d42446968f7d9de4ad2c15dc7a855c39d1",
+    "@example/@attachments/banners/pastel-retro-synth-poolside-collage.jpg": "d1893cfb44c134e34d42240baaf59376d9c076b7cb1140154cfb3332e4687aaa",
+    "@example/@attachments/drawio/capture-to-index.drawio.svg": "f8bf11a91a691130a1575db19ac4b545590e6e5f91429201e262ab6d02af00d1",
+    "@example/@attachments/drawio/search-routes.drawio.svg": "e23155023d16f69232ba6320a0293e036a3f83f69a72a0181ed60d479f7be23d",
+    "@example/@attachments/showcase/aurora-frame-graph.svg": "28384b943d9b8f2daaeaadb1ddb2bd05fc9e69896dd88dcecfcbba88a40b3cc8",
+    "@example/@attachments/showcase/lab-network-topology.svg": "56af3c781321334d71c2974ce9bc69d0411495ee295cd954b908e287137d971b",
+    "@example/@attachments/showcase/local-llm-pipeline.svg": "8ac4ea2cf92bd33e65b2106c466503bc83d88690832a4248b093326be2ee3223",
+    "@example/@attachments/showcase/xpkm-avatar-badge.svg": "a17a6d1ab525ceee1f10db8c5d8bf17864b7b5380ce112d4182de1e059ad70d2",
+    "@example/@attachments/showcase/xpkm-book-cover.svg": "8fd8750c1b03d981fe88ea7dd09a4259de31160ce08b64170d9b935c60f20374",
+    "@example/@attachments/showcase/xpkm-retrieval-flow.svg": "9cdc2445ef06c9bf0254e00c19ea2dfa2a0a1f43c7464972cda65e0fb6bf70c2",
+    "@example/sample-cards/card-interstellar.md": "63a13497db469b075059b00bc8b1f43348893504bf12257d02386ba38cbefd5c",
+    "@example/sample-cards/card-rust-for-rustaceans.md": "6efc8e8db2544b8a611dc2b36ea44a8933f8b0e8daf4ca4eb24830cc271526da",
+    "@example/sample-cards/card-tiger-book.md": "b861e869d70d8a3e5836d40f35f3d7833ae81654fd9ec627789ee254b0398371",
+    "@example/sample-cards/layout-gridlist-moc.md": "d075496a419f1057e55ef4225395ccc3ae1284a7d3f30983c4604d882efdb809",
+    "@example/sample-cards/layout-kanban-list.md": "721e76a0d102a85a6b471363402635db445935fd1b5e1d3d5b86ffef4ec5ee4f",
+    "@example/sample-cards/layout-list2table.md": "9594bddb7fbdbe48543b61b5d5160249f792507fa63e6733c0359f270749daa7",
+    "@example/sample-cards/layout-two-columns.md": "697cf554a16fd6b2aa3ac6ead13c449741d47dbe9f734fa0edd5c04a30137420"
+  },
+  "version": 1
+}

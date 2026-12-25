@@ -5,11 +5,35 @@ import {
   getDayOfYear,
   getDaysInYear,
   getISOWeekInfo,
+  isArchivedNote,
   isLeapYear,
+  isSystemNonNotePath,
   slugifyHeading,
   stripHeadingMarkdown,
   stripObsidianNoise,
 } from "../src/utils/markdown.ts";
+
+test("M10 preserves archived timestamps and still tracks edits to working notes and diaries", () => {
+  assert.equal(isArchivedNote({ status: "archived" }), true);
+  assert.equal(isArchivedNote({ status: " Archived " }), true);
+  for (const fm of [{}, { status: "current" }, { status: "stale" }, { type: "diary" }, { type: "timeline" }]) {
+    assert.equal(isArchivedNote(fm), false);
+  }
+});
+
+test("M10 leaves installed guides, skills, template sources and navigation unchanged", () => {
+  for (const path of [
+    "setup/getting-started.md", "setup/usage.md", "setup/troubleshooting.md",
+    "setup/model-access.md", "setup/obsidian-cli.md", "setup/workspace-tools.md", "setup/nas-retrieval.md",
+    "setup\\skills\\xpkm\\SKILL.md", "setup/obsidian/templates/diary.md",
+    "setup/tools/xpkm/README.md", "@templates/diary.md", "_raw/text.md",
+    "@example/02-media-images-and-codeview.md", "@example/sample-cards/card.md", "@example/custom/my-example.md",
+    "@INDEX.md", "work/diary/2026-12/@INDEX.md",
+  ]) assert.equal(isSystemNonNotePath(path), true, path);
+  for (const path of ["setup/personal-guide.md", "work/project/usage.md", "life/diary/2026-12/2026-12-23.md"]) {
+    assert.equal(isSystemNonNotePath(path), false, path);
+  }
+});
 
 test("stripObsidianNoise strips %% ... %% inline metadata and [timelineN::timeline] markers", () => {
   const raw =

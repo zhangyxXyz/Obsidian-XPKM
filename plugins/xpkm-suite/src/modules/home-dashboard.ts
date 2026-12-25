@@ -1,7 +1,6 @@
 import {
   ItemView,
   Modal,
-  Platform,
   TFile,
   TFolder,
   WorkspaceLeaf,
@@ -22,16 +21,21 @@ import {
 } from "../services/timeline-store.ts";
 import {
   formatDateISO,
+  formatDateTimeISO,
   normalizeVaultPath,
   stripObsidianNoise,
 } from "../utils/markdown.ts";
 import { paginateItems, resolveTagPaletteClass } from "../utils/module-logic.ts";
+import { editComposer, type ComposerKind } from "../utils/composer-entry.ts";
+import { bindSummaryEditor } from "../utils/summary-editor.ts";
 import { ThinoComposerModal } from "../utils/thino-composer.ts";
+import { renderMemoCard } from "./todo-timeline.ts";
 import {
   bindDeferredViewRefresh,
   bindKeyboardActivate,
   div,
   el,
+  getTrackConfig,
   getTrackFilePath,
   getTrackPaths,
   halt,
@@ -180,8 +184,7 @@ function isNoteVisibleInKbFast(
 ): boolean {
   if (
     norm === "Home.md" ||
-    norm === "INDEX.md" ||
-    norm.endsWith("/INDEX.md") ||
+    /(?:^|\/)@?INDEX\.md$/.test(norm) ||
     norm.includes(".sync-conflict") ||
     file.name.endsWith(".thino.md")
   ) {
@@ -259,7 +262,8 @@ function scanDynamicBrains(host: XpkmSuiteHost): {
       domMap.set(sub.name.toLowerCase(), { name: sub.name, path: sub.path, count: 0 });
     }
 
-    const indexCandidate = vault.getAbstractFileByPath(`${child.path}/INDEX.md`);
+    const indexCandidate = vault.getAbstractFileByPath(`${child.path}/@INDEX.md`) ??
+      vault.getAbstractFileByPath(`${child.path}/INDEX.md`);
     const indexFile =
       indexCandidate instanceof TFile && !host.blk(indexCandidate.path) ? indexCandidate : null;
 
@@ -286,7 +290,7 @@ function scanDynamicBrains(host: XpkmSuiteHost): {
     }
 
     const firstSlash = norm.indexOf("/");
-    if (firstSlash > 0 && !norm.endsWith("/INDEX.md")) {
+    if (firstSlash > 0 && !/\/@?INDEX\.md$/.test(norm)) {
       const rootLow = normLower.slice(0, firstSlash);
       const bucket = brainMap.get(rootLow);
       if (bucket) {
@@ -517,6 +521,9 @@ export class XpkmHomeView extends ItemView {
   #wsKpiValEl: HTMLElement | null = null;
   #colPages: Record<"todo" | "doing" | "done", number> = { todo: 1, doing: 1, done: 1 };
   #colSig = "";
+  #memoPage = 1;
+  #pendingOnly = false;
+  #memoTrack?: TimelineTrack;
 
   constructor(leaf: WorkspaceLeaf, host: XpkmSuiteHost) {
     super(leaf);
@@ -549,6 +556,7 @@ export class XpkmHomeView extends ItemView {
     this.#sched = bindDeferredViewRefresh(this, () => this.#rd());
     this.#ur = this.#h.sub((topic) => {
       if (this.#closed) return;
+      if (topic === "indexes") return this.#syncIndexButton();
       if (topic === "workspace") {
         const curWs = this.#h.wsName();
         if (curWs === this.#lastWsName) return;
@@ -572,6 +580,16 @@ export class XpkmHomeView extends ItemView {
     this.#wsKpiValEl = null;
     this.#ur?.();
     this.#ur = null;
+  }
+
+  #syncIndexButton(): void {
+    const button = this.contentEl.querySelector<HTMLButtonElement>(".xpkm-index-refresh");
+    if (!button) return;
+    const phase = this.#h.indexRefreshPhase;
+    button.disabled = !!phase;
+    button.setAttribute("aria-busy", String(!!phase));
+    button.lastElementChild?.setText(phase === "directory" ? "更新目录中" : phase ? "更新检索中" :
+      this.#h.canCli() ? "刷新索引" : "刷新目录");
   }
 
   async #rd(): Promise<void> {
@@ -661,7 +679,7 @@ export class XpkmHomeView extends ItemView {
     mkIconBtn(heroMeta, "xpkm-icon-btn", "calendar-days", "月历与时间轴统计侧栏", () =>
       host.todo({ focus: true }),
     );
-    mkIconBtn(heroMeta, "xpkm-icon-btn", "refresh-cw", "刷新工作台数据", async () => {
+    mkIconBtn(heroMeta, "xpkm-icon-btn", "refresh-cw", "重载配置并刷新工作台（不更新索引）", async () => {
       await host.reCfg(false);
     });
 
@@ -709,9 +727,9 @@ export class XpkmHomeView extends ItemView {
       type: "search",
       placeholder: canCli
         ? "搜索标题、路径或 #标签，回车开启高级搜索…"
-        : "搜索标题、路径或 #标签，回车打开搜索面板…",
+        : "搜索标题、路径或 #标签…",
     });
-    mkBtn(searchBar, "xpkm-search-cta", canCli ? "高级搜索 ↵" : "搜索面板 ↵", () =>
+    mkBtn(searchBar, "xpkm-search-cta", canCli ? "高级搜索 ↵" : "快搜", () =>
       host.search(searchInput.value.trim(), canCli ? "advanced" : "quick"),
     );
 
@@ -762,24 +780,27 @@ export class XpkmHomeView extends ItemView {
     });
 
     const actionsGrid = div(hero, "xpkm-actions");
-    const actions: [string, string, () => unknown, boolean?][] = [
-      [
-        "+ 今日待办",
-        "plus-circle",
-        () => {
-          if (trackBlocked) return toast("🔒 当前轨道受隐私保护");
-          new ThinoComposerModal({
-            host,
-            tr: activeTrack,
-            dt: todayISO,
-            kt: timelineDoc?.allTags ?? [],
-            ok: () => void this.#rd(),
-          }).open();
+    const compose = (kind: ComposerKind) => {
+      if (trackBlocked || host.fc() || host.blk(trackPath)) return toast("🔒 当前轨道受隐私保护");
+      const diary = host.tl.isDiaryTarget(trackPath);
+      if (!diary && kind === "memo") return toast("请切换到日记轨道后再添加速记");
+      const stamp = formatDateTimeISO();
+      const init = diary ? editComposer("", 0, stamp, kind, { kind }) : undefined;
+      new ThinoComposerModal({
+        host, tr: activeTrack, dt: stamp.slice(0, 10), kt: timelineDoc?.allTags ?? [],
+        val: init?.value, s0: init?.cursor, s1: init?.cursor,
+        ok: () => {
+          this.#memoPage = 1;
+          this.#pendingOnly = false;
+          void this.#rd();
         },
-        true,
-      ],
+      }).open();
+    };
+    const actions: [string, string, () => unknown, string?, string?][] = [
+      ["今日待办", "plus-circle", () => compose("todo"), "is-primary"],
+      ["今日速记", "lightbulb", () => compose("memo")],
       [
-        "+ 今日总结",
+        "今日总结",
         "sparkles",
         async () => {
           if (trackBlocked) return toast("🔒 当前轨道受隐私保护");
@@ -805,7 +826,11 @@ export class XpkmHomeView extends ItemView {
         },
       ],
       [
-        Platform.isDesktopApp ? "XPKM 体检" : "配置自检",
+        canCli ? "刷新索引" : "刷新目录", "database", () => host.refreshIndexes(), "xpkm-index-refresh",
+        canCli ? "更新各级 @INDEX.md，再增量更新正文全文和向量索引" : "更新各级 @INDEX.md（当前无法使用本地检索引擎）",
+      ],
+      [
+        canCli ? "XPKM 体检" : "配置自检",
         "stethoscope",
         () => {
           if (host.canCli()) {
@@ -822,8 +847,8 @@ export class XpkmHomeView extends ItemView {
       ],
     ];
 
-    for (const [lbl, icon, fn, primary] of actions) {
-      const b = mkBtn(actionsGrid, `xpkm-action-btn ${primary ? "is-primary" : ""}`.trim(), "", () => fn());
+    for (const [lbl, icon, fn, cls = "", tip] of actions) {
+      const b = mkBtn(actionsGrid, `xpkm-action-btn ${cls}`.trim(), "", fn, tip);
       setIcon(span(b, "xpkm-btn-icon"), icon);
       span(b, "", lbl);
     }
@@ -884,7 +909,7 @@ export class XpkmHomeView extends ItemView {
 
     const kanbanGrid = div(kanbanSection, "xpkm-kanban");
     const columns: ["todo" | "doing" | "done", string, TaskMarkerChar, TodoTask[], string][] = [
-      ["todo", "待办 Todo", " ", todoTasks, "暂无待办，点击「+ 今日待办」记录"],
+      ["todo", "待办 Todo", " ", todoTasks, "暂无待办，点击「今日待办」记录"],
       ["doing", "进行中 Doing", "/", doingTasks, "拖入待办或点击「进行中」聚焦当下重点"],
       [
         "done",
@@ -952,7 +977,47 @@ export class XpkmHomeView extends ItemView {
       drawColumnCards();
     }
 
-    if (!trackBlocked) {
+    if (!trackBlocked && !host.fc()) {
+      if (activeTrack !== this.#memoTrack) {
+        this.#memoTrack = activeTrack;
+        this.#memoPage = 1;
+        this.#pendingOnly = false;
+      }
+      const memos = (timelineDoc?.allMemos ?? []).filter(m => !host.blk(m.sourceFilePath))
+        .sort((a, b) => b.date.localeCompare(a.date) || (b.timePart ?? "").localeCompare(a.timePart ?? "") ||
+          b.lineNumber - a.lineNumber);
+      const pending = memos.filter(m => m.pending);
+      const memoSection = el(kanbanSection, "section", "xpkm-section xpkm-home-memos");
+      const head = div(memoSection, "xpkm-section-header");
+      const title = div(head, "xpkm-section-title-wrap");
+      el(title, "h2", "xpkm-section-title", "速记");
+      span(title, "xpkm-count-pill", `${getTrackConfig(host, activeTrack).label} · 今日 ${memos.filter(m => m.date === todayISO).length} 条`);
+      const filters = div(head, "xpkm-segmented is-compact");
+      const list = div(memoSection, "xpkm-home-memo-list");
+      const draw = () => {
+        list.empty();
+        const page = paginateItems(this.#pendingOnly ? pending : memos, this.#memoPage, 3);
+        this.#memoPage = page.page;
+        for (const btn of qsa(filters, "button")) {
+          const selected = btn === (this.#pendingOnly ? filters.lastElementChild : filters.firstElementChild);
+          btn.toggleClass("is-active", selected);
+          btn.setAttribute("aria-pressed", String(selected));
+        }
+        if (!page.totalItems) {
+          div(list, "xpkm-kanban-empty", this.#pendingOnly ? "没有待整理的速记" : "暂无速记，点击「今日速记」记录");
+          return;
+        }
+        for (const memo of page.items) renderMemoCard(list, memo, host, true, true);
+        renderPagerBar(list, {
+          ...page, unitLabel: "条", compact: true,
+          onPageChange: p => { this.#memoPage = p; draw(); },
+        });
+      };
+      for (const onlyPending of [false, true]) {
+        mkBtn(filters, "xpkm-seg-btn", onlyPending ? "待整理 " + pending.length : "全部 " + memos.length,
+          () => { this.#pendingOnly = onlyPending; this.#memoPage = 1; draw(); });
+      }
+      draw();
       this.#rsb(kanbanSection, timelineDoc, trackPath, todayISO);
     }
 
@@ -1004,7 +1069,7 @@ export class XpkmHomeView extends ItemView {
           for (const dom of brain.domains) {
             mkBtn(domainRow, "xpkm-domain-chip", `${dom.name} (${dom.count})`, (ev) => {
               ev.stopPropagation();
-              const domIdx = host.af(`${dom.path}/INDEX.md`);
+              const domIdx = host.af(`${dom.path}/@INDEX.md`) ?? host.af(`${dom.path}/INDEX.md`);
               if (domIdx instanceof TFile) return void host.go(domIdx.path);
               const prefix = `${normalizeVaultPath(dom.path).toLowerCase()}/`;
               const firstInDom = visibleNotes.find((f) =>
@@ -1050,6 +1115,7 @@ export class XpkmHomeView extends ItemView {
     const prevScroll = root.scrollTop;
     root.addClass("xpkm-suite", "xpkm-home");
     root.replaceChildren(body);
+    this.#syncIndexButton();
     root.scrollTop = prevScroll;
   }
 
@@ -1086,11 +1152,14 @@ export class XpkmHomeView extends ItemView {
       const initialLines =
         existingSummary?.bodyLines ??
         (doc ? buildDailySummaryDraftLines(doc, todayISO) : ["**今日完成**：", "**明日计划**："]);
-      const area = el(summaryCard, "textarea", "xpkm-summary-textarea", undefined, { rows: "5" });
-      area.value = initialLines.join("\n");
+      const area = el(summaryCard, "textarea", "xpkm-summary-textarea", undefined, {
+        rows: "1", "aria-label": "编辑今日总结",
+      });
+      const setDraft = bindSummaryEditor(area);
+      setDraft(initialLines.join("\n"));
       const btnBar = div(summaryCard, "xpkm-summary-actions");
       mkBtn(btnBar, "xpkm-micro-btn", "↻ 按今日任务刷新草稿", () => {
-        if (doc) area.value = buildDailySummaryDraftLines(doc, todayISO).join("\n");
+        if (doc) setDraft(buildDailySummaryDraftLines(doc, todayISO).join("\n"));
       });
       const expectedExisting = existingSummary?.bodyLines.join("\n");
       mkBtn(btnBar, "xpkm-micro-btn is-done", "保存总结", async () => {
@@ -1105,8 +1174,11 @@ export class XpkmHomeView extends ItemView {
         host.emit("timeline");
       });
     } else if (existingSummary) {
-      const bodyEl = div(summaryCard, "xpkm-summary-preview");
-      for (const line of existingSummary.bodyLines.filter((l) => l.trim().length > 0).slice(0, 4)) {
+      const bodyEl = el(summaryCard, "div", "xpkm-summary-preview", undefined, {
+        tabindex: "0", role: "region", "aria-label": "今日总结正文",
+      });
+      for (const line of existingSummary.bodyLines) {
+        if (!line.trim()) continue;
         renderInlineCodeText(
           div(bodyEl, "xpkm-summary-line"),
           stripObsidianNoise(line).replace(/^\s*[-*+]\s+/, ""),

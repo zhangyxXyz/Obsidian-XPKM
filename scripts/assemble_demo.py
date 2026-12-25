@@ -7,15 +7,63 @@ import argparse
 import hashlib
 import os
 import shutil
+import stat
 import subprocess
 import sys
-import tempfile
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
 
 from versions import load_catalog, read_versions, repo_root, sync_target
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "engine/xpkm"))
+from xpkm_core.example_links import check_example_links  # noqa: E402
+from xpkm_core.example_paths import example_manifest, example_sources  # noqa: E402
+from xpkm_core.safety import is_reparse_or_symlink  # noqa: E402
+
 SKIP_DIR_NAMES = {"__pycache__", ".pytest_cache", "node_modules", ".git"}
+# Standalone demo notes also use banners and diagrams. Keep this explicit
+# inventory independent of the optional kit and of the user's open vault.
+DEMO_PUBLIC_ATTACHMENTS = {
+    "@attachments/banners/anime-catgirl-plushies-blue.jpg",
+    "@attachments/banners/anime-girl-pc-desk-setup.jpg",
+    "@attachments/banners/anime-silver-hair-talisman-girl.jpg",
+    "@attachments/banners/blue-spiral-vortex-glow.jpg",
+    "@attachments/banners/chinese-ink-wash-landscape.jpg",
+    "@attachments/banners/colorful-translucent-circles.jpg",
+    "@attachments/banners/crimson-gold-ribbon-waves.jpg",
+    "@attachments/banners/dark-constellation-network-mesh.jpg",
+    "@attachments/banners/five-colorful-dandelions.jpg",
+    "@attachments/banners/glowing-blue-cyber-microchip.jpg",
+    "@attachments/banners/golden-hour-beach-sneakers.jpg",
+    "@attachments/banners/laptop-coding-workspace-closeup.jpg",
+    "@attachments/banners/layered-blue-ridge-mountains.jpg",
+    "@attachments/banners/minimal-teal-ocean-waves-lighthouse.jpg",
+    "@attachments/banners/misty-blue-mountain-peaks.jpg",
+    "@attachments/banners/neon-magenta-violet-wave.jpg",
+    "@attachments/banners/one-piece-nakama-alabasta.jpg",
+    "@attachments/banners/open-book-sunglasses-yellow-flowers.jpg",
+    "@attachments/banners/paper-plane-climbing-book-stack.jpg",
+    "@attachments/banners/pastel-lavender-bokeh-sparkles.jpg",
+    "@attachments/banners/pastel-mint-pink-3d-swirl.jpg",
+    "@attachments/banners/pastel-retro-synth-poolside-collage.jpg",
+    "@attachments/banners/purple-green-aurora-coastline.jpg",
+    "@attachments/banners/soft-lilac-silk-ribbons.jpg",
+    "@attachments/banners/sunset-filmstrip-photographer-boat.jpg",
+    "@attachments/showcase/aurora-frame-graph.svg",
+    "@attachments/showcase/lab-network-topology.svg",
+    "@attachments/showcase/local-llm-pipeline.svg",
+    "@attachments/showcase/xpkm-avatar-badge.svg",
+    "@attachments/showcase/xpkm-book-cover.svg",
+    "@attachments/showcase/xpkm-retrieval-flow.svg",
+}
+# Only the settings of these optional plugins belong to the demo. Preserve
+# Obsidian's local installations across builds and keep them out of release zips.
+LOCAL_PLUGIN_FILES = {
+    f".obsidian/plugins/{plugin}/{asset}"
+    for plugin in ("dataview", "obsidian-style-settings")
+    for asset in ("main.js", "styles.css", "manifest.json")
+}
 BASE_OBSIDIAN_JSONS = (
     "app.json",
     "appearance.json",
@@ -45,6 +93,22 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def public_files(folder: Path) -> Iterator[Path]:
+    """Prune local examples before descent, including on Windows junctions."""
+    for base, dirs, names in os.walk(folder):
+        current = Path(base)
+        dirs[:] = [
+            name for name in dirs
+            if name != ".git"
+            and not (current.name.casefold() == "@example" and name.casefold() == "custom")
+            and not is_reparse_or_symlink(current / name)
+        ]
+        for name in names:
+            path = current / name
+            if not is_reparse_or_symlink(path) and path.is_file():
+                yield path
+
+
 def run_npm(plugin_dir: Path, args: list[str]) -> None:
     npm_cmd = "npm.cmd" if os.name == "nt" else "npm"
     cmd = [npm_cmd, *args]
@@ -59,7 +123,7 @@ def build_plugin(plugin_dir: Path, skip_install: bool) -> None:
     run_npm(plugin_dir, ["run", "build"])
 
 
-def collect_tree_files(src_dir: Path, dst_root: Path, files: dict[Path, Path]) -> None:
+def collect_tree_files(src_dir: Path, dst_root: Path, files: dict[Path, Path | bytes]) -> None:
     if not src_dir.is_dir():
         return
     for p in sorted(src_dir.rglob("*")):
@@ -71,9 +135,29 @@ def collect_tree_files(src_dir: Path, dst_root: Path, files: dict[Path, Path]) -
         files[dst_root / rel] = p
 
 
-def build_assembly_map(root: Path, catalog: dict[str, dict], reset_demo_data: bool = False) -> tuple[dict[Path, Path], list[Path]]:
-    """Return (dst_path -> src_path mapping, managed_directories_to_prune)."""
-    files: dict[Path, Path] = {}
+def checked_examples(source: Path) -> dict[str, bytes]:
+    sources = example_sources(source)
+    check_example_links(sources)
+    return sources
+
+
+def check_example_target(demo: Path, dst: Path) -> None:
+    """Never overwrite a linked local note or an external directory during assembly."""
+    path = demo
+    for name in dst.relative_to(demo).parts:
+        path /= name
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return
+        if (stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                or (stat.S_ISREG(info.st_mode) and info.st_nlink != 1)):
+            raise ValueError(f"Linked demo example destination: {path}")
+
+
+def build_assembly_map(root: Path, catalog: dict[str, dict], reset_demo_data: bool = False) -> tuple[dict[Path, Path | bytes], list[Path]]:
+    """Return (destination -> source path or generated data, managed directories to prune)."""
+    files: dict[Path, Path | bytes] = {}
     managed_dirs: list[Path] = []
     demo = root / "demo"
     obs = demo / ".obsidian"
@@ -141,10 +225,31 @@ def build_assembly_map(root: Path, catalog: dict[str, dict], reset_demo_data: bo
         managed_dirs.append(dst_sub)
         collect_tree_files(setup_src / sub, dst_sub, files)
 
+    # Sync only shipped guides. The vault's setup/@INDEX.md and bespoke notes stay editable.
+    for guide in (setup_src / "guides").glob("*.md"):
+        if guide.name not in ("@INDEX.md", "INDEX.md"):
+            files[demo / "setup" / guide.name] = guide
+
+    # 5. Write only listed @example files. Never prune personal examples or
+    # migrate existing vault-level attachments referenced by other notes.
+    examples = setup_src / "examples"
+    manifest = demo / "setup/examples.json"
+    if examples.exists() or manifest.exists():
+        sources = checked_examples(examples)
+        for rel, data in sources.items():
+            check_example_target(demo, demo / rel)
+            files[demo / rel] = data
+        check_example_target(demo, manifest)
+        files[manifest] = example_manifest(sources)
+        for note in sorted(public_files(demo / "@example")):
+            rel = note.relative_to(demo).as_posix()
+            if rel not in sources:
+                print(f"Local example preserved and excluded from release: {rel}", file=sys.stderr)
+
     return files, managed_dirs
 
 
-def sync_files(root: Path, file_map: dict[Path, Path], managed_dirs: list[Path], check_only: bool) -> list[str]:
+def sync_files(root: Path, file_map: dict[Path, Path | bytes], managed_dirs: list[Path], check_only: bool) -> list[str]:
     drifts: list[str] = []
     expected_paths = set(file_map.keys())
 
@@ -152,13 +257,20 @@ def sync_files(root: Path, file_map: dict[Path, Path], managed_dirs: list[Path],
     for dst, src in sorted(file_map.items()):
         if dst == src:
             continue
-        if not dst.is_file() or sha256_file(dst) != sha256_file(src):
+        if isinstance(src, bytes):
+            matches = dst.is_file() and dst.read_bytes() == src
+        else:
+            matches = dst.is_file() and sha256_file(dst) == sha256_file(src)
+        if not matches:
             rel = dst.relative_to(root).as_posix()
             if check_only:
                 drifts.append(f"outdated-or-missing: {rel}")
             else:
                 dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src, dst)
+                if isinstance(src, bytes):
+                    dst.write_bytes(src)
+                else:
+                    shutil.copy2(src, dst)
                 drifts.append(f"updated: {rel}")
 
     # Prune stale files inside managed directories
@@ -170,6 +282,8 @@ def sync_files(root: Path, file_map: dict[Path, Path], managed_dirs: list[Path],
                 continue
             if existing not in expected_paths:
                 rel = existing.relative_to(root).as_posix()
+                if rel.startswith("demo/") and rel.removeprefix("demo/") in LOCAL_PLUGIN_FILES:
+                    continue
                 if check_only:
                     drifts.append(f"stale-file: {rel}")
                 else:
@@ -181,12 +295,25 @@ def sync_files(root: Path, file_map: dict[Path, Path], managed_dirs: list[Path],
 
 def package_demo_zip(root: Path, out_zip: Path) -> Path:
     demo = root / "demo"
+    source = root / "setup/examples"
+    examples = checked_examples(source) if source.exists() else {}
+    if examples:
+        examples["setup/examples.json"] = example_manifest(examples)
     out_zip.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        for p in sorted(demo.rglob("*")):
-            if not p.is_file():
-                continue
+        # Use curated bytes even if an open vault changes a diagram mid-build.
+        for rel, data in examples.items():
+            zf.writestr(f"Obsidian-XPKM-demo/{rel}", data)
+        for p in sorted(public_files(demo)):
             rel = p.relative_to(demo).as_posix()
+            if rel in examples or rel.casefold().startswith(("setup/examples/", "@example/")):
+                continue
+            if rel.casefold().startswith("@attachments/") and rel not in DEMO_PUBLIC_ATTACHMENTS:
+                continue
+            if rel.startswith("@local/") and rel != "@local/config.company-demo.yaml":
+                continue
+            if rel in LOCAL_PLUGIN_FILES:
+                continue
             if any(part in SKIP_DIR_NAMES for part in p.relative_to(demo).parts):
                 continue
             if any(rel.startswith(prefix) for prefix in DEMO_ZIP_EXCLUDE_PREFIXES):

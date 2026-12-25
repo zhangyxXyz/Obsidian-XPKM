@@ -1,18 +1,18 @@
 # XPKM & XPKM Obsidian 全景演示导览（SHOWCASE GUIDE）
 
-欢迎验收 `xpkm_demo_vault`！本仓库是一个 **100% 彻底脱敏、开箱即用** 的全功能生产级展示知识库，完整覆盖 **XPKM 本地混合精排引擎** 与 **XPKM Obsidian 轻量工作台** 的每一项核心特性。
+在 Obsidian 中打开解压后的 `Obsidian-XPKM-demo/` 或源码仓库内的 `demo/`。确认来源可信后，启用 XPKM Suite。可以先看主页上的待办与速记，再从侧栏打开一篇日记，最后试试离线检索。
 
 ---
 
 ## 一、3 分钟快速打开与体验路径
 
-### 1. 在 Obsidian 中直接打开本目录（`<vault-path>`）
+### 1. 浏览工作台
 - **首屏自动锁定 `XPKM Home` 看板（`M1`）**：
     - 顶部指挥栏实时展示全库笔记数、未完成待办、今日完成进度、连续打卡天数、`inbox/` 待整理草稿数（3 篇 `status: draft`）与当前工作区。
-    - 中部 **三列任务流转看板**（待办 / 进行中 / 近 7 天已完成 + 今日 `[!summary]` 总结卡）：点击顶部 `[工作 | 私人]` 可在 `work/todo-timeline.md` 与 `life/todo-timeline.md` 双轨间即时切换，完整保留缩进子任务树。
+    - **三列看板**分别显示待办、进行中和近期已完成的任务。切换「工作」「私人」「研学」查看不同轨道的日记。下方的速记区可以筛选 `#待整理`，也可以把速记转为待办。
     - 底部 **动态 Brain 导航网格**：零硬编码扫描 6 大 Brain（`infra` / `study` / `work` / `life` / `shared` / `inbox`）及最近更新笔记。
 - **右侧栏「月历 & Todo 时间轴」与实时预览速记卡（`M2`）**：
-    - 顶部内置无边框 **Timeline 实时预览速记卡片**（与正文一致的原生 Live Preview 实时渲染列表、复选框与彩虹标签，支持三态复选框点击流转 `[ ] → [/] → [x]`，`#` 标签 / `☑` 清单 / `📎` 引用 / `🕒` 顺延与归档菜单 / `⤢` 一键弹出大面板编辑 + `SUBMIT` 提交）；下方可折叠月历在过去 14 天（`2026-12-10` 至 `2026-12-23`）带有 🟠/🔵/🟢/✨ 状态微圆点与 **14 天纯 CSS 完成趋势柱状图**。
+    - 在月历中选择 2026 年 12 月 23 日查看示例。月历下方显示本月完成率和近 14 天趋势，输入框可以在「待办」和「速记」之间切换。打开[工作日记](work/diary/2026-12/2026-12-23.md)对照原文。
 - **页内毛玻璃悬浮目录 `Floating TOC`（`M5`）**：
     - 打开 `infra/ai-services/llama-swap-运维手册.md` 或 `study/graphics/ue5-nanite-渲染管线笔记.md`（深层 `H1–H4` 标题），鼠标移至页面右侧边缘细横杠（可在插件设置中切换左/右停靠；时间轴页默认自动隐藏防干扰）即可展开毛玻璃目录卡片（含 `H1–H4` 角标、`#FF8000` 滚动实时高亮与顶部 📌 固定 / 🔍 搜索 / ⇈ / ⇊ / ❐ 复制目录 / ⌄ 折叠 6 按钮）。
 - **内置波浪曲线背景与本地图片壁纸选择器**：
@@ -25,6 +25,8 @@
 
 ### 2. 重点特色展示页速查表
 
+从[排版与交互示例](@example/@INDEX.md)进入七个主题。想练习插图，可以先看 [02 · 图片与媒体](@example/02-media-images-and-codeview.md)，再试 [07 · Draw.io 插图](@example/07-drawio.md)。
+
 | 想要体验的特性 | 推荐打开的展示页面 |
 | --- | --- |
 | **多媒体网页/视频嵌入（`M11`）、图片 `\|left\|100%\|数字` 排版、粘贴确认重命名弹窗（`M9`）、标题微缩 `#tag` 与纯文本代码直开** | `shared/conventions/feature-test-bench.md` |
@@ -33,51 +35,45 @@
 | **旧日记 `ad-icon` SVG 日历头、`ad-flex`、`[!infobox]`、`[timeline357::timeline]` 动态年度进度条、`dataview` / `dataviewjs`、4 级多彩高亮 & 5 色彩虹标签** | `work/engineering-sop/sprint-review-2026-w52.md` · `life/personal-reviews/2026-年度个人复盘.md` |
 | **干净 Callout 读书笔记模板（零豆瓣脚本/零外链图依赖）** | `study/reading/认知觉醒-读书笔记.md` · `study/reading/设计数据密集型应用-读书笔记.md` |
 | **全系列自定义 Callout（`cloze` / `kanban` / `ad-kanban` / `hibox` / `infobox` / `bookinfo` / `stickies` 便签 / `timeline` 康奈尔双栏 / 浮动宽度与 `grid` 画廊）+ 6 层彩虹大纲线** | `shared/conventions/callout-与彩虹大纲样式展示.md` |
-| **4 层 Topic Hub (`{topic}.md`) + Leaf + `d3-nano` 同名易混设备消歧** | `infra/home-lab/devices.md` → `devices/nas-gateway.md` vs `devices/nsc-compute.md` |
+| **专题目录与设备消歧** | [实验室](infra/home-lab/@INDEX.md) → [设备专题](infra/home-lab/devices/@INDEX.md) → [节点职责与启动顺序](infra/home-lab/devices/node-roles.md) |
+| **日记按月导航** | [工作日记](work/diary/@INDEX.md) → [2026 年 12 月](work/diary/2026-12/@INDEX.md) → [12 月 23 日](work/diary/2026-12/2026-12-23.md) |
 | **超 1600 字符大表格跨块自动补表头 + 精确 IP/端口检索** | `infra/home-lab/network-access-matrix.md` |
 | **深层 `H1–H4` 标题树 + `>25` 行代码块半折叠 + SVG 架构图相对引用** | `infra/ai-services/llama-swap-运维手册.md` · `study/graphics/ue5-nanite-渲染管线笔记.md` |
 
 ---
 
-## 二、XPKM CLI 与本地 `19292` 混合精排实测命令
+## 二、在库根目录试用离线检索
 
-本库已预构建 `@local/wiki.db`（含 SQLite FTS5 CJK 短语索引 + `qwen3-embedding-4b` 2560 维向量）并刷新 `Home.md`：
+发布包不含本机的 `@local/wiki.db`。使用 Python 3.10 或更高版本运行以下命令。`--mode tree` 从各级 `@INDEX.md` 找到笔记，再返回匹配的原文位置，无需模型或数据库。
 
 ```powershell
-# 1. 全链路健康自检与严格 11 项体检（0 error）
-python setup/tools/xpkm/xpkm.py --vault . doctor
-python setup/tools/xpkm/xpkm.py --vault . lint --strict --check
-python setup/tools/xpkm/xpkm.py --vault . status
+# 查看图形学笔记的命中片段与行号
+python -B setup/tools/xpkm/xpkm.py --vault . query "Lumen" --mode tree --top-k 2
 
-# 2. 同名服务消歧检索（检验 d3-nano 区分 nsc-compute 宿主机 vs nas-gateway 存储虚拟机）
-python setup/tools/xpkm/xpkm.py --vault . query "Gitea 配套的 PostgreSQL 和 libvirt 跑在哪台设备上"
-python setup/tools/xpkm/xpkm.py --vault . query "多端同步服务端和 WebDAV 8088 端口在哪台节点"
+# 限定工作日记的月份
+python -B setup/tools/xpkm/xpkm.py --vault . query "RenderDoc" --type diary --domain work/diary/2026-12 --mode tree
 
-# 3. 精确 CLI 参数 / IP:Port 检索（检验 FTS5 特殊字符安全转义）
-python setup/tools/xpkm/xpkm.py --vault . query "--fit-target 512 -ub 4096"
-python setup/tools/xpkm/xpkm.py --vault . query "172.29.40.20:8088"
-
-# 4. 时间轴默认隔离契约验证（默认不污染技术检索；显式传 --type timeline 召回工作日志）
-python setup/tools/xpkm/xpkm.py --vault . query "声纹遮挡剔除与小地图动态缩放" --type timeline
+# 查看指定的原文行
+python -B setup/tools/xpkm/xpkm.py --vault . read "work/diary/2026-12/2026-12-23.md" --lines 20-42
 ```
+
+更多选项见[日常使用与检索](setup/usage.md)和[模型接入](setup/model-access.md)。
 
 ---
 
-## 三、6 层 `blocked_paths` 办公机隐私隔离一键体验
+## 三、在演示库副本中试用目录限制
 
-想验证办公电脑屏蔽 `life/` 与 `infra/home-lab/` 后的全链路硬阻断效果：
+在刚解压的演示库副本中运行下面的 PowerShell 命令。示例配置将 `life/` 和 `infra/home-lab/` 加入 XPKM 的 `blocked_paths`。它只限制 XPKM 的访问，文件本身仍可从磁盘打开。
 
 > **同步 `Home.md` 防泄露提示**：若 `Home.md` 随库跨设备同步到受限办公电脑，建议在共享配置 `@config/config.yaml` 中设置 `home.exclude_brains: ["life"]`（配合 `xpkm read Home.md` 与 `xpkm home --apply` 的受阻断章节拒绝机制，从源头避免私密 Brain 标题写入共享总览页）。
 
 ```powershell
-# 1. 切换为办公机阻断配置（阻断 ["life", "infra/home-lab"]）
-Copy-Item @local/config.company-demo.yaml @local/config.yaml -Force
-
-# 2. 验证自动净化与硬阻断（无需手删 wiki.db，query/read 自动核验 blocked_paths_hash 并返回 exit code 3）
-python setup/tools/xpkm/xpkm.py --vault . read life/health/annual-fitness-log.md
-python setup/tools/xpkm/xpkm.py --vault . query "172.29.40.20"
-
-# 3. 体验完毕后恢复全量展示配置并增量补齐索引
-Set-Content -Path @local/config.yaml -Value "vault:`n  blocked_paths: []`n" -Encoding UTF8
-python setup/tools/xpkm/xpkm.py --vault . index
+if (Test-Path -LiteralPath './@local/config.yaml') { throw '已有本地配置，请换用新解压的演示库副本。' }
+Copy-Item -LiteralPath './@local/config.company-demo.yaml' -Destination './@local/config.yaml' -ErrorAction Stop
+try {
+    # 预期 XPKM 拒绝读取此文件
+    python -B setup/tools/xpkm/xpkm.py --vault . read life/health/annual-fitness-log.md
+} finally {
+    Remove-Item -LiteralPath './@local/config.yaml'
+}
 ```

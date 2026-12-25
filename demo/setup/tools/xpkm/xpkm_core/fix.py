@@ -219,6 +219,7 @@ def run_fix(
     exclude_dirs = v_cfg.get("exclude_dirs", [])
     ignore_globs = v_cfg.get("ignore_globs", [])
     exclude_root = set(v_cfg.get("exclude_root_files", ["Home.md"]))
+    index_names = set(v_cfg.get("index_filenames", ["@INDEX.md"]))
 
     modified_files: list[dict[str, Any]] = []
     skipped_invalid_utf8: list[str] = []
@@ -248,7 +249,7 @@ def run_fix(
             continue
 
         fill_date: str | None = None
-        if fill_updated:
+        if fill_updated and fpath.name not in index_names:
             try:
                 mtime = fpath.stat().st_mtime
                 fill_date = datetime.date.fromtimestamp(mtime).isoformat()

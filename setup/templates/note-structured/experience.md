@@ -1,5 +1,5 @@
 ---
-type: note
+type: experience
 status: current
 summary: "提炼本次排障或工程实践中最值得长期复用的根因结论与避坑边界。"
 created: "{{date}}"

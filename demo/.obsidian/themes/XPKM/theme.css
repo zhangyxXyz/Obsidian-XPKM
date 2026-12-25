@@ -1323,7 +1323,44 @@ body:not(.mod-macos, .is-mobile, .is-fullscreen):not(:has(> .xpkm-ribbon-brand-c
  & .status-bar-item.xpkm-statusbar-shield { order: 9999 !important; }
 }
 
-/* Auto-Hide Slide-Down Top-Right Window Controls Tray: Stationary no-drag Hitbox so Electron WM_NCHITTEST Always Delivers Clicks (73147bc7.png & 72b772f1.jpg) */
+/* Windows window controls slide over the tab strip. Obsidian uses the same
+   space for right padding and a full-height no-drag pseudo-element. */
+body.mod-windows.is-hidden-frameless:not(.is-fullscreen, .is-mobile, .mod-system-rtl, .mod-rtl, .starter, .is-popout-modal):has(.titlebar-button-container.mod-right > .mod-close) {
+ & .workspace-tabs.mod-top-right-space {
+  --frame-right-space: 0px;
+  /* Electron applies the tab strip's drag region after the title bar.
+     Keep its trailing no-drag mask independent of the layout padding.
+     Cover the three 40px controls, hover margins and rounded tab gutter. */
+  & > .workspace-tab-header-container::after {
+   right: -8px;
+   width: 144px;
+   -webkit-app-region: no-drag;
+   pointer-events: none;
+  }
+ }
+ & .titlebar-button-container.mod-right {
+  --xpkm-tray-grace: 240ms;
+  /* Use inset at both ends so the closing delay also applies to hit testing. */
+  clip-path: inset(-32px);
+  /* A stationary margin catches diagonal moves without enlarging the buttons. */
+  &::after {
+   content: "";
+   position: absolute;
+   inset: 0 -8px -8px;
+   z-index: 1;
+   pointer-events: auto;
+   -webkit-app-region: no-drag;
+  }
+  /* Delay only on exit. Re-entry cancels both the clip and the slide. */
+  &:not(:hover, :focus-within) {
+   clip-path: inset(0 0 calc(100% - 8px));
+   transition: clip-path 0s linear var(--xpkm-tray-grace);
+   &::before, & .titlebar-button {
+    transition-delay: var(--xpkm-tray-grace), var(--xpkm-tray-grace), 0s, 0s;
+   }
+  }
+ }
+}
 body.mod-windows :is(.titlebar, .titlebar-inner) {
  overflow: visible !important;
 }
@@ -2946,37 +2983,34 @@ body:is(:not(.css-settings-manager), .xpkm-timeline) {
   }
  }
 
- /* 1. Reading View Continuous Spine across [!timeline]/[!thino], [!summary], and inter-day # YYYY-MM-DD (never above first entry or in metadata; 0 nested :has()!) */
+ /* Connect adjacent timeline entries only. A normal callout or paragraph ends the run. */
  & .markdown-preview-view:is(.timeline, .thino-timeline) > .markdown-preview-sizer {
-  & > .el-callout { position: relative; overflow: visible; }
-  & > .el-callout:has(> .callout[data-callout~="timeline"]) ~ .el-callout::before,
-  & > .el-callout:has(> .callout[data-callout~="thino"]) ~ .el-callout::before,
-  & > .callout[data-callout~="timeline"] ~ .callout::before,
-  & > .callout[data-callout~="thino"] ~ .callout::before {
-   content: ""; position: absolute; left: var(--_tl-spine-x); top: -1.45rem; height: 1.55rem;
-   width: 3px; background-color: var(--_tl-spine-c); pointer-events: none; z-index: 1;
+  & > :is(.el-callout, .el-div):has(> .callout:is([data-callout~="timeline"], [data-callout~="thino"], [data-callout="summary"])) {
+   position: relative; overflow: visible;
   }
-  & > .callout[data-callout~="timeline"] ~ .callout[data-callout="summary"]::before,
-  & > .callout[data-callout~="thino"] ~ .callout[data-callout="summary"]::before {
-   left: calc(-1.15rem - 4px); top: -1.45rem; bottom: -1.2rem; height: auto;
-  }
-  & > .el-callout:has(> .callout[data-callout~="timeline"]) ~ .el-callout:has(> .callout[data-callout="summary"])::before,
-  & > .el-callout:has(> .callout[data-callout~="thino"]) ~ .el-callout:has(> .callout[data-callout="summary"])::before {
-   top: -1.45rem; bottom: -1.2rem; height: auto;
-  }
-  & > .el-callout:has(> .callout[data-callout~="timeline"]) ~ .el-h1:has(~ .el-callout)::after,
-  & > .el-callout:has(> .callout[data-callout~="thino"]) ~ .el-h1:has(~ .el-callout)::after,
-  & > .callout[data-callout~="timeline"] ~ .el-h1:has(~ .callout)::after,
-  & > .callout[data-callout~="thino"] ~ .el-h1:has(~ .callout)::after {
-   content: ""; position: absolute; left: var(--_tl-spine-x); top: -1.45rem; bottom: -1.65rem;
-   width: 3px; background-color: var(--_tl-spine-c); pointer-events: none; z-index: 1;
+  & > :is(.el-callout, .el-div):has(> .callout:is([data-callout~="timeline"], [data-callout~="thino"], [data-callout="summary"])),
+  & > .callout:is([data-callout~="timeline"], [data-callout~="thino"], [data-callout="summary"]) {
+   & + :is(.el-callout, .el-div):has(> .callout:is([data-callout~="timeline"], [data-callout~="thino"], [data-callout="summary"]))::before,
+   & + .callout:is([data-callout~="timeline"], [data-callout~="thino"])::before {
+    content: ""; position: absolute; left: var(--_tl-spine-x); top: -1.45rem; height: 1.55rem;
+    width: 3px; background-color: var(--_tl-spine-c); pointer-events: none; z-index: 1;
+   }
+   & + .callout[data-callout="summary"]::before,
+   & + :is(.el-callout, .el-div):has(> .callout[data-callout="summary"])::before {
+    top: -1.45rem; bottom: -1.2rem; height: auto;
+   }
+   & + .el-h1:has(+ :is(.el-callout, .el-div) > .callout:is([data-callout~="timeline"], [data-callout~="thino"], [data-callout="summary"]))::after,
+   & + .el-h1:has(+ .callout:is([data-callout~="timeline"], [data-callout~="thino"], [data-callout="summary"]))::after {
+    content: ""; position: absolute; left: var(--_tl-spine-x); top: -1.45rem; bottom: -1.65rem;
+    width: 3px; background-color: var(--_tl-spine-c); pointer-events: none; z-index: 1;
+   }
   }
  }
 
  /* 2. Live Preview Continuous Spine across rendered .cm-embed-block.cm-callout ONLY — auto-cancelled on raw-editing .HyperMD-quote!
     Uses ::before on .cm-line so .HyperMD-header-1::after keeps its blue H1 underline (#165.1.1)! */
  & .markdown-source-view.mod-cm6.is-live-preview:is(.timeline, .thino-timeline) .cm-content {
-  & > .cm-embed-block.cm-callout {
+  & > .cm-embed-block.cm-callout:has(.callout:is([data-callout~="timeline"], [data-callout~="thino"], [data-callout="summary"])) {
    display: flow-root; position: relative; padding: 0 !important; margin: 0 !important;
    border: none !important; overflow: visible !important;
   }
@@ -2991,20 +3025,20 @@ body:is(:not(.css-settings-manager), .xpkm-timeline) {
     content: none !important; display: none !important; border: none !important; width: 0 !important;
    }
   }
-  /* Spine past rendered [!summary] widgets connected to a timeline callout above or below (flat selectors, #217) */
-  & > .cm-embed-block.cm-callout ~ .cm-embed-block.cm-callout:has(.callout[data-callout="summary"])::before,
-  & > .cm-embed-block.cm-callout:has(.callout[data-callout="summary"]):has(~ .cm-embed-block.cm-callout)::before,
-  & > .cm-embed-block.cm-callout:has(.callout[data-callout="summary"]):has(~ .HyperMD-quote)::before {
+  & > .cm-embed-block.cm-callout:has(.callout[data-callout="summary"])::before {
    content: ""; position: absolute; left: var(--_tl-spine-x); top: -8px; bottom: -8px;
    width: 3px; background-color: var(--_tl-spine-c); pointer-events: none; z-index: 1;
   }
-  /* Bridge blank lines & # YYYY-MM-DD between rendered callouts; off-screen / trailing .HyperMD-quote still counts as continuation below */
-  & > .cm-embed-block.cm-callout ~ .cm-line:not(.HyperMD-quote, .HyperMD-callout):has(~ .cm-embed-block.cm-callout),
-  & > .cm-embed-block.cm-callout ~ .cm-line:not(.HyperMD-quote, .HyperMD-callout):has(~ .HyperMD-quote) {
-   position: relative;
-   &::before {
-    content: ""; position: absolute; left: var(--_tl-spine-x); top: -4px; bottom: -4px;
-    width: 3px; background-color: var(--_tl-spine-c); pointer-events: none; z-index: 1;
+  /* CodeMirror represents empty lines with a single BR. Never draw across prose,
+     code, ordinary callouts or the introductory section of a mixed diary page. */
+  & > .cm-embed-block.cm-callout:has(.callout:is([data-callout~="timeline"], [data-callout~="thino"], [data-callout="summary"]))
+    ~ .cm-line:not(.HyperMD-quote, .HyperMD-callout, .HyperMD-codeblock):has(~ .cm-embed-block.cm-callout .callout:is([data-callout~="timeline"], [data-callout~="thino"], [data-callout="summary"])) {
+   &:empty, &:has(> br:only-child), &.HyperMD-header-1 {
+    position: relative;
+    &::before {
+     content: ""; position: absolute; left: var(--_tl-spine-x); top: -4px; bottom: -4px;
+     width: 3px; background-color: var(--_tl-spine-c); pointer-events: none; z-index: 1;
+    }
    }
   }
   & > .cm-line.HyperMD-header-1 { margin: 0 !important; padding: 1.3rem 0 0.65rem 0 !important; }
@@ -3012,8 +3046,8 @@ body:is(:not(.css-settings-manager), .xpkm-timeline) {
 
  & .hover-popover {
   --_tl-sum-ml: 0.4rem;
-  & :is(.el-callout, .callout, .el-h1)::before,
-  & :is(.el-callout, .callout, .el-h1)::after { display: none !important; }
+  & :is(.el-callout, .el-div, .callout, .el-h1)::before,
+  & :is(.el-callout, .el-div, .callout, .el-h1)::after { display: none !important; }
   & .callout[data-callout="summary"] > .callout-title > .callout-icon { position: static !important; transform: none !important; margin-right: 0.35rem; }
   & :is(:is(.timeline, .thino-timeline) .callout:is([data-callout~="timeline"], [data-callout~="thino"]), .callout[data-callout~="thino"]) {
    grid-template-columns: minmax(0, 1fr); row-gap: 0.25rem;
@@ -3427,11 +3461,18 @@ body.theme-light .xpkm-ad-flex {
  display: block; float: none !important; margin-inline: auto !important; text-align: center;
  & > .callout-title { justify-content: center; }
 }
+/* A gallery starts a new row. CM6 floats the widget, Reading View floats the callout. */
+.cm-content > .cm-callout:has(.callout:is([data-callout-metadata~="grid" i], [data-callout-metadata~="nowrap" i], [data-callout~="grid" i], [data-callout~="nowrap" i])),
+.callout:is([data-callout-metadata~="grid" i], [data-callout-metadata~="nowrap" i], [data-callout~="grid" i], [data-callout~="nowrap" i]) {
+ clear: both;
+}
 .callout:is([data-callout-metadata*="nowrap" i], [data-callout*="nowrap" i]) {
  max-width: 100% !important; overflow: hidden;
  & > .callout-content {
   overflow-x: auto !important;
   & > p:has(img, .image-embed) { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; margin-block: 0.35rem; overflow-x: auto; }
+  & > p:has(img, .image-embed) > br { display: none; }
+  & > p > .image-embed { flex: 0 0 auto; }
   & img { max-width: none !important; max-height: 26vh; width: auto; flex: 0 0 auto; }
   & :is(th, td) { white-space: nowrap; }
  }
@@ -3439,9 +3480,13 @@ body.theme-light .xpkm-ad-flex {
 .callout:is([data-callout-metadata*="grid" i], [data-callout*="grid" i]) {
  max-width: 100% !important;
  & > .callout-content {
-  & > p:has(img, .image-embed) { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; align-items: stretch; }
-  & > ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 6px 12px; }
-  & img { width: 100%; height: 100%; max-height: 220px; object-fit: cover; margin: 0 !important; }
+  & > p:has(img, .image-embed) {
+   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 8px; align-items: center;
+   & > br { display: none; }
+   & > .image-embed { min-width: 0; width: 100%; }
+  }
+  & > ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); gap: 6px 12px; }
+  & img { width: 100%; height: auto; max-height: 220px; object-fit: contain; margin: 0 !important; }
  }
 }
 .callout:is([data-callout-metadata*="100%"], [data-callout*="100%"]) { width: 100%; }
@@ -3509,12 +3554,24 @@ body.theme-light .xpkm-ad-flex {
  .markdown-source-view.mod-cm6.is-live-preview .cm-content > .cm-embed-block.cm-callout:has(.callout[data-callout*="75%"]) { width: 75% !important; }
 }
 
+/* A split pane can be much narrower than the window. */
+@container xpkm-note (max-width: 639.98px) {
+ .markdown-source-view.mod-cm6.is-live-preview .cm-content > .cm-embed-block.cm-callout:has(.callout:is([data-callout-metadata*="%" i], [data-callout*="%"], [data-callout-metadata~="left" i], [data-callout-metadata~="right" i], [data-callout~="left" i], [data-callout~="right" i])),
+ .callout:is([data-callout-metadata*="%"], [data-callout*="%"], [data-callout-metadata~="left" i], [data-callout-metadata~="right" i], [data-callout~="left" i], [data-callout~="right" i]) {
+  float: none !important; width: 100% !important; margin-inline: 0 !important;
+ }
+}
+
 /* Annual Progress Bar Fallback & <progress> / <details> / Mermaid / Query Snippets (#64.4) */
 span.dataview.inline-field:has(> [data-dv-key^="timeline9"]) { --xpkm-year-progress: 26%; }
 span.dataview.inline-field:has(> [data-dv-key^="timeline1"]) { --xpkm-year-progress: 42%; }
 span.dataview.inline-field:has(> [data-dv-key^="timeline2"]) { --xpkm-year-progress: 68%; }
 span.dataview.inline-field:has(> [data-dv-key^="timeline3"]) { --xpkm-year-progress: 94%; }
-[data-xpkm-year-progress]:not(.is-rainbow-bar, .xpkm-annual-progress), span.dataview.inline-field:has(> [data-dv-key^="timeline"]) {
+/* Dataview may turn even a backticked example into a CM6 widget. Only use the
+   fallback on standalone fields, never in code, headings, or timelineN examples. */
+[data-xpkm-year-progress]:not(.is-rainbow-bar, .xpkm-annual-progress),
+p > span.dataview.inline-field:only-child:has(> [data-dv-key^="timeline"]):not(:has(> [data-dv-key="timelineN" i])),
+.cm-line:not(.HyperMD-header, .HyperMD-codeblock):not(:has(.cm-inline-code)) > span.dataview.inline-field:has(> [data-dv-key^="timeline"]):not(:has(> [data-dv-key="timelineN" i])) {
  position: relative; display: block; font-family: var(--xpkm-font-mono); font-size: 0.78rem;
  color: var(--text-muted); background-color: var(--xpkm-surface-1);
  border: 1px solid var(--xpkm-border-subtle); border-radius: var(--xpkm-radius-md);
@@ -3575,11 +3632,12 @@ body.theme-light:is(:not(.css-settings-manager), .xpkm-table-borders) :is(.markd
  & td :is(strong, b) { color: #1B2B3F; }
 }
 .markdown-source-view.mod-cm6 .cm-table-widget .table-wrapper { border: none !important; box-shadow: none !important; background: transparent !important; }
-.wideTable table, body.xpkm-full-width-table .markdown-rendered table { width: 100% !important; }
+.wideTable table, .callout[data-callout-metadata~="wideTable" i] :is(.table-wrapper, table),
+body.xpkm-full-width-table .markdown-rendered table { width: 100% !important; }
 body.xpkm-full-width-dvtable .markdown-rendered table.dataview { width: 100% !important; }
 body.xpkm-full-width-callout .markdown-rendered .callout { width: 100%; max-width: 100%; }
 .leftAlign :is(th, td) { text-align: left !important; }
-.centerAlign :is(th, td) { text-align: center; vertical-align: middle; }
+.centerAlign :is(th, td), .callout[data-callout-metadata~="centerAlign" i] :is(th, td) { text-align: center; vertical-align: middle; }
 .fixedFc :is(thead tr th:first-child, tbody tr td:first-child) { width: 8em; min-width: 8em; max-width: 8em; word-break: break-all; }
 .wideFc td:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 36em; }
 
@@ -3593,8 +3651,30 @@ body.xpkm-full-width-callout .markdown-rendered .callout { width: 100%; max-widt
  & li { padding-block: 1.5px; line-height: 1.72; }
  & ul > li > strong { color: var(--text-bold); font-weight: 700; letter-spacing: 0.01em; }
 }
+/* Only top-level navigation lists become columns. Keep nested outlines and data tables intact. */
+.markdown-preview-view.moc-index > .markdown-preview-sizer > .el-ul > ul:has(> li > a.internal-link, > li > strong > a.internal-link) {
+ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+ gap: 0.85rem; padding: 0; margin-block: 0.9rem 1.4rem;
+ & > li {
+  min-width: 0; margin: 0; padding: 0.85rem 1rem; list-style: none;
+  font-size: 0.91em; line-height: 1.65; color: var(--text-muted); overflow-wrap: anywhere;
+  background-color: var(--xpkm-surface-1); border: 1px solid var(--xpkm-border-subtle);
+  border-top: 2px solid var(--moc-color, var(--xpkm-accent)); border-radius: var(--xpkm-radius-md);
+  &:nth-child(3n+2) { --moc-color: #29b89f; }
+  &:nth-child(3n+3) { --moc-color: #a77bff; }
+  &:is(:hover, :focus-within) { background-color: var(--background-modifier-hover); }
+  & > .list-bullet { display: none; }
+  & > strong:first-of-type:has(> a.internal-link) {
+   display: block; margin-bottom: 0.35rem; font-size: 1.1em; line-height: 1.45;
+   & > a.internal-link { text-decoration: none; }
+   & > a.internal-link::before { display: none; }
+   & > a.internal-link:hover { text-decoration: underline; }
+  }
+  & > ul { margin: 0.35em 0 0; padding-inline-start: 1.25em; }
+ }
+}
 .markdown-preview-view.gridlist ul ul {
- display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.35rem 0.9rem;
+ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0.35rem 0.9rem;
 }
 .markdown-preview-view.kanban:not(.moc-index) .markdown-preview-sizer > div > ul {
  display: flex; flex-wrap: wrap; gap: 0.85rem; padding: 0; list-style: none;
@@ -3617,7 +3697,7 @@ body.xpkm-full-width-callout .markdown-rendered .callout { width: 100%; max-widt
   border: none !important; background: transparent !important; box-shadow: none !important; width: 100% !important;
   & thead { display: none; }
   & tbody {
-   display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--xpkm-cards-width), 1fr));
+   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--xpkm-cards-width)), 1fr));
    gap: 0.95rem; align-items: stretch;
   }
   & tbody > tr {
@@ -3630,7 +3710,7 @@ body.xpkm-full-width-callout .markdown-rendered .callout { width: 100%; max-widt
   & tbody > tr > td {
    display: block; border: none !important; background: transparent !important;
    padding: 0.18rem 0.25rem !important; font-size: 0.85rem;
-   & img { width: 100%; aspect-ratio: var(--xpkm-cards-aspect); object-fit: cover; border-radius: var(--xpkm-radius-sm); }
+   & img { width: 100%; max-height: 20rem; aspect-ratio: var(--xpkm-cards-aspect); object-fit: cover; border-radius: var(--xpkm-radius-sm); }
   }
  }
 }
@@ -3682,7 +3762,7 @@ body:is(:not(.css-settings-manager), .xpkm-image-enhancer) {
  & :is(.markdown-rendered, .cm-s-obsidian) img[alt*="|80%"] { width: 80%; }
  & :is(.markdown-rendered, .cm-s-obsidian) img[alt*="|90%"] { width: 90%; }
  & :is(.markdown-rendered, .cm-s-obsidian) img[alt*="|100%"] { width: 100%; }
- & .markdown-reading-view img:not(.emoji, button img, .callout-title-inner img):active {
+ &:not(.xpkm-gallery-enabled) .markdown-reading-view img:not(.emoji, button img, .callout-title-inner img):active {
   cursor: zoom-out !important; position: fixed; inset: 0; width: 100% !important; height: 100% !important;
   max-width: 100% !important; max-height: 100% !important; margin: auto !important; padding: 24px;
   object-fit: contain !important; border-radius: 0 !important; z-index: 900;

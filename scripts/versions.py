@@ -44,15 +44,29 @@ def read_versions(path: Path, catalog: dict[str, Any]) -> dict[str, str]:
     return versions
 
 
-def _sync_json_version(path: Path, version: str, check_only: bool) -> bool:
+def _sync_json_version(path: Path, version: str, check_only: bool, *, lockfile: bool = False) -> bool:
     data = json.loads(path.read_text(encoding="utf-8"))
-    current = str(data.get("version", ""))
-    if current == version:
+    records = [data, data["packages"][""]] if lockfile else [data]
+    if all(record.get("version") == version for record in records):
         return False
     if check_only:
-        raise ValueError(f"Version drift in {path}: found {current!r}, expected {version!r}")
-    data["version"] = version
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        raise ValueError(f"Version drift in {path}: expected {version!r}")
+    for record in records:
+        record["version"] = version
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return True
+
+
+def _sync_python_version(path: Path, version: str, check_only: bool) -> bool:
+    source = path.read_text(encoding="utf-8")
+    updated, count = re.subn(r'^__version__ = "[^"\n]+"$', f'__version__ = "{version}"', source, flags=re.M)
+    if count != 1:
+        raise ValueError(f"Expected one __version__ declaration in {path}")
+    if updated == source:
+        return False
+    if check_only:
+        raise ValueError(f"Version drift in {path}: expected {version!r}")
+    path.write_text(updated, encoding="utf-8", newline="\n")
     return True
 
 
@@ -61,15 +75,18 @@ def sync_target(root: Path, name: str, version: str, catalog: dict[str, Any], ch
         return []
     entry = catalog[name]
     changed: list[Path] = []
-    for key in ("manifest", "package_json"):
+    for key in ("manifest", "package_json", "package_lock"):
         rel = entry.get(key)
         if not rel:
             continue
         target_path = root / rel
         if not target_path.is_file():
             raise FileNotFoundError(f"Missing versioned metadata file: {target_path}")
-        if _sync_json_version(target_path, version, check_only=check_only):
+        if _sync_json_version(target_path, version, check_only, lockfile=key == "package_lock"):
             changed.append(target_path)
+    if rel := entry.get("python_version_file"):
+        if _sync_python_version(root / rel, version, check_only):
+            changed.append(root / rel)
     return changed
 
 

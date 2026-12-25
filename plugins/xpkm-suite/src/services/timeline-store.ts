@@ -1,5 +1,7 @@
 import type { App, TFile } from "obsidian";
 import type { TimelineSplitPeriod } from "../types.ts";
+import { DiaryScope, diaryKind } from "./diary-scope.ts";
+import { writeDiaryEntry } from "./diary-writer.ts";
 import {
   formatDateISO,
   formatDateTimeISO,
@@ -77,6 +79,16 @@ export function createDiaryDailySkeleton(
     "",
     `# ${dateISO}`,
     "",
+    "## 📋 待办清单",
+    "",
+    "#todo",
+    "",
+    "## 💡 MEMO",
+    "",
+    "#memo",
+    "",
+    "## 每日总结",
+    "",
   ].join(eol);
 }
 
@@ -133,6 +145,7 @@ export interface TaskLocator {
   filePath: string;
   date: string;
   blockId?: string;
+  timestamp?: string;
   lineNumber: number;
   rawLine: string;
   markerChar: TaskMarkerChar;
@@ -183,6 +196,19 @@ export interface SummaryBlock {
   startLine: number;
   endLine: number;
   blockId?: string;
+}
+
+export interface MemoEntry {
+  date: string;
+  sourceFilePath: string;
+  lineNumber: number;
+  endLine: number;
+  timestamp?: string;
+  timePart?: string;
+  tags: string[];
+  bodyLines: string[];
+  pending: boolean;
+  rawLines: string[];
 }
 
 export interface ParsedStandaloneTimestamp {
@@ -267,6 +293,7 @@ export interface TimelineDaySection {
   endLine: number;
   thinoBlocks: ThinoBlock[];
   entries: TimelineEntryGroup[];
+  memos: MemoEntry[];
   summaries: SummaryBlock[];
   rootTasks: TodoTask[];
   allTasks: TodoTask[];
@@ -281,6 +308,7 @@ export interface TimelineDocument {
   hasTimelineType: boolean;
   days: TimelineDaySection[];
   allRootTasks: TodoTask[];
+  allMemos: MemoEntry[];
   allTasks: TodoTask[];
   allTags: string[];
   lineCount: number;
@@ -421,6 +449,20 @@ function parsePlainListLine(line: string): ParsedTaskLine | null {
   };
 }
 
+// Legacy MEMO entries put metadata on its own list row. Keep this separate
+// from the editor's timestamp widget, which replaces an entire source line.
+export function parseEntryMarker(line: string, date: string) {
+  const body = line.trim().replace(/^(?:[-*+]|\d+\.)\s+(?:\[[ xX/!?-]\]\s+)?/, "");
+  const tags = body.includes("#") ? extractInlineTags(body) : [];
+  const rest = tags.length
+    ? body.replace(/(?:^|\s)#[\p{L}\p{N}_\-/]+(?=\s|$)/gu, "").trim()
+    : body;
+  if (!rest) return tags.length ? { tags, stamp: null } : null;
+  const clock = rest.replace(/^(?:🕒\s*)?`?([01]\d|2[0-3]):([0-5]\d)`?$/u, "$1:$2:00");
+  const stamp = parseStandaloneTimestampLine(clock, date);
+  return stamp ? { tags, stamp } : null;
+}
+
 export function parseTimelineDocument(
   rawContent: string,
   filePath = "work/todo-timeline.md",
@@ -485,7 +527,7 @@ export function parseTimelineDocument(
   const docSortTimestampMs = fmSortTimestampMs || options?.defaultSortTimestampMs || 0;
   const allowPlain = options?.allowPlainTodoLists ?? true;
   const requireTodo =
-    Boolean(options?.strictTodoAnchor) || (Boolean(options?.requireTodoAnchor) && !hasTimelineType);
+    Boolean(diaryDate || options?.strictTodoAnchor) || (Boolean(options?.requireTodoAnchor) && !hasTimelineType);
 
   const days: TimelineDaySection[] = [];
   const allRootTasks: TodoTask[] = [];
@@ -513,6 +555,7 @@ export function parseTimelineDocument(
       endLine: lines.length - 1,
       thinoBlocks: [],
       entries: [],
+      memos: [],
       summaries: [],
       rootTasks: [],
       allTasks: [],
@@ -554,6 +597,9 @@ export function parseTimelineDocument(
   let pendingPlainTs: (ParsedStandaloneTimestamp & { line: number; allowance: number }) | null = null;
   let sawDiaryProse = false;
   let diaryTopHeadingLine = startScanLine;
+  const diary = diaryDate ? new DiaryScope(filePath, diaryDate, lines, fmHasTodo, (memo) => {
+    ensureDay(memo.date, memo.lineNumber).memos.push(memo);
+  }) : undefined;
 
   for (let i = startScanLine; i < lines.length; i++) {
     const line = lines[i];
@@ -587,6 +633,7 @@ export function parseTimelineDocument(
     if (dateHeadingMatch && (dateHeadingMatch[1] === "#" || !dateHeadingMatch[3] || hasTodoTag(extractInlineTags(trimmed)))) {
       const hLvl = dateHeadingMatch[1].length;
       const dhTags = extractInlineTags(trimmed);
+      diary?.heading(hLvl, trimmed, dhTags);
       if (hasTodoTag(dhTags)) {
         todoHeadingLvl = hLvl;
         todoHeadingTags = dhTags;
@@ -613,6 +660,7 @@ export function parseTimelineDocument(
       pendingPlainTs = null;
       const hLvl = genericHeading[1].length;
       const hTags = extractInlineTags(genericHeading[2]);
+      diary?.heading(hLvl, genericHeading[2], hTags);
       if (hasTodoTag(hTags)) {
         todoHeadingLvl = hLvl;
         todoHeadingTags = hTags;
@@ -629,7 +677,7 @@ export function parseTimelineDocument(
         if (
           diaryDate &&
           genericHeading[2].trim() !== diaryDate &&
-          !/^(?:今日待办|待办清单|每日总结)$/i.test(genericHeading[2].trim())
+          !/^(?:📋\s*|💡\s*|📊\s*)?(?:今日待办|待办清单|每日总结|MEMO|随记与思考)(?:\s+#.*)?$/i.test(genericHeading[2].trim())
         ) {
           sawDiaryProse = true;
         }
@@ -644,6 +692,7 @@ export function parseTimelineDocument(
       /^\s*>\s*\[!(thino|timeline|summary)(?:\|[^\]]*)?\][-+]?\s*(.*)$/i,
     );
     if (calloutMatch) {
+      diary?.reset();
       closeActiveBlocks(i - 1);
       currentPlainEntry = null;
       pendingPlainTs = null;
@@ -712,6 +761,12 @@ export function parseTimelineDocument(
 
     if (trimmed === "") {
       closeActiveBlocks(i - 1);
+      if (diary) {
+        // A quoted legacy timeline declaration cannot escape its callout.
+        todoParaActive = false;
+        todoParaTags = [];
+        continue;
+      }
       if (todoParaActive) {
         if (todoParaAllowance > 0) todoParaAllowance--;
         else {
@@ -730,6 +785,10 @@ export function parseTimelineDocument(
     const isBlockquoteLine = /^\s*>/.test(line);
     if (!isBlockquoteLine && (currentThino || currentSummary)) {
       closeActiveBlocks(i - 1);
+      if (diary) {
+        todoParaActive = false;
+        todoParaTags = [];
+      }
     }
 
     if (currentSummary && isBlockquoteLine) {
@@ -742,33 +801,55 @@ export function parseTimelineDocument(
       currentThino.endLine = i;
     }
 
-    // Standalone standard timestamp line (`2026-12-23 23:05:12` or `23:05:12` inside dated diary):
-    // Placed below `#tag` (or between task blocks) — skip over it while preserving active `#tag` scope & recording timestamp!
-    if (!isBlockquoteLine) {
-      const standaloneTs = parseStandaloneTimestampLine(
-        unquotedTrimmed,
-        currentDay?.date ?? diaryDate ?? fallbackDate,
-      );
-      if (standaloneTs) {
-        taskStack = [];
-        currentPlainEntry = null;
-        if (!diaryDate && standaloneTs.dateISO !== (currentDay?.date ?? fallbackDate)) {
-          ensureDay(standaloneTs.dateISO, i);
-        }
-        pendingPlainTs = { ...standaloneTs, line: i, allowance: 3 };
-        if (todoParaActive && todoParaTags.length > 0) {
-          todoParaAllowance = Math.max(todoParaAllowance, 3);
-        } else if (inTodoSection || fmHasTodo || todoHeadingLvl > 0) {
-          todoParaActive = true;
-          todoParaTags = sectionTodoTags.length > 0 ? [...sectionTodoTags] : ["#todo"];
-          todoParaExplicitTags = sectionTodoTags.length > 0;
-          todoParaAllowance = 3;
-        }
+    // Consume metadata before plain-list matching. A newer time replaces an
+    // unused one; only an actual task creates an entry or a parent task.
+    const marker = !isBlockquoteLine && parseEntryMarker(trimmed, currentDay?.date ?? fallbackDate);
+    if (marker) {
+      const { stamp, tags } = marker;
+      taskStack = [];
+      currentPlainEntry = null;
+      if (diary) {
+        diary.marker(i, stamp, tags);
+        pendingPlainTs = stamp ? { ...stamp, line: i, allowance: 0 } : null;
         continue;
       }
+      if (stamp) {
+        if (!diaryDate && stamp.dateISO !== (currentDay?.date ?? fallbackDate)) ensureDay(stamp.dateISO, i);
+        pendingPlainTs = { ...stamp, line: i, allowance: 3 };
+      }
+      if (hasTodoTag(tags) || inTodoSection || fmHasTodo || todoHeadingLvl > 0 || todoParaActive) {
+        if (tags.length) {
+          sectionTodoTags = hasTodoTag(tags) ? tags : ["#todo", ...tags];
+          for (const tag of sectionTodoTags) tagSet.add(tag);
+        }
+        todoParaActive = true;
+        todoParaTags = sectionTodoTags.length ? [...sectionTodoTags] : ["#todo"];
+        todoParaExplicitTags = sectionTodoTags.length > 0;
+        todoParaAllowance = 3;
+        inTodoSection = true;
+      }
+      continue;
     }
 
+    if (diary && !isBlockquoteLine && /^(?:-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+      diary.reset();
+      taskStack = [];
+      currentPlainEntry = null;
+      pendingPlainTs = null;
+      continue;
+    }
     const parsedCandidate = parseTaskLine(line) ?? (allowPlain ? parsePlainListLine(line) : null);
+    if (diary && !currentThino && !currentSummary && !isBlockquoteLine) {
+      const localTags = extractInlineTags(parsedCandidate?.body ?? trimmed);
+      const isChildTask = taskStack.some(t => t.indentColumns < (parsedCandidate?.indentCols ?? 0));
+      const kind = diaryKind(localTags) ?? diary.kind;
+      if (!isChildTask && kind === "memo") {
+        taskStack = [];
+        diary.collect(i, localTags);
+        continue;
+      }
+      diary.interrupt();
+    }
     if (parsedCandidate) {
       const candidateFingerprint = computeTaskFingerprint(parsedCandidate.body);
       if (!parsedCandidate.isPlain && candidateFingerprint === "") {
@@ -791,7 +872,9 @@ export function parseTimelineDocument(
 
       const inlineTags = extractInlineTags(parsedCandidate.body);
       const thinoTodo = Boolean(currentThino && hasTodoTag(currentThino.tags));
-      const inTodoScope = fmHasTodo || todoHeadingLvl > 0 || todoParaActive || thinoTodo;
+      const inTodoScope = diary && !currentThino
+        ? diary.kind === "todo" || todoParaActive
+        : fmHasTodo || todoHeadingLvl > 0 || todoParaActive || thinoTodo;
       const ancestorTodo = candidateStack.length > 0;
       const selfTodo = hasTodoTag(inlineTags);
       const shouldAccept = parsedCandidate.isPlain
@@ -808,7 +891,7 @@ export function parseTimelineDocument(
         );
 
         if (!currentThino && !currentPlainEntry) {
-          const explicitEntryTags = [
+          const explicitEntryTags = diary ? diary.tags.filter(t => diaryKind([t]) !== "memo") : [
             ...(todoHeadingLvl > 0 ? todoHeadingTags : []),
             ...(todoParaActive && todoParaExplicitTags ? todoParaTags : []),
           ].filter((v, idx, arr) => arr.indexOf(v) === idx);
@@ -833,7 +916,11 @@ export function parseTimelineDocument(
         const cleanBody = stripObsidianNoise(
           parsedCandidate.body.replace(/\s*✅\s*\d{4}-\d{2}-\d{2}\s*$/u, ""),
         );
-        const scopeTags = [
+        const scopeTags = diary && !currentThino ? [
+          ...diary.tags.filter(t => diaryKind([t]) !== "memo"),
+          ...(todoParaActive ? todoParaTags : []),
+          ...(taskStack.at(-1)?.tags ?? []),
+        ] : [
           ...(todoHeadingLvl > 0 ? todoHeadingTags : []),
           ...(todoParaActive ? todoParaTags : []),
         ];
@@ -885,6 +972,7 @@ export function parseTimelineDocument(
             filePath,
             date: day.date,
             blockId: currentThino?.blockId,
+            timestamp: entryTimestamp,
             lineNumber: i,
             rawLine: line,
             markerChar: parsedCandidate.markerChar,
@@ -930,21 +1018,16 @@ export function parseTimelineDocument(
     }
 
     const lineTags = extractInlineTags(unquotedTrimmed);
-    const isPureTagLine =
-      !isBlockquoteLine &&
-      lineTags.length > 0 &&
-      unquotedTrimmed.replace(/#[\p{L}\p{N}_\-/]+/gu, "").trim() === "";
-    if (hasTodoTag(lineTags) || (isPureTagLine && (pendingPlainTs !== null || inTodoSection))) {
-      const mergedParaTags = hasTodoTag(lineTags) ? lineTags : ["#todo", ...lineTags];
+    if (hasTodoTag(lineTags) && (!diary || isBlockquoteLine)) {
       todoParaActive = true;
-      todoParaTags = mergedParaTags;
+      todoParaTags = lineTags;
       todoParaExplicitTags = true;
       todoParaAllowance = 3;
-      sectionTodoTags = [...mergedParaTags];
+      sectionTodoTags = [...lineTags];
       inTodoSection = true;
       currentPlainEntry = null;
       if (pendingPlainTs) pendingPlainTs.allowance = Math.max(pendingPlainTs.allowance, 2);
-      for (const t of mergedParaTags) tagSet.add(t);
+      for (const t of lineTags) tagSet.add(t);
     } else if (!parsedCandidate) {
       todoParaActive = false;
       todoParaTags = [];
@@ -972,6 +1055,15 @@ export function parseTimelineDocument(
 
   closeActiveBlocks(lines.length - 1);
   if (diaryDate) {
+    for (const d of days) {
+      for (const memo of d.memos) {
+        memo.rawLines = lines.slice(memo.lineNumber, memo.endLine + 1);
+        for (const tag of memo.tags) {
+          tagSet.add(tag);
+          if (!d.tags.includes(tag)) d.tags.push(tag);
+        }
+      }
+    }
     for (let k = startScanLine; k < lines.length; k++) {
       if (lines[k].trim().startsWith("#")) {
         diaryTopHeadingLine = k;
@@ -1020,6 +1112,7 @@ export function parseTimelineDocument(
     frontmatterEndLine,
     hasTimelineType,
     days,
+    allMemos: days.flatMap(d => d.memos),
     allRootTasks,
     allTasks,
     allTags: [...tagSet],
@@ -1037,7 +1130,7 @@ function sameParentChain(a: string[], b: string[]): boolean {
 
 /**
  * Safely relocate target task inside a freshly parsed `TimelineDocument` verifying:
- * date, blockId (when present), textFingerprint, markerChar, AND ancestor parentFingerprints!
+ * date, blockId and explicit timestamp (when present), text, checkbox and ancestor chain.
  * Aborts (`null`) whenever duplicate identical siblings make relocation ambiguous.
  */
 export function relocateTaskInDocument(
@@ -1049,6 +1142,7 @@ export function relocateTaskInDocument(
 
   const matchesIdentity = (t: TodoTask, requireMarker: boolean): boolean => {
     if (t.locator.textFingerprint !== locator.textFingerprint) return false;
+    if (locator.timestamp && t.locator.timestamp !== locator.timestamp) return false;
     if (!sameParentChain(t.locator.parentFingerprints, wantParents)) return false;
     if (locator.blockId ? t.blockId !== locator.blockId : t.date !== locator.date) {
       return false;
@@ -1125,6 +1219,7 @@ export function mergeAndSortTimelineDocuments(
       frontmatterEndLine: -1,
       hasTimelineType: false,
       days: [],
+      allMemos: [],
       allRootTasks: [],
       allTasks: [],
       allTags: [],
@@ -1147,6 +1242,7 @@ export function mergeAndSortTimelineDocuments(
           sourceFilePath: d.sourceFilePath ?? doc.filePath,
           thinoBlocks: [...d.thinoBlocks],
           entries: [...d.entries],
+          memos: [...d.memos],
           summaries: [...d.summaries],
           rootTasks: [...d.rootTasks],
           allTasks: [...d.allTasks],
@@ -1161,6 +1257,7 @@ export function mergeAndSortTimelineDocuments(
         }
         existing.thinoBlocks.push(...d.thinoBlocks);
         existing.entries.push(...d.entries);
+        existing.memos.push(...d.memos);
         existing.summaries.push(...d.summaries);
         existing.rootTasks.push(...d.rootTasks);
         existing.allTasks.push(...d.allTasks);
@@ -1198,6 +1295,7 @@ export function mergeAndSortTimelineDocuments(
     frontmatterEndLine: first.frontmatterEndLine,
     hasTimelineType: docs.some((d) => d.hasTimelineType),
     days,
+    allMemos: days.flatMap(d => d.memos),
     allRootTasks,
     allTasks,
     allTags: [...tagSet],
@@ -1210,6 +1308,56 @@ export interface MutationResult {
   content: string;
   reason?: string;
   movedCount?: number;
+}
+
+export type MemoAction = "flag" | "unflag" | "todo";
+
+/** Re-read inside Vault.process. Never use a stale line number to edit another record. */
+export function applyMemoAction(raw: string, memo: MemoEntry, action: MemoAction): MutationResult {
+  const reject = { mutated: false, content: raw, reason: "fingerprint-mismatch" };
+  if (isDiaryDailyFilePath(memo.sourceFilePath) !== memo.date) return reject;
+  const doc = parseTimelineDocument(raw, memo.sourceFilePath);
+  const same = doc.allMemos.filter(m => m.rawLines.length === memo.rawLines.length &&
+    m.rawLines.every((s, i) => s === memo.rawLines[i]) && m.tags.join(" ") === memo.tags.join(" ") &&
+    m.timestamp === memo.timestamp);
+  if (same.length !== 1 || same[0].lineNumber !== memo.lineNumber) return reject;
+  const current = same[0];
+  if ((action === "todo" && current.tags.includes("#已转待办")) ||
+      (action === "flag" && current.pending) || (action === "unflag" && !current.pending)) {
+    return { mutated: false, content: raw };
+  }
+  const lines = raw.split("\n");
+  const first = current.lineNumber;
+  // Only change an actual tag. Leave inline code, comments, indentation and line endings intact.
+  if (action !== "flag") {
+    for (let k = first; k <= current.endLine; k++) {
+      if (!extractInlineTags(lines[k]).includes("#待整理")) continue;
+      lines[k] = lines[k].replace(/`[^`]*`|%%.*?%%|(^|[ \t])#待整理(?![\p{L}\p{N}_\-/])/gu,
+        (match, space) => space === undefined ? match : "");
+    }
+  }
+  if (action !== "unflag") {
+    const status = action === "todo" ? "#已转待办" : "#待整理";
+    lines[first] = lines[first].replace(/([ \t]*\r?)$/, " " + status + "$1");
+  }
+  const content = lines.join("\n");
+  const parsed = parseTimelineDocument(content, memo.sourceFilePath);
+  const updated = parsed.allMemos.find(m => m.lineNumber === first);
+  if (!updated || updated.pending !== (action === "flag") || parsed.allTasks.length !== doc.allTasks.length) return reject;
+  if (action !== "todo") return { mutated: true, content };
+  const title = current.bodyLines.map(s => s.trim().replace(/^(?:[-*+]|\d+\.)\s+(?:\[[ xX/!?\-]\]\s*)?/, ""))
+    .find(s => s && !parseEntryMarker(s, current.date));
+  if (!title || !updated.tags.includes("#已转待办")) return reject;
+  const categories = current.tags.filter(t => !diaryKind([t]) && t !== "#待整理" && t !== "#已转待办");
+  const text = title.replace(/(^|\s)#(?:memo|待整理)(?=\s|$)/gi, "").trim();
+  if (!text) return reject;
+  const stamp = current.timestamp ?? current.date + " " + formatDateTimeISO(new Date()).slice(-8);
+  const input = [stamp, "#todo", ...categories].join(" ") + "\n- [ ] " + text;
+  const result = writeDiaryEntry(content, current.date, input, { kind: "todo", filePath: current.sourceFilePath });
+  if (!result.mutated || parseTimelineDocument(result.content, current.sourceFilePath).allTasks.length !== doc.allTasks.length + 1) {
+    return reject;
+  }
+  return result;
 }
 
 export function applyTaskStatusTransition(
@@ -1296,6 +1444,7 @@ export function applyQuickAddTask(
   taskInput: string,
   options?: {
     tags?: string[];
+    kind?: "todo" | "memo";
     marker?: TaskMarkerChar;
     now?: Date;
     filePath?: string;
@@ -1318,11 +1467,15 @@ export function applyQuickAddTask(
         : createInitialTimelineSkeleton(targetDateISO)
       : rawContent;
 
-  const doc = parseTimelineDocument(
-    baseContent,
-    targetFilePath,
-    diaryDate ? { strictTodoAnchor: true, allowPlainTodoLists: true, defaultDate: diaryDate } : undefined,
-  );
+  if (diaryDate) {
+    const result = writeDiaryEntry(baseContent, targetDateISO, taskInput, { ...options, filePath: targetFilePath });
+    return result.mutated ? result : { ...result, content: rawContent };
+  }
+  if (options?.kind === "memo" || rawLinesInput.some(line =>
+    diaryKind(parseEntryMarker(line, targetDateISO)?.tags ?? []) === "memo")) {
+    return { mutated: false, content: rawContent, reason: "diary-required" };
+  }
+  const doc = parseTimelineDocument(baseContent, targetFilePath);
   const lines = baseContent.split(/\r?\n/);
   const marker = options?.marker ?? " ";
   const now = options?.now ?? new Date();
@@ -1351,28 +1504,17 @@ export function applyQuickAddTask(
 
   const segments: QuickAddSegment[] = [];
   let curSeg: QuickAddSegment = { explicitTags: [], taskLines: [] };
-  const quotePfx = diaryDate ? "" : "> ";
+  const quotePfx = "> ";
 
   for (const rawItem of rawLinesInput) {
-    const tr = rawItem.trim();
-    const tsHit = parseStandaloneTimestampLine(tr, targetDateISO);
-    if (tsHit) {
-      if (curSeg.taskLines.length > 0 || curSeg.timestamp) {
+    const header = parseEntryMarker(rawItem, targetDateISO);
+    if (header) {
+      if (curSeg.taskLines.length) {
         segments.push(curSeg);
-        curSeg = { timestamp: tsHit.normalizedStamp, explicitTags: [], taskLines: [] };
-      } else {
-        curSeg.timestamp = tsHit.normalizedStamp;
+        curSeg = { explicitTags: [], taskLines: [] };
       }
-      continue;
-    }
-    const lineTags = extractInlineTags(tr);
-    const isPureTagLine =
-      !parseTaskLine(rawItem) &&
-      !/^\s*[-*+]\s+/.test(rawItem) &&
-      lineTags.length > 0 &&
-      tr.replace(/#[\p{L}\p{N}_\-/]+/gu, "").trim() === "";
-    if (isPureTagLine && curSeg.taskLines.length === 0) {
-      for (const tg of lineTags) {
+      if (header.stamp) curSeg.timestamp = header.stamp.normalizedStamp;
+      for (const tg of header.tags) {
         if (!curSeg.explicitTags.includes(tg)) curSeg.explicitTags.push(tg);
       }
       continue;
@@ -1386,172 +1528,13 @@ export function applyQuickAddTask(
     return { mutated: false, content: rawContent, reason: "empty-input" };
   }
 
-  if (diaryDate) {
-    let defaultTags = options?.tags ?? ["#todo", "#工作日志"];
-    if (!hasTodoTag(defaultTags)) defaultTags = ["#todo", ...defaultTags];
-
-    const firstSummary = doc.days.find((d) => d.date === targetDateISO)?.summaries[0] ?? doc.days[0]?.summaries[0];
-    let summaryTop = firstSummary ? firstSummary.startLine : lines.length;
-    if (firstSummary) {
-      let k = firstSummary.startLine - 1;
-      while (k >= 0 && lines[k]?.trim() === "") k--;
-      if (k >= 0 && /^#{1,6}\s+每日总结\s*$/i.test(lines[k]?.trim() ?? "")) {
-        summaryTop = k;
-      }
-    }
-
-    // Locate the first `#todo` anchor and the end of the LAST `#todo` section before `summaryTop`
-    const scanStart = doc.hasFrontmatter ? doc.frontmatterEndLine + 1 : 0;
-    let firstTodoAnchorIdx = -1;
-    let lastTodoAnchorIdx = -1;
-    let lastTodoScopeTags: string[] = [];
-    let parentHeadLvl = 2;
-    let lastHeadLvl = 0;
-    let inFence = false;
-    for (let i = scanStart; i < summaryTop; i++) {
-      const tr = lines[i].trim();
-      if (/^(`{3,}|~{3,})/.test(tr)) {
-        inFence = !inFence;
-        continue;
-      }
-      if (inFence || !tr) continue;
-      const hm = tr.match(/^(#{1,6})\s+(.+)$/);
-      if (hm) {
-        lastHeadLvl = hm[1].length;
-        const hTags = extractInlineTags(hm[2]);
-        if (hasTodoTag(hTags)) {
-          if (firstTodoAnchorIdx < 0) firstTodoAnchorIdx = i;
-          lastTodoAnchorIdx = i;
-          parentHeadLvl = lastHeadLvl;
-          lastTodoScopeTags = hTags;
-        }
-        continue;
-      }
-      if (!/^\s*>/.test(lines[i]) && !parseTaskLine(lines[i])) {
-        const pTags = extractInlineTags(tr);
-        if (hasTodoTag(pTags)) {
-          if (firstTodoAnchorIdx < 0) firstTodoAnchorIdx = i;
-          lastTodoAnchorIdx = i;
-          parentHeadLvl = lastHeadLvl || 2;
-          lastTodoScopeTags = pTags;
-        }
-      }
-    }
-
-    if (lastTodoAnchorIdx >= 0 && lastTodoAnchorIdx < summaryTop) {
-      let sectionEnd = summaryTop;
-      inFence = false;
-      for (let i = lastTodoAnchorIdx + 1; i < summaryTop; i++) {
-        const tr = lines[i].trim();
-        if (/^(`{3,}|~{3,})/.test(tr)) {
-          inFence = !inFence;
-          continue;
-        }
-        if (inFence) continue;
-        const hm = tr.match(/^(#{1,6})\s+(.+)$/);
-        if (hm && hm[1].length <= parentHeadLvl) {
-          sectionEnd = i;
-          break;
-        }
-      }
-
-      // Check whether the tail of the section is still inside an active `#todo` scope (no trailing prose after tasks)
-      // Also detect & clean any empty template placeholder checkbox `- [ ] ` at the end of the `#todo` section!
-      for (let k = sectionEnd - 1; k > lastTodoAnchorIdx; k--) {
-        const parsedEmpty = parseTaskLine(lines[k] ?? "");
-        if (parsedEmpty && computeTaskFingerprint(parsedEmpty.body) === "") {
-          lines.splice(k, 1);
-          sectionEnd--;
-          summaryTop--;
-        }
-      }
-
-      const existingDay = doc.days.find((d) => d.date === targetDateISO) ?? doc.days[0];
-      const lastEntry = existingDay?.entries[existingDay.entries.length - 1];
-      const lastTaskEnd = lastEntry?.rootTasks.length
-        ? lastEntry.rootTasks[lastEntry.rootTasks.length - 1].subtreeEndLine
-        : -1;
-      let hasProseAfterLastTask = false;
-      if (lastTaskEnd >= 0) {
-        for (let k = lastTaskEnd + 1; k < sectionEnd; k++) {
-          const tk = lines[k]?.trim() ?? "";
-          if (tk && !parseStandaloneTimestampLine(tk, targetDateISO)) {
-            hasProseAfterLastTask = true;
-            break;
-          }
-        }
-      }
-
-      let insertAt = !hasProseAfterLastTask && lastTaskEnd >= 0 ? lastTaskEnd + 1 : sectionEnd;
-      while (insertAt > lastTodoAnchorIdx + 1 && lines[insertAt - 1]?.trim() === "") insertAt--;
-
-      const toSplice: string[] = [];
-      for (const seg of segments) {
-        if (!seg.timestamp) {
-          // Append directly to the end of the last timestamp / todo list!
-          const extraTags = [
-            ...seg.explicitTags,
-            ...defaultTags.filter(
-              (t) =>
-                !/^#todo$/i.test(t) &&
-                !lastTodoScopeTags.some((ht) => ht.toLowerCase() === t.toLowerCase()),
-            ),
-          ].filter((v, idx, arr) => !/^#todo$/i.test(v) && arr.indexOf(v) === idx);
-          const taskCopy = [...seg.taskLines];
-          if (extraTags.length > 0 && taskCopy.length > 0 && !extraTags.every((t) => taskCopy[0].includes(t))) {
-            taskCopy[0] = `${taskCopy[0]} ${extraTags.join(" ")}`;
-          }
-          if (lastTaskEnd < 0 && insertAt > 0 && lines[insertAt - 1]?.trim() !== "") {
-            toSplice.push("");
-          }
-          toSplice.push(...taskCopy);
-        } else {
-          // Start a brand-new timestamped block: `#tags` (if needed) ABOVE `timestamp`, then task list!
-          toSplice.push("");
-          if (seg.explicitTags.length > 0 || hasProseAfterLastTask) {
-            const rawTags = seg.explicitTags.length > 0 ? seg.explicitTags : defaultTags;
-            const blockTags = hasTodoTag(rawTags) ? rawTags : ["#todo", ...rawTags];
-            toSplice.push(blockTags.join(" "), "");
-          }
-          toSplice.push(seg.timestamp, "", ...seg.taskLines);
-        }
-      }
-      lines.splice(insertAt, 0, ...toSplice);
-      return { mutated: true, content: lines.join(doc.eol) };
-    }
-
-    // No existing `#todo` section in this diary file yet: create `## 今日待办` with `#tags` ABOVE `timestamp`
-    const sectionBlock: string[] = ["## 今日待办"];
-    segments.forEach((seg, sIdx) => {
-      const rawTags = seg.explicitTags.length > 0 ? seg.explicitTags : defaultTags;
-      const blockTags = hasTodoTag(rawTags) ? rawTags : ["#todo", ...rawTags];
-      if (sIdx === 0 || seg.explicitTags.length > 0) {
-        sectionBlock.push("", blockTags.join(" "));
-      }
-      if (seg.timestamp) {
-        sectionBlock.push("", seg.timestamp);
-      }
-      sectionBlock.push("", ...seg.taskLines);
-    });
-
-    if (summaryTop < lines.length) {
-      let insertIdx = summaryTop;
-      while (insertIdx > 0 && lines[insertIdx - 1]?.trim() === "") insertIdx--;
-      lines.splice(insertIdx, 0, "", ...sectionBlock, "");
-    } else {
-      while (lines.length > 0 && lines[lines.length - 1]?.trim() === "") lines.pop();
-      lines.push("", ...sectionBlock, "");
-    }
-    return { mutated: true, content: lines.join(doc.eol) };
-  }
-
   // Legacy single-file `todo-timeline.md` (`> [!timeline]`) mode
   const existingDay = doc.days.find((d) => d.date === targetDateISO);
   if (existingDay && existingDay.thinoBlocks.length > 0 && segments.length === 1 && !segments[0].timestamp) {
     const lastBlock = existingDay.thinoBlocks[existingDay.thinoBlocks.length - 1];
     lines.splice(lastBlock.endLine + 1, 0, ...segments[0].taskLines);
   } else {
-    const defaultTags = options?.tags ?? ["#todo", "#工作日志"];
+    const defaultTags = options?.tags ?? ["#todo"];
     const allBlocks: string[] = [];
     for (const seg of segments) {
       const ts = seg.timestamp ? seg.timestamp.replace(/-/g, "/") : formatThinoTimestamp(now);
@@ -1686,7 +1669,7 @@ export function applyRolloverUnfinished(
   } else {
     const ts = formatThinoTimestamp(options?.now ?? new Date());
     const hexId = generateBlockHexId();
-    const tags = options?.defaultTags ?? ["#todo", "#工作日志"];
+    const tags = options?.defaultTags ?? ["#todo"];
     const newBlock = [
       `> [!timeline] ${ts} %% [id::${hexId}] [type::TODO] %%`,
       ...(tags.length > 0 ? [`> ${tags.join(" ")}`] : []),
@@ -1717,6 +1700,7 @@ export function buildDailySummaryDraftLines(
   const doneTasks = (day?.allTasks ?? []).filter((t) => t.status === "done" && t.depth === 0);
   const doingTasks = (day?.allTasks ?? []).filter((t) => t.status === "doing" && t.depth === 0);
   const todoTasks = (day?.allTasks ?? []).filter((t) => t.status === "todo" && t.depth === 0);
+  const memos = day?.memos ?? [];
 
   return [
     `**今日完成 (${doneTasks.length})**：${
@@ -1725,6 +1709,7 @@ export function buildDailySummaryDraftLines(
     `**进行中 (${doingTasks.length})**：${
       doingTasks.length > 0 ? doingTasks.map((t) => t.cleanText).join("；") : "无"
     }`,
+    `**今日速记 (${memos.length})**：待整理 ${memos.filter(m => m.pending).length} 条`,
     "**核心推进 / 卡点**：",
     `**明日计划 (${todoTasks.length})**：${
       todoTasks.length > 0 ? todoTasks.map((t) => t.cleanText).join("；") : "待补充"
@@ -1748,6 +1733,7 @@ export function buildWeeklyReportDraft(
   const doing: TodoTask[] = [];
   const todo: TodoTask[] = [];
   const summaries: SummaryBlock[] = [];
+  const memos = matchingDays.flatMap(d => d.memos);
 
   for (const d of matchingDays) {
     for (const t of d.rootTasks) {
@@ -1772,6 +1758,12 @@ export function buildWeeklyReportDraft(
     ...[...doing, ...todo].map((t) => `- [${t.markerChar}] (${t.date}) ${t.cleanText}`),
   ];
 
+  if (memos.length) {
+    out.push("", `### 本周速记 (${memos.length}) · 待整理 ${memos.filter(m => m.pending).length} 条`, "");
+    for (const memo of memos.filter(m => m.pending)) {
+      out.push(`- ${memo.date} ${memo.timePart ?? ''} ${memo.bodyLines[0].trim().replace(/^[-*+]\s+/, '')}`);
+    }
+  }
   if (summaries.length > 0) {
     out.push("", "### 3. 每日总结摘录");
     for (const s of summaries) {
@@ -2221,9 +2213,13 @@ function extractUnfinishedFromDiaryRaw(
   const carriedTaskLines: string[] = [];
   const removed = new Set<number>();
   for (const r of lineRanges) {
+    // A root checkbox can be indented under a metadata bullet in old diaries.
+    // Carry only its real subtree indentation into the destination list.
+    const prefix = splitQuotePrefix(lines[r.start]).rest.match(/^[ \t]*/)?.[0] ?? "";
     for (let idx = r.start; idx <= r.end; idx++) {
       removed.add(idx);
-      carriedTaskLines.push(lines[idx].replace(/^[ \t]*>\s?/, ""));
+      const body = splitQuotePrefix(lines[idx]).rest;
+      carriedTaskLines.push(body.startsWith(prefix) ? body.slice(prefix.length) : body);
     }
   }
   for (const day of doc.days) {
@@ -2322,7 +2318,7 @@ export class TimelineStoreService {
     return af ? !("extension" in af) : !/\.md$/i.test(norm);
   }
 
-  #shouldUseDiaryForTarget(preferredPath: string): boolean {
+  isDiaryTarget(preferredPath: string): boolean {
     if (!this.#diaryCfg().enabled) return false;
     const norm = normalizeVaultPath(preferredPath);
     if (!norm) return true;
@@ -2424,7 +2420,7 @@ export class TimelineStoreService {
     for (const f of this.#app.vault.getMarkdownFiles()) {
       const fp = normalizeVaultPath(f.path);
       const low = fp.toLowerCase();
-      if (!low.startsWith(prefix) || this.#blk(fp) || low.includes(".sync-conflict")) continue;
+      if (/\/@?INDEX\.md$/.test(fp) || !low.startsWith(prefix) || this.#blk(fp) || low.includes(".sync-conflict")) continue;
       if (seenFilePaths.has(low)) continue;
       const rel = low.slice(prefix.length);
       if (rel.startsWith(".") || rel.includes("/.")) continue;
@@ -2483,7 +2479,7 @@ export class TimelineStoreService {
         const candidates = allMd.filter((f) => {
           const fp = normalizeVaultPath(f.path);
           const low = fp.toLowerCase();
-          if (!low.startsWith(prefix) || this.#blk(fp) || low.includes(".sync-conflict")) {
+          if (/\/@?INDEX\.md$/.test(fp) || !low.startsWith(prefix) || this.#blk(fp) || low.includes(".sync-conflict")) {
             return false;
           }
           if (seenFilePaths.has(low)) return false;
@@ -2684,6 +2680,13 @@ export class TimelineStoreService {
     ).mutated;
   }
 
+  async updateMemo(memo: MemoEntry, action: MemoAction): Promise<boolean> {
+    return (await this.#mut(memo.sourceFilePath, {
+      createIfMissing: false, allowLegacy: false,
+      mismatchMsg: "速记已变化或无法唯一定位，请打开原文确认后重试",
+    }, raw => applyMemoAction(raw, memo, action))).mutated;
+  }
+
   async quickAddTask(
     targetPath: string,
     taskInput: string,
@@ -2691,11 +2694,14 @@ export class TimelineStoreService {
       dateISO?: string;
       tags?: string[];
       marker?: TaskMarkerChar;
+      kind?: "todo" | "memo";
       allowLegacyFallback?: boolean;
     },
   ): Promise<boolean> {
     const targetDate = options?.dateISO ?? formatDateISO();
-    const useDiary = this.#shouldUseDiaryForTarget(targetPath);
+    if (!taskInput.split(/\r?\n/).some(line => line.trim() && !parseEntryMarker(line, targetDate))) return false;
+    const useDiary = this.isDiaryTarget(targetPath);
+    if (!useDiary && options?.kind === "memo") return false;
     const effectivePath = useDiary
       ? this.resolveDiaryWritePath(targetPath, targetDate)
       : targetPath;
@@ -2710,6 +2716,7 @@ export class TimelineStoreService {
         (raw, fp) =>
           applyQuickAddTask(raw, targetDate, taskInput, {
             tags: options?.tags,
+            kind: options?.kind,
             marker: options?.marker,
             filePath: fp,
           }),
@@ -2722,7 +2729,7 @@ export class TimelineStoreService {
     todayISO: string = formatDateISO(),
     sourceDateISO?: string,
   ): Promise<number> {
-    if (this.#shouldUseDiaryForTarget(targetPath) && typeof this.#app.vault.getMarkdownFiles === "function") {
+    if (this.isDiaryTarget(targetPath) && typeof this.#app.vault.getMarkdownFiles === "function") {
       const diaryRoot = `${computeDiaryRootDir(targetPath).toLowerCase()}/`;
       const wantSourceDate = sourceDateISO ?? getYesterdayISO(todayISO);
       const diaryFiles = this.#app.vault
@@ -2757,23 +2764,19 @@ export class TimelineStoreService {
 
       if (picked) {
         const dstPath = this.resolveDiaryWritePath(targetPath, todayISO);
-        if (this.#blk(dstPath)) return 0;
-        let extractedTasks: string[] = [];
-        let movedTotal = 0;
-        await this.#mut(
-          picked.f.path,
-          { createIfMissing: false, allowLegacy: false },
-          (raw, fp) => {
-            const res = extractUnfinishedFromDiaryRaw(raw, fp);
-            extractedTasks = res.carriedTaskLines;
-            movedTotal = res.movedCount;
-            return { mutated: res.mutated, content: res.remainingContent, movedCount: res.movedCount };
-          },
-        );
-        if (movedTotal > 0 && extractedTasks.length > 0) {
-          await this.quickAddTask(targetPath, extractedTasks.join("\n"), { dateISO: todayISO });
-          return movedTotal;
+        if (this.#blk(dstPath) || dstPath === picked.f.path || this.#blk(picked.f.path)) return 0;
+        const source = await this.#app.vault.read(picked.f);
+        const res = extractUnfinishedFromDiaryRaw(source, picked.f.path);
+        if (res.movedCount && res.carriedTaskLines.length) {
+          // Persist the destination first. A rejected write must not lose the source.
+          const written = await this.quickAddTask(targetPath, res.carriedTaskLines.join("\n"), { dateISO: todayISO });
+          if (!written) return 0;
+          const pruned = await this.#mut(picked.f.path, { createIfMissing: false, allowLegacy: false },
+            raw => raw === source ? { mutated: true, content: res.remainingContent } : { mutated: false, content: raw });
+          if (!pruned.mutated) this.#ntf?.("已写入目标日记，原日记有变化，保留原任务供核对。");
+          return res.movedCount;
         }
+        return 0;
       }
     }
 
@@ -2794,7 +2797,7 @@ export class TimelineStoreService {
     bodyLines?: string[],
     expectedExistingBody?: string,
   ): Promise<boolean> {
-    const useDiary = this.#shouldUseDiaryForTarget(targetPath);
+    const useDiary = this.isDiaryTarget(targetPath);
     const effectivePath = useDiary ? this.resolveDiaryWritePath(targetPath, dateISO) : targetPath;
     return (
       await this.#mut(

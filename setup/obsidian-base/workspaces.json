@@ -270,7 +270,7 @@
                 "state": {
                   "type": "markdown",
                   "state": {
-                    "file": "work/INDEX.md",
+                    "file": "work/@INDEX.md",
                     "mode": "preview",
                     "source": false,
                     "backlinks": null,
@@ -278,7 +278,7 @@
                     "inlineTitle": null
                   },
                   "icon": "lucide-file",
-                  "title": "INDEX"
+                  "title": "@INDEX"
                 }
               },
               {
@@ -304,7 +304,7 @@
                 "state": {
                   "type": "markdown",
                   "state": {
-                    "file": "inbox/INDEX.md",
+                    "file": "inbox/@INDEX.md",
                     "mode": "source",
                     "source": false,
                     "backlinks": null,
@@ -312,7 +312,7 @@
                     "inlineTitle": null
                   },
                   "icon": "lucide-file",
-                  "title": "INDEX"
+                  "title": "@INDEX"
                 }
               },
               {
@@ -338,7 +338,7 @@
                 "state": {
                   "type": "markdown",
                   "state": {
-                    "file": "life/INDEX.md",
+                    "file": "life/@INDEX.md",
                     "mode": "source",
                     "source": false,
                     "backlinks": null,
@@ -346,7 +346,7 @@
                     "inlineTitle": null
                   },
                   "icon": "lucide-file",
-                  "title": "INDEX"
+                  "title": "@INDEX"
                 }
               },
               {

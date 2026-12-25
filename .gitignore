@@ -15,16 +15,19 @@ plugins/*/main.js
 plugins/*/main.js.map
 
 # Demo vault machine-local & volatile runtime files
-demo/@local/wiki.db
-demo/@local/wiki.db-wal
-demo/@local/wiki.db-shm
-demo/@local/.index.lock
-demo/@local/.machine-id
-demo/@local/obsidian-state.json
-demo/@local/backups/
+demo/@local/*
+!demo/@local/config.company-demo.yaml
+demo/@example/custom/
+demo/@attachments/drawio/*
 demo/.obsidian/workspace.json
 demo/.obsidian/workspace-mobile.json
 demo/.obsidian/cache
+demo/.obsidian/plugins/dataview/main.js
+demo/.obsidian/plugins/dataview/manifest.json
+demo/.obsidian/plugins/dataview/styles.css
+demo/.obsidian/plugins/obsidian-style-settings/main.js
+demo/.obsidian/plugins/obsidian-style-settings/manifest.json
+demo/.obsidian/plugins/obsidian-style-settings/styles.css
 demo/.trash/
 
 # Engine local scratch

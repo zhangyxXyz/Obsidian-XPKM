@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""XPKM Unified Deterministic CLI (13 subcommands, unified exit codes 0/1/2/3/4)."""
+"""XPKM Unified Deterministic CLI (unified exit codes 0/1/2/3/4)."""
 
 from __future__ import annotations
 
@@ -9,9 +9,13 @@ import sys
 from pathlib import Path
 from typing import Any, Sequence
 
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+
 from xpkm_core import __version__
 from xpkm_core.clipper import run_clip
 from xpkm_core.config import XpkmContext, load_xpkm_context, resolve_vault_root
+from xpkm_core.directory import maintain_directories
 from xpkm_core.fix import WHITELIST_FIX_RULES, run_fix
 from xpkm_core.lint import run_lint
 from xpkm_core.migrator import run_migrate
@@ -84,7 +88,7 @@ def build_parser() -> _CliArgumentParser:
 
     parser = _CliArgumentParser(
         prog="xpkm",
-        description="XPKM — Personal Knowledge Manager deterministic engine (13 commands)",
+        description="XPKM — Personal Knowledge Manager",
         parents=[top_common],
     )
     parser.add_argument("--version", action="version", version=f"xpkm {__version__}")
@@ -103,19 +107,19 @@ def build_parser() -> _CliArgumentParser:
     p_index.add_argument("--unload", action="store_true", help="Unload embedding model on llama-swap after indexing")
 
     # 3. query
-    p_query = sub.add_parser("query", parents=[sub_common], help="4-tier hybrid retrieval + d3-nano rerank + 1-hop graph")
+    p_query = sub.add_parser("query", parents=[sub_common], help="Hybrid retrieval, 1-hop links and related Topic/Domain pages")
     p_query.add_argument("q", help="Search query string")
     p_query.add_argument("--brain", help="Filter by Brain directory")
-    p_query.add_argument("--domain", help="Filter by Domain directory")
+    p_query.add_argument("--domain", help="Domain name or path prefix such as study/graphics/rendering")
     p_query.add_argument("--type", dest="page_type", help="Filter by frontmatter type (pass `--type timeline` for todos)")
     p_query.add_argument("--status", help="Filter by frontmatter status (current/draft/stale/deprecated)")
     p_query.add_argument("--tag", help="Filter by tag")
     p_query.add_argument("--top-k", type=_positive_int, help="Maximum hits to return (>= 1; default judge.top_k_out = 6)")
     p_query.add_argument(
         "--mode",
-        choices=("auto", "fts", "vec", "hybrid", "rerank", "hybrid+d3-nano"),
+        choices=("auto", "tree", "fts", "vec", "hybrid", "rerank", "hybrid+d3-nano"),
         default="auto",
-        help="Retrieval pipeline tier",
+        help="auto uses the available channels; tree reads @INDEX.md and notes without a database or models",
     )
     p_query.add_argument("--raw-only", action="store_true", help="Isolated search strictly inside @raw/")
     p_query.add_argument("--no-sync", action="store_true", help="Read-only mode: skip stat sync and never write to wiki.db")
@@ -130,6 +134,10 @@ def build_parser() -> _CliArgumentParser:
     # 5. clip
     p_clip = sub.add_parser("clip", parents=[sub_common], help="Clip static HTTP(S) URL or local file into @raw/")
     p_clip.add_argument("source", help="HTTP(S) URL or local file path")
+    p_clip.add_argument(
+        "--source-url",
+        help="Attribute local UTF-8 Markdown to an HTTP(S) page without fetching it",
+    )
     p_clip.add_argument("--slug", help="Custom filename slug")
     p_clip.add_argument("--note", default="", help="Optional context note attached to raw clip")
     p_clip.add_argument("--tags", default="", help="Comma-separated tags")
@@ -139,7 +147,7 @@ def build_parser() -> _CliArgumentParser:
     # 6. lint
     p_lint = sub.add_parser("lint", parents=[sub_common], help="Run all 11 deterministic wiki health checks")
     p_lint.add_argument("--check", action="store_true", help="CI/gate check flag (exits 1 on any error-severity issue)")
-    p_lint.add_argument("--strict", action="store_true", help="Enforce strict 4-segment Brain/Domain/Topic rules")
+    p_lint.add_argument("--strict", action="store_true", help="Check Brain/Domain/[Topic]/slug.md and direct @INDEX.md navigation at every level")
 
     # 7. fix
     p_fix = sub.add_parser("fix", parents=[sub_common], help="Safe mechanical Markdown fixer (default --dry-run)")
@@ -150,10 +158,13 @@ def build_parser() -> _CliArgumentParser:
     p_fix.add_argument("--fill-updated", action="store_true", help="Fill missing `updated:` in valid YAML frontmatter")
 
     # 8. rename
-    p_ren = sub.add_parser("rename", parents=[sub_common], help="Rename page/Hub/domain and rewrite vault-wide relative links")
+    p_ren = sub.add_parser("rename", parents=[sub_common], help="Rename a page, Topic, or Domain and rewrite relative links")
     p_ren.add_argument("old", nargs="?", help="Old vault-relative page path")
     p_ren.add_argument("new", nargs="?", help="New vault-relative page path")
-    p_ren.add_argument("--with-children", action="store_true", help="Move sibling Topic directory along with Topic Hub")
+    p_ren.add_argument("--with-children", action="store_true", help="Move a legacy Hub together with its sibling directory")
+    p_ren.add_argument("--page-only", action="store_true", help="Move only the Markdown page, leaving any sibling directory intact")
+    p_ren.add_argument("--from-topic", help="Source Topic directory (brain/domain/topic)")
+    p_ren.add_argument("--to-topic", help="Destination Topic directory (brain/domain/new-topic)")
     p_ren.add_argument("--from-domain", help="Batch move source domain directory")
     p_ren.add_argument("--to-domain", help="Batch move destination domain directory")
     g_ren = p_ren.add_mutually_exclusive_group()
@@ -187,12 +198,25 @@ def build_parser() -> _CliArgumentParser:
     sub.add_parser("status", parents=[sub_common], help="Display vault page counts, chunk/vector status, and lock state")
 
     # 13. doctor
-    sub.add_parser("doctor", parents=[sub_common], help="Full-chain diagnostics for vault, DB, privacy, and 19292 models")
+    p_doctor = sub.add_parser("doctor", parents=[sub_common], help="Check vault, DB, privacy, and configured models")
+    p_doctor.add_argument("--offline", action="store_true", help="Check local state without contacting model endpoints")
+
+    p_dirs = sub.add_parser("directories", parents=[sub_common], help="Preview missing @INDEX.md files and direct links")
+    dirs_mode = p_dirs.add_mutually_exclusive_group()
+    dirs_mode.add_argument("--dry-run", action="store_true", help="Preview only (default)")
+    dirs_mode.add_argument("--apply", action="store_true", help="Add missing entries, preserving existing text")
 
     return parser
 
 
 def _print_human(command: str, data: dict[str, Any]) -> None:
+    if command == "directories":
+        print(f"[xpkm directories] {'updated' if data['applied'] else 'preview'}: {len(data['changed'])}")
+        for path in data["changed"]:
+            print(f"  {'+' if path in data['created'] else '~'} {path}")
+        for warning in data["warnings"]:
+            print(f"  ! {warning}")
+        return
     if command == "query":
         print(f"[xpkm query] mode={data['mode']} low_confidence={data['low_confidence']} ({data['elapsed_ms']} ms)")
         for w in data.get("warnings", []):
@@ -208,10 +232,20 @@ def _print_human(command: str, data: dict[str, Any]) -> None:
             snip = str(h.get("snippet", "")).replace("\n", " ")[:140]
             if snip:
                 print(f"     {snip}")
+            if h.get("index_path"):
+                print("     " + " > ".join(h["index_path"]))
+        if data.get("low_confidence"):
+            for hint in data.get("navigation", {}).get("candidates", [])[:3]:
+                print(f"  Directory hint (verify with read): {hint['page_id']}")
         nb = data.get("neighbors_1hop", [])
         if nb:
             nb_str = ", ".join(f"{n['page_id']}({n['direction']})" for n in nb[:6])
             print(f"  1-hop neighbors: {nb_str}")
+        for page in data.get("related_pages", []):
+            print(
+                f"  Related ({page['relation']}, cosine={page['similarity']}): "
+                f"{page['page_id']} [{page['status']}] via {page['via']}"
+            )
         return
 
     if command == "read":
@@ -254,7 +288,7 @@ def _print_human(command: str, data: dict[str, Any]) -> None:
             f"  disk_pages={data['disk_pages']} db_exists={data['db_exists']} trusted={idx['snapshot_trusted']} "
             f"indexed_pages={idx['indexed_pages']} chunks={idx['chunks']} pending_vectors={idx['pending_vectors']}"
         )
-        print(f"  blocked_paths={data['blocked_paths']} lock={data['lock']['status']}")
+        print(f"  models={data['model_mode']} blocked_paths={data['blocked_paths']} lock={data['lock']['status']}")
         return
 
     if command == "index":
@@ -280,7 +314,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         want_json = bool(getattr(args, "json", False)) or want_json
         cmd = args.command
         if not cmd:
-            raise ConfigOrArgError("Missing subcommand. Run `xpkm --help` for the 13 available commands.")
+            raise ConfigOrArgError("Missing subcommand. Run `xpkm --help` for available commands.")
 
         script_file = Path(__file__).resolve()
 
@@ -343,6 +377,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 force_embed=bool(args.force_embed),
                 unload_after=bool(args.unload),
             )
+        elif cmd == "directories":
+            res = maintain_directories(ctx, apply=args.apply)
         elif cmd == "query":
             flt = SearchFilters(
                 brain=args.brain,
@@ -369,6 +405,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             res = run_clip(
                 ctx,
                 args.source,
+                source_url=args.source_url,
                 slug=args.slug,
                 note=args.note,
                 tags=tag_list,
@@ -394,6 +431,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.old,
                 args.new,
                 with_children=bool(args.with_children),
+                page_only=bool(args.page_only),
+                from_topic=args.from_topic,
+                to_topic=args.to_topic,
                 from_domain=args.from_domain,
                 to_domain=args.to_domain,
                 apply=bool(args.apply),
@@ -406,7 +446,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif cmd == "status":
             res = run_status(ctx)
         elif cmd == "doctor":
-            res = run_doctor(ctx)
+            res = run_doctor(ctx, offline=args.offline)
             if not res["ok"]:
                 exit_code = EXIT_CHECK_FAILED
         else:

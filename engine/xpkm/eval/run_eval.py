@@ -365,7 +365,7 @@ def main() -> int:
     t_warm = time.perf_counter()
     try:
         EmbeddingClient(ctx.config).embed_query("warmup query")
-        JudgeClient(ctx.config).judge_one("warmup query", "warmup#c0", "[File: INDEX.md]\nwarmup")
+        JudgeClient(ctx.config).judge_one("warmup query", "warmup#c0", "[File: @INDEX.md]\nwarmup")
     except Exception as exc:
         print(f"[run_eval] Warmup warning: {exc}", file=sys.stderr)
     warmup_ms = round((time.perf_counter() - t_warm) * 1000.0, 2)

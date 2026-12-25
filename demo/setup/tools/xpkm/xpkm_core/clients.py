@@ -88,7 +88,14 @@ def dot_f32(query_vec: Sequence[float], blob: bytes, dim: int) -> float | None:
     return sim
 
 
-_NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+class _NoInferenceRedirect(urllib.request.HTTPRedirectHandler):
+    """Do not forward authorization or knowledge to a second endpoint."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoInferenceRedirect())
+_REMOTE_OPENER = urllib.request.build_opener(_NoInferenceRedirect())
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
@@ -103,7 +110,7 @@ def _open_url(req: urllib.request.Request, url: str, timeout_s: float):
     """Bypass system HTTP(S)_PROXY environment variables unconditionally on loopback inference requests!"""
     if _is_loopback(url):
         return _NO_PROXY_OPENER.open(req, timeout=timeout_s)
-    return urllib.request.urlopen(req, timeout=timeout_s)
+    return _REMOTE_OPENER.open(req, timeout=timeout_s)
 
 
 def resolve_inference_api_key(
@@ -123,6 +130,8 @@ def resolve_inference_api_key(
     if direct:
         return direct
     configured_env = str(cfg_obj.get("api_key_env") or "").strip()
+    if cfg_obj.get("api_key_env_only"):
+        return environ.get(configured_env, "").strip()
     candidates = [configured_env, primary_env, "XPKM_API_KEY", "OPENAI_API_KEY"]
     for name in candidates:
         if name and environ.get(name, "").strip():
@@ -290,6 +299,8 @@ class EmbeddingClient:
         return q_bounded
 
     def _post_batch_raw(self, batch: list[str]) -> list[list[float]]:
+        if not self.enabled:
+            raise InferenceServiceError("Embedding is disabled.")
         url = build_v1_endpoint_url(self.base_url, "/v1/embeddings")
         res = _http_json(
             url,
@@ -371,6 +382,8 @@ class EmbeddingClient:
         return vecs[0]
 
     def unload(self) -> bool:
+        if not self.enabled or not _is_loopback(self.base_url):
+            return False
         return unload_llama_swap_model(self.base_url, self.model)
 
 
@@ -535,6 +548,8 @@ class JudgeClient:
         alias_hints: Sequence[str] = (),
     ) -> tuple[JudgeDecision, str]:
         """Return `(JudgeDecision, succeeded_endpoint_url)` trying `endpoint` (or all configured endpoints in failover order)."""
+        if not self.enabled:
+            raise InferenceServiceError("Judge is disabled.")
         initial_budget = min(self.max_state_chars, 780)
         budgets = [initial_budget, 460, 260]
 

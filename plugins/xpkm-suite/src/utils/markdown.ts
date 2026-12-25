@@ -63,6 +63,19 @@ export function normalizeVaultPath(rawPath: string): string {
     .trim();
 }
 
+/** Avoid turning installed files into locally edited notes on create and modify. */
+export function isSystemNonNotePath(relPath: string): boolean {
+  const path = normalizeVaultPath(relPath);
+  return !path || path.startsWith(".") || /(?:^|\/)@?INDEX\.md$/.test(path)
+    || /^[@_](?:raw|local|config|logs|attachments|templates?|example)\//i.test(path)
+    || /^setup\/(?:(?:skills|tools|agents|installers|obsidian|guides)\/|(?:getting-started|usage|troubleshooting|model-access|obsidian-cli|workspace-tools|nas-retrieval)\.md$)/i.test(path);
+}
+
+/** Preserve the original date when a historical snapshot is filed or synced. */
+export function isArchivedNote(fm: Record<string, unknown>): boolean {
+  return String(fm.status).trim().toLowerCase() === "archived";
+}
+
 /**
  * Encode a relative path segment safely for Markdown `[]()` URLs:
  * encodes spaces, parentheses, brackets, `#`, `?`, `%`, while keeping UTF-8 CJK human-readable.
@@ -126,7 +139,7 @@ export function sanitizeNoteSlug(basename: string): string {
     .replace(/[^\p{L}\p{N}.\-_]/gu, "-")
     .replace(/-+/g, "-")
     .replace(/^-+|-+$/g, "");
-  return (clean || "note").slice(0, 48);
+  return Array.from(clean || "note").slice(0, 48).join("");
 }
 
 export function formatDateISO(date: Date = new Date()): string {

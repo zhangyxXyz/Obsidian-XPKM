@@ -2,7 +2,7 @@
 type: experience
 status: current
 created: 2026-11-28 16:47:09
-updated: 2026-12-23
+updated: 2026-12-24 22:46:14
 summary: Project Aurora 战术瞄准吸附状态机、空间声纹雷达同屏限流剔除以及动态缩放小地图信标点击热区补偿方案。
 tags:
   - work

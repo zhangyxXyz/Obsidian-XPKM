@@ -6,12 +6,13 @@
 
 ---
 
-## 一、纯文本是唯一事实源，一切索引与视图皆可随时重建
+## 一、正文、目录导航与本地检索
 
-受《设计数据密集型应用（DDIA）》启发，XPKM 严格区分**权威事实源（Authoritative Source）**与**可丢弃派生视图（Derived Views）**：
+XPKM 采用《设计数据密集型应用（DDIA）》中区分源数据与派生视图的思路。
 
 - **权威层（跨端同步）**：纯 UTF-8 Markdown 正文、标准相对路径链接、结构化 YAML Frontmatter 与附件。即便未来不再使用 Obsidian 或任何插件，所有知识在任意编辑器、Git Diff 或终端下依然 100% 可读、可迁、不锁定。
-- **派生层（仅存本机、永不同步）**：`@local/wiki.db`（SQLite FTS5 + 语义向量 + 链接图谱）、`@local/obsidian-state.json` 以及可自动重生的总览页 `Home.md`。本机缓存哪怕完全删除，一条 `xpkm index` 即可确定性重建。
+- **目录导航**随库同步。每个知识目录的 `@INDEX.md` 只列直属子目录入口和本级文档，更新链接时保留手写说明。总览页 `Home.md` 可用 `xpkm home --apply` 重新生成。
+- **本机状态**集中在 `@local/`。`xpkm index` 根据正文重建 `wiki.db`，跳过各级目录索引。界面状态单独保存在 `obsidian-state.json`。
 
 ---
 

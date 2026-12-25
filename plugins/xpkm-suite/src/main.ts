@@ -1,5 +1,8 @@
-import { MarkdownView, Modal, Platform, Plugin, TFile, requestUrl } from "obsidian";
+import { MarkdownView, Modal, Plugin, TFile, requestUrl } from "obsidian";
 import type { RefreshTopic, XpkmSuiteHost } from "./context.ts";
+import { registerReading } from "./reading.ts";
+import { registerWorkspaceTools } from "./workspace-tools.ts";
+import { registerDrawio } from "./drawio.ts";
 import {
   DEFAULT_BANNER_FOLDERS,
   DEFAULT_HIDDEN_EXPLORER_DIRS,
@@ -41,13 +44,16 @@ import { FloatingTocModule } from "./modules/floating-toc.ts";
 import { CodeblockLiteModule } from "./modules/codeblock-lite.ts";
 import { LinkEmbedsModule } from "./modules/link-embeds.ts";
 import { XpkmBridgeModule } from "./modules/xpkm-bridge.ts";
-import { EditorQolModule } from "./modules/editor-qol.ts";
+import { EditorQolModule, folderNavigationTarget } from "./modules/editor-qol.ts";
+import { isDirectoryIndex } from "./services/directory-index.ts";
+import { IndexRefresh } from "./services/index-refresh.ts";
 import { ImageToolsModule } from "./modules/image-tools.ts";
 import { FrontmatterTouchModule } from "./modules/frontmatter-touch.ts";
 import { RecentFilesModule, XpkmRecentFilesView } from "./modules/recent-files.ts";
 import { XpkmSuiteSettingTab } from "./settings-tab.ts";
 import { formatDateISO, formatDateTimeISO, normalizeVaultPath } from "./utils/markdown.ts";
 import {
+  desktopRuntime,
   div,
   el,
   getTrackFilePath,
@@ -60,7 +66,7 @@ import {
   resolveEffectiveTrack,
   toast,
 } from "./utils/ui.ts";
-import { offsetToEditorPos } from "./utils/module-logic.ts";
+import { extractDeclaredViewMode, offsetToEditorPos } from "./utils/module-logic.ts";
 import { runTimelineArchiveAction } from "./utils/thino-composer.ts";
 
 const CONFIG_WATCH_PATHS = new Set([
@@ -77,7 +83,7 @@ function isDesktopSymlinkBlocked(
   relPath: string,
 ): boolean {
   if (localConfig.isPathBlocked(relPath)) return true;
-  if (!Platform.isDesktopApp) return false;
+  if (!desktopRuntime(app)) return false;
   const adapter = app.vault.adapter as unknown as { getBasePath?: () => string };
   const basePath = typeof adapter.getBasePath === "function" ? adapter.getBasePath() : null;
   if (!basePath) return false;
@@ -123,6 +129,7 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
   #mToc!: FloatingTocModule;
   #mBridge!: XpkmBridgeModule;
   #mQol!: EditorQolModule;
+  #indexes = new IndexRefresh();
   #mImg!: ImageToolsModule;
   #mRecent!: RecentFilesModule;
 
@@ -226,7 +233,7 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
       vaultName: this.app.vault.getName(),
       vaultId: typeof baseAdapter.getBasePath === "function" ? baseAdapter.getBasePath() : this.app.vault.getName(),
       debounceMs: 400,
-      isDesktop: Platform.isDesktopApp,
+      isDesktop: desktopRuntime(this.app),
       canPersistCursors: () => this.cfg.isReady() && !this.cfg.isFailClosed(),
     });
     this.tl = new TimelineStoreService(
@@ -240,6 +247,8 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
       }),
     );
     this.tpl = new TemplateScriptEngine(this.app, checkBlocked, () => this.fc(), notify);
+    registerReading(this);
+    registerWorkspaceTools(this);
 
     this.#mHome = new HomeDashboardModule(this);
     this.#mTodo = new TodoTimelineModule(this);
@@ -298,6 +307,7 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
           this.settings.templateEngineEnabled !== false &&
           this.settings.templateTriggerOnFileCreate !== false &&
           f instanceof TFile &&
+          !isDirectoryIndex(f.name) &&
           f.extension === "md"
         ) {
           const norm = normalizeVaultPath(f.path);
@@ -384,9 +394,10 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
       }
     })();
     await this.#rdy;
+    registerDrawio(this);
 
     for (const mod of this.#mods) {
-      if ((!mod.desktopOnly || Platform.isDesktopApp) && this.settings.modules[mod.id]) {
+      if ((!mod.desktopOnly || desktopRuntime(this.app)) && this.settings.modules[mod.id]) {
         await mod.load();
         this.#loaded.add(mod.id);
       }
@@ -416,6 +427,7 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
   }
 
   onunload(): void {
+    this.#indexes.cancel();
     for (const mod of this.#mods) {
       if (this.#loaded.has(mod.id)) {
         try {
@@ -502,7 +514,7 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
   }
 
   on(id: ModuleId): boolean {
-    if (id === "xpkm-bridge" && !Platform.isDesktopApp) return false;
+    if (id === "xpkm-bridge" && !desktopRuntime(this.app)) return false;
     return Boolean(this.settings.modules[id]);
   }
 
@@ -512,7 +524,7 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
     const mod = this.#mods.find((m) => m.id === id);
     if (!mod) return;
 
-    if (enabled && (!mod.desktopOnly || Platform.isDesktopApp)) {
+    if (enabled && (!mod.desktopOnly || desktopRuntime(this.app))) {
       if (!this.#loaded.has(id)) {
         await mod.load();
         this.#loaded.add(id);
@@ -538,6 +550,8 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
     const trackPath = () => getTrackFilePath(this, resolveEffectiveTrack(this));
 
     cmd("open-home-dashboard", "打开主页", "home-dashboard", () => this.home({ focus: true }));
+    cmd("refresh-indexes", "刷新知识库目录 @INDEX.md", "editor-qol", () => this.#mQol.refreshIndexes());
+    cmd("refresh-all-indexes", "刷新索引：@INDEX.md、全文与向量", null, () => this.refreshIndexes());
     cmd("open-todo-calendar-sidebar", "打开日历时间轴", "todo-timeline", () => this.todo({ focus: true }));
     cmd("open-dynamic-timeline-page", "打开动态时间轴聚合页", "todo-timeline", () =>
       this.tlPage({ focus: true }),
@@ -635,14 +649,13 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
       hotkeys: [{ modifiers: ["Mod", "Shift"], key: "K" }],
       callback: () => this.search("", "quick"),
     });
-    this.addCommand({
-      id: "query",
-      name: "打开 XPKM 高级搜索 (FTS5 + Vector + d3-nano)",
-      hotkeys: [{ modifiers: ["Mod", "Alt"], key: "K" }],
-      callback: () => this.search("", "advanced"),
-    });
-
-    if (Platform.isDesktopApp) {
+    if (desktopRuntime(this.app)) {
+      this.addCommand({
+        id: "query",
+        name: "打开 XPKM 高级搜索 (FTS5 + Vector + d3-nano)",
+        hotkeys: [{ modifiers: ["Mod", "Alt"], key: "K" }],
+        callback: () => this.search("", "advanced"),
+      });
       cmd("xpkm-lint", "XPKM: 运行知识库确定性体检 (lint --check)", "xpkm-bridge", () => this.cli("lint"));
       cmd("xpkm-doctor", "XPKM: 运行全链路环境与推理自检 (doctor)", "xpkm-bridge", () => this.cli("doctor"));
       cmd("xpkm-index-incremental", "XPKM: 刷新增量向量与 FTS5 索引 (index --incremental)", "xpkm-bridge", () =>
@@ -710,7 +723,19 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
   }
 
   async cli(cmd: "lint" | "doctor" | "index"): Promise<void> {
+    if (cmd === "index") return this.#indexes.run(this, toast, () => this.#mBridge.run(cmd));
     await this.#mBridge.run(cmd);
+  }
+
+  get indexRefreshPhase() {
+    return this.#indexes.phase;
+  }
+
+  refreshIndexes(): Promise<void> {
+    return this.#indexes.run(this, toast, {
+      directory: () => this.#mQol.refreshIndexes(true),
+      search: signal => this.#mBridge.exec(["index", "--incremental", "--json"], signal),
+    });
   }
 
   emit(topic: RefreshTopic): void {
@@ -956,12 +981,13 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
     let file = this.af(norm);
     if (file && !(file instanceof TFile)) {
       const prefix = `${norm.toLowerCase()}/`;
-      const tlCandidate = this.af(`${norm}/todo-timeline.md`);
-      const idxCandidate = this.af(`${norm}/INDEX.md`);
-      if (tlCandidate instanceof TFile && !this.blk(tlCandidate.path)) {
-        file = tlCandidate;
-      } else if (idxCandidate instanceof TFile && !this.blk(idxCandidate.path)) {
-        file = idxCandidate;
+      const target = folderNavigationTarget(this, relPath);
+      const timeline = `${norm}/todo-timeline.md`;
+      if (target) {
+        file = this.af(target.path);
+        line = target.line ?? line;
+      } else if (!this.blk(timeline) && this.af(timeline) instanceof TFile) {
+        file = this.af(timeline);
       } else {
         file =
           this.app.vault
@@ -975,7 +1001,7 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
       return false;
     }
 
-    if (norm === "Home.md" && this.cfg.getBlockedPaths().length > 0) {
+    if (file.path === "Home.md" && this.cfg.getBlockedPaths().length > 0) {
       const rawHome = await this.app.vault.cachedRead(file);
       if (this.cfg.containsBlockedReference(rawHome)) {
         toast("🔒 同步 Home.md 含有受保护知识域摘要，已拦截直接展示");
@@ -984,7 +1010,14 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
     }
 
     const leaf = this.app.workspace.getLeaf(newLeaf ? "tab" : false);
-    await leaf.openFile(file);
+    // Applying Reading view after a Topic jump can reset the scroll position.
+    // Open the index at its declared mode and target line in one operation.
+    const previewIndex = isDirectoryIndex(file.name) && this.on("editor-qol") &&
+      (extractDeclaredViewMode(this.mc(file)?.frontmatter) ?? "preview") === "preview";
+    await leaf.openFile(file, previewIndex ? {
+      state: { mode: "preview" },
+      eState: line === undefined ? undefined : { line },
+    } : undefined);
     await this.app.workspace.revealLeaf(leaf);
 
     if (typeof line === "number" && line >= 0) {

@@ -1,5 +1,5 @@
 ---
-type: howto
+type: sop
 status: current
 summary: "说明何时执行本操作流程、达成什么确定性结果及核心前提限制。"
 created: "{{date}}"

@@ -20,7 +20,7 @@ aliases:
 
 | 术语 / 缩写 | 标准定义与工程含义 |
 | --- | --- |
-| **Brain / Domain / Topic / Leaf** | 四层物理目录模型：`Brain` 为顶级领域（如 `infra`、`study`），`Domain` 为二级子域，`{topic}.md` 为三级聚合 Hub，`{topic}/{leaf}.md` 为四级叶子页（硬上限 `<= 4` 段路径）。 |
+| **Brain / Domain / Topic / Leaf** | `Brain` 为顶级领域（如 `infra`、`study`），`Domain` 为二级子域，`Topic` 为可选专题，`Leaf` 为正文。日记的月份占用 Topic 位置，含文件名最多四段。每级 `@INDEX.md` 只列本级正文与下一级目录。 |
 | **Contextual Header** | 切块阶段零 LLM 成本注入的确定性抬头（含相对路径、`H1 > H2 > H3` 章节链、`summary`、`aliases` 与 `updated`），同时喂给向量模型与精排模型防止短块语义丢失。 |
 | **RRF (`k=60`)** | Reciprocal Rank Fusion（倒数排名融合）：按 $\sum \frac{1}{60 + \text{rank}}$ 无量纲合并 FTS5 字面排名与 2560 维余弦向量排名（详见 [混合检索与精排原理](../../study/ai/hybrid-rag-reranking.md)）。 |
 | **`d3-nano` (`noul` / `criteria`)** | 本地 `/v1/systemone` 单次前向决策精排模型（`output_tokens: 0`）：通过 `"criteria"` 准则数组一次前向返回相关性概率 `noul` 与分级得分 `score`（`0..2`）。 |

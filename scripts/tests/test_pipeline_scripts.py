@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
+import os
 import sys
 import tempfile
 import unittest
+import zipfile
+from contextlib import redirect_stderr
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(SCRIPTS_DIR) not in sys.path:
@@ -16,6 +22,7 @@ import assemble_demo  # noqa: E402
 import cleanup_releases  # noqa: E402
 import select_targets  # noqa: E402
 import versions  # noqa: E402
+from xpkm_core.example_paths import example_sources, parse_example_manifest  # noqa: E402
 
 
 class TestSelectTargets(unittest.TestCase):
@@ -86,6 +93,129 @@ class TestSelectTargets(unittest.TestCase):
 
 
 class TestVersionsAndAssembly(unittest.TestCase):
+    def test_example_pack_checks_drift_and_excludes_local_notes_and_drawings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "setup/examples"
+            demo = root / "demo"
+            index = "@example/@INDEX.md"
+            diagram = "@example/@attachments/drawio/one.drawio.svg"
+            sample = {index: b"![Flow](@attachments/drawio/one.drawio.svg)", diagram: b"public drawing"}
+            personal = {
+                "@example/extra.md": b"practice",
+                "@example/custom/secret.md": b"private note",
+                "@example/@attachments/drawio/private.drawio.svg": b"unlisted local image",
+                "@attachments/drawio/one.drawio.svg": b"legacy drawing still used by other notes",
+                "@attachments/drawio/personal.drawio.svg": b"private drawing",
+                "@attachments/showcase/personal.svg": b"private image",
+                "@attachments/banners/new-photo.jpg": b"private banner",
+                "@attachments/file.jpg": b"private root attachment",
+            }
+            shared = {
+                "@attachments/banners/layered-blue-ridge-mountains.jpg": b"shared banner",
+                "@attachments/showcase/xpkm-avatar-badge.svg": b"shared icon",
+            }
+            for folder, files in [(src, sample), (demo, {**personal, **shared})]:
+                for rel, data in files.items():
+                    (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (folder / rel).write_bytes(data)
+            scan = os.scandir
+
+            def only_public(path):
+                self.assertNotEqual(Path(path), demo / "@example/custom")
+                return scan(path)
+
+            logs = io.StringIO()
+            with patch("os.scandir", only_public), redirect_stderr(logs):
+                files, dirs = assemble_demo.build_assembly_map(root, {})
+                self.assertEqual(len(assemble_demo.sync_files(root, files, dirs, check_only=True)), 3)
+                self.assertFalse((demo / index).exists())
+                assemble_demo.sync_files(root, files, dirs, check_only=False)
+                self.assertEqual(assemble_demo.sync_files(root, files, dirs, check_only=True), [])
+                manifest = demo / "setup/examples.json"
+                self.assertEqual(parse_example_manifest(manifest.read_bytes()),
+                                 {rel: hashlib.sha256(data).hexdigest() for rel, data in sample.items()})
+                self.assertFalse((demo / "setup/examples").exists())
+                (demo / diagram).write_bytes(b"local edit")
+                manifest.write_bytes(b"{}")
+                self.assertEqual(len(assemble_demo.sync_files(root, files, dirs, check_only=True)), 2)
+                self.assertEqual((demo / diagram).read_bytes(), b"local edit")
+                archive = assemble_demo.package_demo_zip(root, root / "demo.zip")
+            self.assertIn("extra.md", logs.getvalue())
+            self.assertNotIn("secret.md", logs.getvalue())
+            for rel, data in {**shared, **personal}.items():
+                self.assertEqual((demo / rel).read_bytes(), data)
+            with zipfile.ZipFile(archive) as package:
+                prefix = "Obsidian-XPKM-demo/"
+                self.assertCountEqual(package.namelist(),
+                                      [prefix + name for name in (*sample, *shared, "setup/examples.json")])
+                self.assertEqual(package.read(prefix + diagram), sample[diagram])
+                self.assertIn(index, parse_example_manifest(package.read(prefix + "setup/examples.json")))
+
+    def test_examples_cannot_fall_back_to_other_vault_images(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "setup/examples"
+            index = src / "@example/@INDEX.md"
+            nested = src / "@example/@attachments/showcase/xpkm-avatar-badge.svg"
+            legacy = root / "demo/@attachments/showcase/xpkm-avatar-badge.svg"
+            for image in (nested, legacy):
+                image.parent.mkdir(parents=True, exist_ok=True)
+                image.write_bytes(b"<svg/>")
+            index.write_text('---\nbanner: "@example/@attachments/showcase/xpkm-avatar-badge.svg"\n---\n'
+                             '![Avatar](@attachments/showcase/xpkm-avatar-badge.svg)', encoding="utf-8")
+            assemble_demo.build_assembly_map(root, {})
+            for text in (
+                "![Avatar](../@attachments/showcase/xpkm-avatar-badge.svg)",
+                "![Avatar](@attachments/showcase/missing.svg)",
+                "![[@attachments/showcase/xpkm-avatar-badge.svg]]",
+                "---\nbanner: '@attachments/showcase/xpkm-avatar-badge.svg'\n---",
+                "---\ncover_local: '@attachments/showcase/xpkm-avatar-badge.svg'\n---",
+                '```yaml\nbanner: "@attachments/showcase/xpkm-avatar-badge.svg"\n```',
+            ):
+                index.write_text(text, encoding="utf-8")
+                with self.subTest(text=text), self.assertRaisesRegex(ValueError, "@example/@attachments/"):
+                    assemble_demo.build_assembly_map(root, {})
+            with self.assertRaisesRegex(ValueError, "@example/@attachments/"):
+                assemble_demo.package_demo_zip(root, root / "demo.zip")
+
+    def test_example_pack_rejects_private_sources_and_invalid_manifest_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "setup/examples"
+            (src / "@example/custom").mkdir(parents=True)
+            (src / "@example/@INDEX.md").write_bytes(b"index")
+            with self.assertRaisesRegex(ValueError, "custom"):
+                example_sources(src)
+        digest = "a" * 64
+        for path in ("@example/custom/x.md", "@example/../x.md", "@example/a:stream.md",
+                     "@example/a.js", "@attachments/a.py", "@example/@index.md", "other/file.md",
+                     "@attachments/showcase/xpkm-avatar-badge.svg", "@example/@attachments/custom/local.svg"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                parse_example_manifest(json.dumps({"version": 1, "files": {
+                    "@example/@INDEX.md": digest, path: digest,
+                }}).encode())
+
+    def test_optional_plugin_installs_survive_assembly_without_entering_release(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "setup" / "obsidian-base" / "plugins" / "dataview"
+            src.mkdir(parents=True)
+            (src / "data.json").write_text("{}", encoding="utf-8")
+            local = root / "demo" / ".obsidian" / "plugins" / "dataview"
+            local.mkdir(parents=True)
+            (local / "main.js").write_text("// installed", encoding="utf-8")
+            backup = root / "demo" / "@local" / "backups" / "install-test"
+            backup.mkdir(parents=True)
+            (backup / "manifest.json").write_text("{}", encoding="utf-8")
+            (backup / "original.md").write_text("private", encoding="utf-8")
+            files, dirs = assemble_demo.build_assembly_map(root, {})
+            assemble_demo.sync_files(root, files, dirs, check_only=False)
+            self.assertTrue((local / "main.js").exists())
+            self.assertEqual(assemble_demo.sync_files(root, files, dirs, check_only=True), [])
+            archive = assemble_demo.package_demo_zip(root, root / "demo.zip")
+            with zipfile.ZipFile(archive) as zf:
+                self.assertEqual(zf.namelist(), ["Obsidian-XPKM-demo/.obsidian/plugins/dataview/data.json"])
+
     def test_read_versions_and_sync_manifest(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -104,6 +234,24 @@ class TestVersionsAndAssembly(unittest.TestCase):
             versions.sync_target(root, "xpkm", "1.2.3", catalog, check_only=False)
             self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["version"], "1.2.3")
             versions.sync_target(root, "xpkm", "1.2.3", catalog, check_only=True)
+
+    def test_runtime_and_lock_versions_follow_catalog(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            py = root / "__init__.py"
+            py.write_text('__version__ = "1.0.0"\nSCHEMA_VERSION = 1\n', encoding="utf-8")
+            lock = root / "package-lock.json"
+            packages = {"": {"version": "1.0.0"}, "node_modules/dep": {"version": "9.0.0"}}
+            lock.write_text(json.dumps({"version": "1.0.1", "packages": packages}), encoding="utf-8")
+            catalog = {"plugin": {"package_lock": lock.name}, "engine": {"python_version_file": py.name}}
+            for name in catalog:
+                with self.assertRaises(ValueError):
+                    versions.sync_target(root, name, "1.0.1", catalog, check_only=True)
+                self.assertEqual(len(versions.sync_target(root, name, "1.0.1", catalog)), 1)
+                self.assertEqual(versions.sync_target(root, name, "1.0.1", catalog, check_only=True), [])
+            self.assertEqual(py.read_text(encoding="utf-8"), '__version__ = "1.0.1"\nSCHEMA_VERSION = 1\n')
+            packages[""]["version"] = "1.0.1"
+            self.assertEqual(json.loads(lock.read_text(encoding="utf-8"))["packages"], packages)
 
     def test_sync_files_detects_drift_and_prunes_stale(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

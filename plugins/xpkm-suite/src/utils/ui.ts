@@ -1,8 +1,10 @@
 import {
+  type App,
   type ItemView,
   Menu,
   Modal,
   Notice,
+  Platform,
   type WorkspaceLeaf,
   setIcon,
   setTooltip,
@@ -19,6 +21,11 @@ import {
 import { buildPaginationTokens, nextTriStateMarker } from "./module-logic.ts";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+
+/** Mobile emulation can retain the desktop shell while disabling its Node modules. */
+export function desktopRuntime(app: App): boolean {
+  return Platform.isDesktopApp && !Platform.isMobile && !(app as App & { isMobile?: boolean }).isMobile;
+}
 
 export function div(parent: HTMLElement, cls: string, text?: string): HTMLDivElement {
   return parent.createDiv({ cls, ...(text !== undefined ? { text } : {}) });

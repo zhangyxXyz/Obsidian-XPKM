@@ -18,6 +18,7 @@
     "workflow": ".github/workflows/plugin-xpkm-suite.yml",
     "manifest": "plugins/xpkm-suite/manifest.json",
     "package_json": "plugins/xpkm-suite/package.json",
+    "package_lock": "plugins/xpkm-suite/package-lock.json",
     "demo_target": "demo/.obsidian/plugins/xpkm-suite",
     "artifacts": [
       "manifest.json",
@@ -30,6 +31,7 @@
     "display_name": "XPKM Engine",
     "directory": "engine/xpkm",
     "workflow": ".github/workflows/engine-xpkm.yml",
+    "python_version_file": "engine/xpkm/xpkm_core/__init__.py",
     "demo_target": "demo/setup/tools/xpkm"
   }
 }

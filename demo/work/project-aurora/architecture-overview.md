@@ -2,7 +2,7 @@
 type: architecture
 status: current
 created: 2026-11-10 13:38:44
-updated: 2026-12-23
+updated: 2026-12-24 22:46:19
 summary: Project Aurora (UE5) 客户端整体架构总览：模块化 Gameplay 插件隔离、16.6ms 渲染与异步计算预算分配及工具链门禁闭环。
 tags:
   - work

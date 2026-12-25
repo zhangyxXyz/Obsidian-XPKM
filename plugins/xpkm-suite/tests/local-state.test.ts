@@ -46,7 +46,7 @@ test("LocalStateService persists volatile state in @local/obsidian-state.json wi
   });
 
   await svc.load();
-  svc.update({ activeTrack: "life", tocPinned: true });
+  svc.update({ activeTrack: "life", tocPinned: true, todoActiveTab: "memo", composerKind: "memo" });
   svc.setCursor("work/note.md", { line: 42, ch: 8, scrollTop: 320 });
   await svc.flush();
 
@@ -68,6 +68,8 @@ test("LocalStateService persists volatile state in @local/obsidian-state.json wi
   const loaded = await svc2.load();
   assert.equal(loaded.activeTrack, "life");
   assert.equal(loaded.tocPinned, true);
+  assert.equal(loaded.todoActiveTab, "memo");
+  assert.equal(loaded.composerKind, "memo");
   assert.equal(loaded.cursors["work/note.md"]?.line, 42);
 });
 
@@ -95,6 +97,8 @@ test("LocalStateService falls back cleanly to localStorage when @local/ is unava
   });
   const loaded = await svc2.load();
   assert.equal(loaded.todoCalendarCollapsed, true);
+  assert.equal(loaded.todoActiveTab, "all");
+  assert.equal(loaded.composerKind, "todo");
 });
 
 test("LocalStateService overwrites existing state file without ever removing it mid-flight", async () => {

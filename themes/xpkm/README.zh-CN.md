@@ -6,7 +6,7 @@
 
 ![XPKM 主题主封面](screenshot.png)
 
-> 指定主题封面图：[`screenshot.png`](screenshot.png)（`460 KB`，明暗对角分屏展示）。
+[封面](screenshot.png)展示[示例库](../../demo/)中同一篇日记的明暗两种外观。
 
 ---
 
@@ -17,7 +17,8 @@
 | ![日记与侧栏暗色](screenshots/01-diary-timeline-dark.png)<br/>*日记横幅、撕页日历头、彩虹标签与右侧时间轴* | ![日记与侧栏亮色](screenshots/02-diary-timeline-light.png)<br/>*日记与侧栏（亮色模式）* |
 | ![主页看板暗色](screenshots/03-home-dashboard-dark.png)<br/>*XPKM 主页看板与 16 色文件树* | ![主页看板亮色](screenshots/04-home-dashboard-light.png)<br/>*XPKM 主页看板（亮色模式）* |
 | ![动态时间轴暗色](screenshots/05-dynamic-timeline-dark.png)<br/>*连续双栏动态聚合时间轴* | ![动态时间轴亮色](screenshots/06-dynamic-timeline-light.png)<br/>*动态聚合时间轴（亮色模式）* |
-| ![知识排版暗色](screenshots/07-knowledge-editorial-dark.png)<br/>*自定义 Callout 矩阵、代码块与毛玻璃悬浮目录* | ![知识排版亮色](screenshots/08-knowledge-editorial-light.png)<br/>*知识阅读排版（亮色模式）* |
+| ![知识排版暗色](screenshots/07-knowledge-editorial-dark.png)<br/>*自定义 Callout、彩虹标签与悬浮目录* | ![知识排版亮色](screenshots/08-knowledge-editorial-light.png)<br/>*知识阅读排版（亮色模式）* |
+| ![Draw.io 插图暗色](screenshots/09-drawio-dark.png)<br/>*笔记中的 Draw.io 流程图* | ![Draw.io 插图亮色](screenshots/10-drawio-light.png)<br/>*同一组 SVG 随主题切换配色* |
 
 ---
 
@@ -34,6 +35,8 @@
   - 完整自定义 Callout 套件（`cloze`、`kanban`、`ad-kanban`、`hibox`、`infobox`、`bookinfo`、`stickies`、`timeline` 及浮动宽度/网格修饰符）。
   - 图片 `alt` 排版修饰符（`|left`、`|right`、`|center`、`|100%`、`|px`）与按住缩放预览。
   - 内置 `cssclasses` 视图排版：`moc-index`、`gridlist`、`kanban`、`cards`、`zettelkasten`、`list2table`、`noyaml`。
+  - 阅读视图中，`moc-index` 将顶层内部链接列表排成自适应分栏。中文标题下使用默认展开的普通列表。直属子目录写成 `- [子目录](folder/INDEX.md)`，本级单页写成 `- [文章](note.md)`，链接后可保留说明。
+  - `[!example|grid]` 和 `[!example|nowrap]` 从浮动框下方开始。用 `> [!blank|wideTable centerAlign]` 包裹 Markdown 表格即可在阅读和实时预览中铺满并居中。
   - 完善的 `@media print` 打印导出规则与无障碍键盘焦点环。
 
 ---

@@ -1,5 +1,7 @@
 ---
-type: concept
+type: note
+created: YYYY-MM-DD
+source: []
 summary: 一句话说明本页核心主题与检索要点
 updated: YYYY-MM-DD
 status: current

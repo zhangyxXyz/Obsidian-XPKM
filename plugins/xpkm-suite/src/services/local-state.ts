@@ -1,4 +1,4 @@
-import type { RecentFileEntry, TimelineTrack, TodoFilterTab } from "../types.ts";
+import { isTodoFilterTab, type RecentFileEntry, type TimelineTrack, type TodoFilterTab } from "../types.ts";
 
 export interface CursorSnapshot {
   line: number;
@@ -21,6 +21,7 @@ export interface LocalVolatileState {
   todoSelectedDate: string | null;
   todoSelectedWeek: string | null;
   todoActiveTab: TodoFilterTab;
+  composerKind: "todo" | "memo";
   todoActiveTag: string | null;
   todoActiveTags: string[];
   todoTagMatchAll: boolean;
@@ -40,6 +41,7 @@ export const DEFAULT_VOLATILE_STATE: LocalVolatileState = {
   todoSelectedDate: null,
   todoSelectedWeek: null,
   todoActiveTab: "all",
+  composerKind: "todo",
   todoActiveTag: null,
   todoActiveTags: [],
   todoTagMatchAll: false,
@@ -98,15 +100,8 @@ export function sanitizeVolatileState(raw: unknown): LocalVolatileState {
   if (typeof obj.todoSelectedWeek === "string" || obj.todoSelectedWeek === null) {
     base.todoSelectedWeek = obj.todoSelectedWeek;
   }
-  if (
-    obj.todoActiveTab === "all" ||
-    obj.todoActiveTab === "todo" ||
-    obj.todoActiveTab === "doing" ||
-    obj.todoActiveTab === "done" ||
-    obj.todoActiveTab === "summary"
-  ) {
-    base.todoActiveTab = obj.todoActiveTab;
-  }
+  if (isTodoFilterTab(obj.todoActiveTab)) base.todoActiveTab = obj.todoActiveTab;
+  if (obj.composerKind === "memo" || obj.composerKind === "todo") base.composerKind = obj.composerKind;
   if (typeof obj.todoActiveTag === "string" || obj.todoActiveTag === null) {
     base.todoActiveTag = obj.todoActiveTag;
   }

@@ -1,0 +1,575 @@
+#!/usr/bin/env python3
+"""Preview, bootstrap or update XPKM without requiring a model, a database or Obsidian."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlsplit
+
+if sys.version_info < (3, 10):
+    raise SystemExit("XPKM needs Python 3.10+.")
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+SETUP = HERE.parent if HERE.name == "installers" else HERE
+ROOT = SETUP.parent
+TOOLS = next((p for p in (SETUP / "tools/xpkm", ROOT / "engine/xpkm", ROOT)
+              if (p / "xpkm.py").is_file() and (p / "xpkm_core/config.py").is_file()), None)
+if not TOOLS:
+    raise SystemExit("Incomplete XPKM kit. Keep the installer with setup/skills and setup/tools/xpkm or engine/xpkm.")
+sys.path.insert(0, str(TOOLS))
+
+from xpkm_core.config import DEFAULT_CONFIG, load_xpkm_context
+from xpkm_core.directory import ensure_example_entry
+from xpkm_core.example_links import check_example_links
+from xpkm_core.example_paths import example_manifest, example_sources, parse_example_manifest
+from xpkm_core.model_profile import apply_model_profile, load_model_profile
+from xpkm_core.safety import (
+    XpkmError, atomic_write_bytes, is_rel_path_blocked, is_reparse_or_symlink, resolve_safe_vault_path,
+)
+from xpkm_core.yaml_lite import load_yaml_file
+
+HOME = Path.home().resolve()
+CODEX = Path(os.environ.get("CODEX_HOME") or HOME / ".codex").expanduser().resolve()
+CLIENTS = {"agents": HOME / ".agents", "codex": CODEX, "cursor": HOME / ".cursor"}
+SCRIPTS = ("install-xpkm.ps1", "install-xpkm.sh", "install_xpkm.py")
+GUIDES = ("getting-started.md", "usage.md", "troubleshooting.md", "model-access.md",
+          "obsidian-cli.md", "workspace-tools.md", "nas-retrieval.md")
+MODEL_MODES = ("keep", "offline", "local", "remote", "config")
+# A synced @templates folder may also have personal notes and scripts. Only
+# redistribute the public kit. The checkout's setup/templates is authoritative.
+TEMPLATES = (
+    "daily-note-lite.md", "daily-summary.md", "diary.md", "folder-index.md",
+    "note-book.md", "note-knowledge.md", "todo-timeline-entry.md",
+    "note-structured/architecture.md", "note-structured/checklist.md", "note-structured/decision.md",
+    "note-structured/experience.md", "note-structured/sop.md",
+    "scripts/getrandomImage.js", "scripts/getTitleSnippet.js", "scripts/getweather.js",
+)
+
+
+def arguments():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--vault", help="Explicit destination. Defaults to the enclosing vault, then XPKM_ROOT.")
+    parser.add_argument("--init", action="store_true", help="Scaffold a vault. Requires --vault.")
+    parser.add_argument("--dry-run", action="store_true", help="Show planned changes without writing to the vault or user profile.")
+    parser.add_argument("--skip-persist", action="store_true", help="Do not change the default vault.")
+    parser.add_argument("--skip-user", action="store_true", help="Only deploy the vault kit. Do not install user tools or persist a root.")
+    parser.add_argument("--clients", help="Comma-separated skills targets: agents,codex,cursor. Default: agents plus existing copies.")
+    parser.add_argument("--with-openspec", action="store_true", help="Also install the optional OpenSpec bridge skill.")
+    examples = parser.add_mutually_exclusive_group()
+    examples.add_argument("--with-examples", dest="examples", action="store_const", const=True,
+                          help="Install official notes and @example/@attachments/. Keep personal examples in @example/custom/.")
+    examples.add_argument("--without-examples", dest="examples", action="store_const", const=False,
+                          help="Skip examples for this run. Never remove previously installed files.")
+    replace = parser.add_mutually_exclusive_group()
+    replace.add_argument("--overwrite", action="store_true", help="Back up and replace conflicting kit files, including templates.")
+    replace.add_argument("--overwrite-tools", action="store_true",
+                         help="Adopt CLI, installer scripts, skills and agents after backup. Keep existing guides, templates and default vault.")
+    parser.add_argument("--install-obsidian", action="store_true", help="Also merge the bundled frontend into the target vault.")
+    prompts = parser.add_mutually_exclusive_group()
+    prompts.add_argument("--interactive", action="store_true", help="Ask about model access and examples, including when updating.")
+    prompts.add_argument("--non-interactive", action="store_true", help="No prompts. Keep the current selection unless explicitly changed.")
+    parser.add_argument("--model-mode", choices=MODEL_MODES, help="Machine-local selection. 'config' returns to YAML settings.")
+    parser.add_argument("--model-url", help="Loopback base URL for local or trusted HTTPS base URL for remote. No credentials.")
+    parser.add_argument("--embedding-model", help="Embedding model ID, required for remote.")
+    parser.add_argument("--embedding-dim", type=int, help="Positive embedding dimension, required for remote or a custom model.")
+    parser.add_argument("--judge-model", help="Optional reranker model ID. Use none to disable.")
+    args, unknown = parser.parse_known_args()
+    if unknown:  # Never echo an unsupported credential option or its value.
+        parser.error("Unknown argument. See --help. Use dedicated model environment variables for credentials.")
+    if args.vault is not None and not args.vault.strip():
+        parser.error("--vault needs a non-empty directory")
+    if args.init and not args.vault:
+        parser.error("--init needs an explicit --vault")
+    if args.skip_user and (args.clients or args.with_openspec):
+        parser.error("--skip-user cannot be combined with --clients or --with-openspec")
+    if args.overwrite_tools and args.install_obsidian:
+        parser.error("--overwrite-tools preserves local settings. Run --install-obsidian separately to merge frontend settings.")
+    if args.clients is not None:
+        args.clients = {c.strip().lower() for c in args.clients.split(",")}
+        if args.clients - CLIENTS.keys():
+            parser.error("--clients must be a comma-separated subset of agents,codex,cursor")
+    return args
+
+
+def is_vault(root: Path) -> bool:
+    if not root.is_dir():
+        return False
+    if not any(p.name in ("@INDEX.md", "INDEX.md") and p.is_file() for p in root.iterdir()):
+        return False
+    config = root / "@config"
+    return config.is_dir() and any(p.name == "config.yaml" and p.is_file() for p in config.iterdir())
+
+
+def checked(root: Path, path: Path, blocked=()) -> Path:
+    """Disallow linked targets even if they point to another directory within the vault."""
+    rel = path.relative_to(root)
+    resolve_safe_vault_path(root, rel.as_posix(), blocked)
+    current = root
+    for part in rel.parts:
+        current /= part
+        if is_reparse_or_symlink(current):
+            raise ValueError(f"Refusing linked path {current}")
+    if path.is_file() and path.stat().st_nlink > 1:
+        raise ValueError(f"Refusing a file with multiple hard links: {path}")
+    return path
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def encoded(data) -> bytes:
+    return (json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()
+
+
+class Plan:
+    """Only update owned files, with a local baseline and a copy of every replaced file."""
+
+    def __init__(self, vault: Path | None, overwrite: bool, overwrite_tools: bool):
+        self.vault = vault
+        self.overwrite = overwrite
+        self.overwrite_tools = overwrite_tools
+        self.blocked = load_xpkm_context(cli_vault=vault, must_exist=False, skip_model_profile=True).blocked_prefixes if vault else []
+        self.base = self.target(vault / "@local/backups") if vault else checked(HOME, HOME / ".config/xpkm/backups")
+        self.state = self.target(self.base / "install-state.json")
+        self.hashes = json.loads(self.state.read_text(encoding="utf-8")) if self.state.exists() else {}
+        if not isinstance(self.hashes, dict):
+            raise ValueError(f"Invalid installer state {self.state}")
+        self.changes: dict[Path, tuple[bytes | None, bytes]] = {}
+        self.conflicts: list[Path] = []
+
+    def target(self, path: Path) -> Path:
+        if self.vault and path.is_relative_to(self.vault):
+            return checked(self.vault, path, self.blocked)
+        return checked(CODEX if path.is_relative_to(CODEX) else HOME, path)
+
+    def add(self, path: Path, data: bytes, *, kind: str):
+        self.target(path)
+        old = path.read_bytes() if path.exists() else None
+        if kind != "merged":
+            if old is not None and old != data and kind != "example":
+                owned = self.hashes.get(str(path)) == digest(old)
+                if kind == "example-asset" and not owned:
+                    print(f"  KEEP local attachment {path}")
+                    return
+                if kind == "content" and (self.overwrite_tools or not (self.overwrite or owned)):
+                    print(f"  KEEP local file {path}")
+                    return
+                if not owned and not self.overwrite and not (self.overwrite_tools and kind == "tool"):
+                    self.conflicts.append(path)
+                    return
+            self.hashes[str(path)] = digest(data)
+        if old != data:
+            self.changes[path] = (old, data)
+
+    def apply(self, persist: bool, fresh_vault: bool):
+        if any(old is not None for old, _ in self.changes.values()):
+            backup = self.target(self.base / datetime.now().strftime("install-%Y%m%d-%H%M%S-%f"))
+            backup.mkdir(parents=True, exist_ok=False)
+            print(f"[XPKM] Backup: {backup}")
+            records = []
+            for i, (path, (old, new)) in enumerate(self.changes.items()):
+                filename = f"{i:04d}-{path.name}" if old is not None else None
+                if filename:
+                    atomic_write_bytes(backup / filename, old)
+                records.append({"destination": str(path), "original": filename, "installed_sha256": digest(new)})
+            atomic_write_bytes(backup / "manifest.json", encoded(records))
+        written = []
+        try:
+            for path, (old, new) in self.changes.items():
+                self.target(path)
+                if (path.read_bytes() if path.exists() else None) != old:
+                    raise ValueError(f"Destination changed during install: {path}")
+                atomic_write_bytes(path, new)
+                written.append(path)
+            if fresh_vault:
+                run_cli(self.vault, "directories", "--apply")
+                run_cli(self.vault, "home", "--apply")
+            if persist and os.name == "nt":
+                import winreg
+                with winreg.CreateKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+                    winreg.SetValueEx(key, "XPKM_ROOT", 0, winreg.REG_SZ, str(self.vault))
+        except (Exception, KeyboardInterrupt):
+            for path in reversed(written):
+                old, new = self.changes[path]
+                if not path.is_file() or path.read_bytes() != new:
+                    continue
+                if old is None:
+                    path.unlink()
+                else:
+                    atomic_write_bytes(path, old)
+            raise
+
+
+def ask(label: str, default: str = "", *, optional: bool = False) -> str:
+    try:
+        return input(f"{label} [{default}] " if default else f"{label} ").strip() or default
+    except EOFError:
+        if optional:
+            return default
+        raise ValueError("No input. Use --non-interactive for unattended setup.") from None
+
+
+def configure_models(plan: Plan, args):
+    """Keep local privacy YAML intact. Only a deliberate choice creates an override."""
+    details = (args.model_url, args.embedding_model, args.embedding_dim, args.judge_model)
+    has_details = any(v is not None for v in details)
+    if not plan.vault:
+        if args.interactive or args.model_mode not in (None, "keep") or has_details:
+            raise ValueError("Model selection needs --vault <path>.")
+        return
+    profile = plan.target(plan.vault / "@local/models.json")
+    interactive = args.interactive
+    if (not args.non_interactive and not args.overwrite_tools and not args.model_mode and not has_details
+            and sys.stdin and sys.stdin.isatty() and sys.stdout.isatty() and not profile.exists() and not plan.state.exists()):
+        local = plan.target(plan.vault / "@local/config.yaml")
+        settings = (load_yaml_file(local) or {}) if local.is_file() else {}
+        if not any(k in settings for k in ("embedding", "judge")):
+            interactive = True
+    mode = args.model_mode
+    if interactive and not mode:
+        print("\n模型接入只影响本机，安装过程不会联网。各平台的服务与鉴权见 setup/model-access.md。")
+        print("0 沿用现状 keep      1 纯离线 offline（目录与全文）      2 本机 local（回环或隧道）")
+        print("3 远程 remote（向受信任的 HTTPS 服务发送查询和文档分块）   4 使用原 YAML 配置 config")
+        choice = ask("选择编号或模式", "keep").lower()
+        mode = MODEL_MODES[int(choice)] if choice in ("0", "1", "2", "3", "4") else choice
+    mode = mode or "keep"
+    if mode not in MODEL_MODES:
+        raise ValueError("Expected a model mode: keep, offline, local, remote or config.")
+    if has_details and mode not in ("local", "remote"):
+        raise ValueError("Model parameters require --model-mode local or remote.")
+    previous = {}
+    if mode != "config":  # An explicit reset can repair a damaged file without trusting its contents.
+        load_model_profile(plan.vault, previous)
+    if mode == "keep":
+        return
+
+    raw = {"mode": mode}
+    if mode in ("local", "remote"):
+        remote = mode == "remote"
+        defaults = DEFAULT_CONFIG["embedding"]
+
+        def field(value, label, default=""):
+            if value is not None:
+                return value
+            return ask(label, default) if interactive else default
+
+        url = field(args.model_url, "服务基础地址（不含密钥）", "" if remote else defaults["base_url"])
+        model = field(args.embedding_model, "Embedding 模型 ID", "" if remote else defaults["model"])
+        dim_default = str(defaults["dimensions"]) if not remote and model == defaults["model"] else ""
+        dim = field(args.embedding_dim, "向量维度", dim_default)
+        ranker = field(args.judge_model, "精排模型 ID（none 关闭）", "none" if remote else DEFAULT_CONFIG["judge"]["model"])
+        if not url or not model or dim == "":
+            raise ValueError("Provide --model-url, --embedding-model and --embedding-dim. Local custom IDs need their actual dimension.")
+        try:
+            dim = int(dim)
+        except ValueError:
+            raise ValueError("--embedding-dim must be a positive integer.") from None
+        raw.update(base_url=url.rstrip("/"), embedding_model=model, embedding_dim=dim,
+                   judge_model=None if ranker.lower() == "none" else ranker)
+    effective = {}
+    apply_model_profile(raw, effective)
+    if mode in ("local", "remote"):
+        print("[XPKM] 切换服务地址前，请核对并轮换该模式的专用凭据。")
+        if previous["model_mode"] == mode and previous["embedding"]["base_url"] != raw["base_url"]:
+            for section in ("embedding", "judge"):
+                key = effective[section]["api_key_env"]
+                if effective[section]["enabled"] and os.environ.get(key, "").strip():
+                    raise ValueError(f"Endpoint changed. Unset {key} first, then configure credentials for the new service.")
+        if mode == "remote":
+            print(f"[XPKM] 以后索引与检索可能向 {urlsplit(raw['base_url']).netloc} 发送文档分块和查询。")
+            if interactive and ask("信任该服务并授权发送？y/N", "N").lower() not in ("y", "yes", "是"):
+                raise ValueError("未授权远程服务，未应用安装计划。")
+        keys = [effective[k]["api_key_env"] for k in ("embedding", "judge") if effective[k]["enabled"]]
+        print("[XPKM] Optional credential variables: " + ", ".join(keys))
+    print(f"[XPKM] Model mode: {mode} | @local/models.json | setup/model-access.md")
+    plan.add(profile, encoded(raw), kind="merged")
+
+
+def select_examples(plan: Plan, args) -> bool:
+    if args.examples is not None:
+        if args.examples and not plan.vault:
+            raise ValueError("Installing examples requires --vault <path>.")
+        return args.examples
+    if not plan.vault:
+        return False
+    inventory = plan.vault / "setup/examples.json"
+    installed = str(inventory) in plan.hashes
+    # A moved vault may have no machine-local installer records. The old
+    # inventory indicates opt-in only. It never defines what to overwrite.
+    if not installed and not is_rel_path_blocked("setup/examples.json", plan.blocked):
+        if plan.target(inventory).is_file():
+            # A pre-migration target may still list shared @attachments/ files.
+            # Do not read, rename or remove them, even when the vault has moved.
+            parse_example_manifest(inventory.read_bytes(), allow_legacy=True)
+            installed = True
+    first_run = (not args.non_interactive and not args.overwrite_tools and not plan.state.exists()
+                 and sys.stdin and sys.stdin.isatty() and sys.stdout.isatty())
+    if not (args.interactive or first_run):
+        return installed
+    print("\n可选示例包含排版、媒体、日记和 Draw.io 等笔记。配图放在 @example/@attachments/，更新前备份官方同名笔记。")
+    print("自己的示例请放在 @example/custom/。本次跳过不会删除已有文件。")
+    answer = ask("安装或更新 @example？", "Y" if installed else "N", optional=True).lower()
+    if answer not in ("y", "yes", "是", "n", "no", "否"):
+        raise ValueError("Please answer y or n for @example.")
+    return answer in ("y", "yes", "是")
+
+
+def vault_examples(manifest: Path, blocked) -> dict[str, bytes]:
+    """Read only verified public files from another vault, never scan personal folders."""
+    raw = manifest.read_bytes()
+    files = parse_example_manifest(raw)
+    state = checked(ROOT, ROOT / "@local/backups/install-state.json", blocked)
+    if state.is_file():
+        hashes = json.loads(state.read_bytes())
+        if not isinstance(hashes, dict) or hashes.get(str(manifest), digest(raw)) != digest(raw):
+            raise ValueError("Modified setup/examples.json. Run from a clean demo or source checkout.")
+    sources = {}
+    for rel, expected in files.items():
+        path = checked(ROOT, ROOT / rel, blocked)
+        data = path.read_bytes() if path.is_file() else None
+        if data is None or digest(data) != expected:
+            raise ValueError(f"Missing or modified example source: {rel}. Run from a clean demo or source checkout.")
+        sources[rel] = data
+    return sources
+
+
+def link_examples(plan: Plan):
+    # Fresh vault navigation is handled by directories --apply after init.
+    if not is_vault(plan.vault):
+        return
+    paths = [plan.target(plan.vault / name) for name in ("@INDEX.md", "INDEX.md")]
+    indexes = [path for path in paths if path.exists()]
+    if len(indexes) != 1:
+        print("  KEEP both @INDEX.md and INDEX.md. Choose a single root index before adding the example link.")
+        return
+    path = indexes[0]
+    text = path.read_bytes().decode("utf-8")
+    updated = ensure_example_entry(text)
+    if updated != text:
+        plan.add(path, updated.encode("utf-8"), kind="merged")
+
+
+def install_examples(plan: Plan, args, source_policy):
+    if not select_examples(plan, args):
+        return
+    vault = plan.vault
+    manifest = vault / "setup/examples.json"
+    if TOOLS == ROOT / "engine/xpkm" and not is_vault(ROOT):
+        sources = example_sources(SETUP / "examples")
+    else:
+        inventory = checked(ROOT, SETUP / "examples.json", source_policy)
+        if not inventory.is_file():
+            message = "No example pack here. Install with --with-examples from the source checkout or demo."
+            if args.examples or args.interactive:
+                raise ValueError(message)
+            print(f"  SKIP {message}")
+            return
+        if vault == ROOT:
+            # Re-running the in-vault launcher cannot supply pristine replacements.
+            # Never adopt locally edited files as a new baseline.
+            installed = parse_example_manifest(inventory.read_bytes(), allow_legacy=True)
+            if any(rel.startswith("@attachments/") for rel in installed):
+                message = "Legacy example layout. Update with --with-examples from a current checkout or demo."
+                if args.examples or args.interactive:
+                    raise ValueError(message)
+                print(f"  SKIP {message}")
+                return
+            if plan.target(vault / "@example/@INDEX.md").is_file():
+                link_examples(plan)
+            return
+        sources = vault_examples(inventory, source_policy)
+    check_example_links(sources)
+    print("[XPKM] @example: back up official notes before updating. Assets go in @example/@attachments/. "
+          "Preserve @example/custom/ and existing vault attachments.")
+    for rel, data in sources.items():
+        kind = "example-asset" if rel.startswith("@example/@attachments/") else "example"
+        if kind == "example-asset":
+            # Release the former location from kit ownership. Do not inspect,
+            # overwrite or delete the shared image, even on a forced upgrade.
+            plan.hashes.pop(str(vault / rel.removeprefix("@example/")), None)
+        plan.add(vault / rel, data, kind=kind)
+    plan.add(manifest, example_manifest(sources), kind="example")
+    link_examples(plan)
+
+
+def distribute(plan: Plan, args):
+    vault = plan.vault
+    source_policy = load_xpkm_context(cli_vault=ROOT, skip_model_profile=True).blocked_prefixes if is_vault(ROOT) else []
+    install_examples(plan, args, source_policy)
+
+    def copy(src: Path, dst: Path, *, kind="tool"):
+        checked(ROOT, src, source_policy)
+        if src != dst:
+            plan.add(dst, src.read_bytes(), kind=kind)
+        elif not src.is_file():
+            raise ValueError(f"Missing kit file {src}")
+
+    def files(folder: Path, extensions: tuple[str, ...]):
+        checked(ROOT, folder, source_policy)
+        for file in sorted(folder.iterdir()):
+            if file.name.startswith(".") or file.name == "__pycache__" or "sync-conflict" in file.name:
+                continue
+            if file.is_dir():
+                yield from files(file, extensions)
+            elif file.suffix in extensions and file.is_file():
+                yield file
+
+    if vault and vault != ROOT:
+        dest = vault / "setup"
+        # Some migrated vaults kept both launchers. Avoid a stale second entry point.
+        launchers = [d for d in (dest, dest / "installers") if any((d / name).is_file() for name in SCRIPTS)]
+        for folder in launchers or [dest / "installers"]:
+            for name in SCRIPTS:
+                copy(HERE / name, folder / name)
+        for name in ("xpkm.py", "mcp_server.py"):
+            copy(TOOLS / name, dest / "tools/xpkm" / name)
+        for file in files(TOOLS / "xpkm_core", (".py",)):
+            copy(file, dest / "tools/xpkm" / file.relative_to(TOOLS))
+        if (SETUP / "templates").is_dir():
+            templates = SETUP / "templates"
+            pages = files(templates, (".md", ".js"))
+        else:
+            templates = checked(ROOT, ROOT / "@templates", source_policy)
+            pages = (templates / rel for rel in TEMPLATES if (templates / rel).is_file())
+        for file in pages:
+            copy(file, vault / "@templates" / file.relative_to(templates), kind="content")
+        guides = SETUP / "guides"
+        pages = guides.glob("*.md") if guides.is_dir() else (SETUP / name for name in GUIDES)
+        for file in pages:
+            if file.is_file() and file.name not in ("@INDEX.md", "INDEX.md"):
+                copy(file, dest / file.name, kind="content")
+
+    for name in ("xpkm", "openspec-knowledge-bridge"):
+        folder = SETUP / "skills" / name
+        if not (folder / "SKILL.md").is_file():
+            if name == "xpkm" or args.with_openspec:
+                raise ValueError(f"Missing {folder / 'SKILL.md'}")
+            continue
+        targets = [vault / "setup/skills" / name] if vault and vault != ROOT else []
+        if not args.skip_user and (name == "xpkm" or args.with_openspec):
+            for client, home in CLIENTS.items():
+                target = home / "skills" / name
+                if (client in args.clients if args.clients else client == "agents" or (target / "SKILL.md").exists()):
+                    targets.append(target)
+        if not targets:
+            continue
+        for file in files(folder, (".md", ".py", ".yaml", ".yml", ".json", ".sh", ".ps1")):
+            for destination in targets:
+                copy(file, destination / file.relative_to(folder))
+
+    agents = sorted(f for f in (SETUP / "agents").glob("xpkm-*.toml") if "sync-conflict" not in f.name)
+    if not agents:
+        raise ValueError("Missing setup/agents/xpkm-*.toml")
+    for file in agents:
+        if vault and vault != ROOT:
+            copy(file, vault / "setup/agents" / file.name)
+        if not args.skip_user:
+            copy(file, CODEX / "agents" / file.name)
+
+
+def stage_obsidian(plan: Plan):
+    """Let the platform installer merge known JSON in isolation. Never import a workspace or plugin data."""
+    vault = plan.vault
+    suffix = ".ps1" if os.name == "nt" else ".sh"
+    script = next((d / ("install-obsidian" + suffix) for d in (HERE, SETUP / "obsidian")
+                   if (d / ("install-obsidian" + suffix)).is_file()), None)
+    if not script:
+        raise ValueError("Obsidian frontend assets are not in this kit. Run --install-obsidian from a checkout or demo.")
+    checked(ROOT, script, load_xpkm_context(cli_vault=ROOT, skip_model_profile=True).blocked_prefixes if is_vault(ROOT) else [])
+    configs = ("app.json", "core-plugins.json", "appearance.json", "community-plugins.json", "templates.json")
+    destination = vault / ".obsidian"
+    with tempfile.TemporaryDirectory(prefix="xpkm-frontend-") as tmp:
+        obs = Path(tmp) / ".obsidian"
+        obs.mkdir()
+        (Path(tmp) / "@templates").mkdir()
+        previous = {}
+        for name in configs:
+            current = plan.target(destination / name)
+            previous[name] = current.read_bytes() if current.is_file() else None
+            if previous[name] is not None:
+                (obs / name).write_bytes(previous[name])
+        command = (["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-VaultPath", tmp]
+                   if os.name == "nt" else ["bash", str(script), "--vault", tmp])
+        subprocess.run(command, check=True, stdout=subprocess.PIPE)
+        for name in configs:
+            current = destination / name
+            if previous[name] != (current.read_bytes() if current.is_file() else None):
+                raise ValueError(f"Preferences changed while merging {current}. Retry after Obsidian has finished saving.")
+            plan.add(current, (obs / name).read_bytes(), kind="merged")
+        for glob in ("plugins/xpkm-suite/main.js", "plugins/xpkm-suite/manifest.json", "plugins/xpkm-suite/styles.css",
+                     "themes/XPKM/theme.css", "themes/XPKM/manifest.json", "fonts/*.woff2", "snippets/*.css"):
+            for file in obs.glob(glob):
+                plan.add(destination / file.relative_to(obs), file.read_bytes(), kind="frontend")
+
+
+def run_cli(vault: Path, *args):
+    subprocess.run([sys.executable, "-B", str(TOOLS / "xpkm.py"), *args, "--vault", str(vault)], check=True)
+
+
+def main() -> int:
+    args = arguments()
+    vault = Path(args.vault) if args.vault else ROOT if is_vault(ROOT) else None
+    if vault is None and os.environ.get("XPKM_ROOT"):
+        vault = Path(os.environ["XPKM_ROOT"])
+    if vault:
+        vault = vault.expanduser().resolve()
+        if vault == ROOT and (ROOT / "engine/xpkm").is_dir():
+            raise ValueError("The source checkout cannot be the target vault. Use --vault demo or specify a separate directory.")
+        if not args.init and not is_vault(vault):
+            raise ValueError(f"Expected @INDEX.md and @config/config.yaml at {vault}. Use --vault <path> --init for a new vault.")
+    elif args.install_obsidian or args.skip_user:
+        raise ValueError("No vault found. Specify --vault <path>.")
+    fresh_vault = args.init and (not vault.exists() or not any(vault.iterdir()))
+    print(f"[XPKM] {'Preview' if args.dry_run else 'Install'} | {vault or 'user tools only'}")
+    plan = Plan(vault, args.overwrite, args.overwrite_tools)
+    configure_models(plan, args)
+    distribute(plan, args)
+    if args.install_obsidian:
+        stage_obsidian(plan)
+    persist = bool(vault and not args.skip_persist and not args.skip_user and not args.overwrite_tools)
+    if plan.hashes:
+        plan.add(plan.state, encoded(plan.hashes), kind="merged")
+    if persist:
+        plan.add(HOME / ".config/xpkm/root", (str(vault) + "\n").encode(), kind="merged")
+        print(f"  XPKM_ROOT = {vault}")
+    if args.init:
+        print(f"  INIT {vault}")
+    if fresh_vault:
+        print("  INIT directories --apply")
+        print("  INIT home --apply")
+    for path, (old, _) in plan.changes.items():
+        print(f"  {'ADD' if old is None else 'UPDATE'} {path}")
+    for path in plan.conflicts:
+        print(f"  CONFLICT {path}", file=sys.stderr)
+    print(f"[XPKM] {len(plan.changes)} file change(s), {len(plan.conflicts)} conflict(s)")
+    if args.dry_run:
+        return 0
+    if plan.conflicts:
+        raise ValueError("No changes applied. Review conflicts. Use --overwrite-tools for tools only or --overwrite for all kit files.")
+    if args.init:
+        run_cli(vault, "init")
+    plan.apply(persist, fresh_vault)
+    if vault:
+        print("[XPKM] Exclude @local/ from sync. Review @local/config.yaml before indexing.")
+        python = "python" if os.name == "nt" else "python3"
+        print(f'[XPKM] Offline: {python} -B "{vault / "setup/tools/xpkm/xpkm.py"}" --vault "{vault}" query "XPKM" --mode tree')
+        print("[XPKM] Preview directories, then use directories --apply to refresh @INDEX.md.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (XpkmError, OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"[XPKM] {error}", file=sys.stderr)
+        sys.exit(getattr(error, "exit_code", getattr(error, "returncode", 2)))

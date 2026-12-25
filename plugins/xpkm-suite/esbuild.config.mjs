@@ -4,7 +4,8 @@ import process from "node:process";
 import builtins from "node:module";
 
 const prod = process.argv[2] === "production";
-const MAX_BUNDLE_BYTES = 465000; // < 465 KB (12 modules + Native Templater & User-Script Engine + Clock Pill + Domestic Weather)
+// Includes the verified ZIP installer and shared editor service. Web assets stay outside the vault.
+const MAX_BUNDLE_BYTES = 545000;
 const builtinExternals = [
   ...builtins.builtinModules,
   ...builtins.builtinModules.map((m) => `node:${m}`),

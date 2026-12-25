@@ -23,7 +23,7 @@ aliases:
 ## 二、核心决策
 
 1. **二合一为唯一统一个人 Wiki（`XPKM`）**：
-    - 采用四层严格主题归属（`{brain}/{domain}/{topic}/{leaf}.md`），英文目录骨架配合中英混合页面 slug，全库强制标准相对 `.md` 链接（详细规范固化于 [XPKM 知识库维护规范](../../meta/knowledge-conventions.md)）。
+    - 采用最多四段的知识路径（`brain/domain/[topic]/slug.md`），英文目录骨架配合中英混合页面 slug，全库强制标准相对 `.md` 链接（详细规范固化于 [XPKM 知识库维护规范](../../meta/knowledge-conventions.md)）。
 2. **零新增依赖 + 单文件 SQLite 同库装向量**：
     - 不部署独立向量数据库守护进程；在 `@local/wiki.db` 单库内同时维护 `pages`、`pages_fts`、`chunks(embedding)`、`links` 与 `build_meta` 五张表（理论依据对照 [设计数据密集型应用读书笔记](../../study/reading/设计数据密集型应用-读书笔记.md)）。
     - 直连本机 `127.0.0.1:19292` 上的 `qwen3-embedding-4b` 与 `d3-nano` 完成混合精排（算法细节见 [单库混合检索与精排原理](../../study/ai/hybrid-rag-reranking.md)，核心概念定义见 [核心术语对照表](../glossary/core-terminology.md)）。

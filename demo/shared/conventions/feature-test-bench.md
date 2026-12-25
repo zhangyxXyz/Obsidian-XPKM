@@ -1,8 +1,11 @@
 ---
 type: guide
+view-mode: preview
+cssclasses:
+  - noyaml
 status: current
 created: 2026-12-23 13:15:17
-updated: 2026-12-23 23:25:45
+updated: 2026-12-25 17:13:31
 banner: "@attachments/banners/pastel-retro-synth-poolside-collage.jpg"
 banner_y: 0.44
 banner_icon: 🧪
@@ -15,6 +18,8 @@ tags:
 ---
 
 # 多媒体嵌入、图片排版与交互增强综合测试页
+
+可编辑流程图见 [Draw.io 插图与主题切换](../../@example/07-drawio.md)。
 
 本页集中覆盖近期新增与调优的全部交互与渲染特性，可在 **实时预览（Live Preview）** 与 **阅读视图（Reading View）** 间切换对照验收（相关约定见 [Callout 全组件矩阵与六层彩虹大纲样式展示](callout-与彩虹大纲样式展示.md) 与 [跨设备同步与隐私硬阻断策略](cross-device-sync-policy.md)）。
 
@@ -38,19 +43,19 @@ tags:
 
 ### 2.1 居左 `50%` 宽度（`|50%|left`，块级不挤压下方列表）
 
-![混合精排检索流|50%|left](../../@attachments/xpkm-retrieval-flow.svg)
+![混合精排检索流|50%|left](../../@attachments/showcase/xpkm-retrieval-flow.svg)
 
 ### 2.2 居中 `75%` 宽度（`|center|75%`）
 
-![渲染帧图管线|center|75%](../../@attachments/aurora-frame-graph.svg)
+![渲染帧图管线|center|75%](../../@attachments/showcase/aurora-frame-graph.svg)
 
 ### 2.3 居右固定数字像素 `320` + 浅蓝底（`|right|320|diagram`）
 
-![本地推理服务拓扑|right|320|diagram](../../@attachments/local-llm-pipeline.svg)
+![本地推理服务拓扑|right|320|diagram](../../@attachments/showcase/local-llm-pipeline.svg)
 
 ### 2.4 固定小尺寸数字宽度与组合对齐（`|left|180`，同时兼容手动输入 `![[...|left|180]]`）
 
-![读书封面卡片|left|180](../../@attachments/xpkm-book-cover.svg)
+![读书封面卡片|left|180](../../@attachments/showcase/xpkm-book-cover.svg)
 
 ---
 
@@ -95,7 +100,7 @@ tags:
 点击下方任意非 Markdown 纯文本配置或脚本链接（或临时显示 `@config` 目录后在左侧目录树点击），均直接在 Obsidian 标签页内带行号与语法高亮打开，不再弹出系统外部程序提示框：
 
 - **YAML 配置（点击下方链接直开，实时保存生效）**：[点击直开 `@config/config.yaml`](../../@config/config.yaml) · [点击直开 `@config/aliases.yaml`](../../@config/aliases.yaml)
-- **Python / PowerShell / Shell 脚本（点击直开）**：[点击直开 `setup/tools/xpkm/xpkm.py`](../../setup/tools/xpkm/xpkm.py) · [点击直开 `setup/obsidian/install-obsidian.ps1`](../../setup/obsidian/install-obsidian.ps1) · [点击直开 `setup/obsidian/install-obsidian.sh`](../../setup/obsidian/install-obsidian.sh)
+- **Python / PowerShell / Shell 脚本**：[Python CLI](../../setup/tools/xpkm/xpkm.py) · [PowerShell 安装脚本](../../setup/installers/install-obsidian.ps1) · [Shell 安装脚本](../../setup/installers/install-obsidian.sh)
 - **已支持 55+ 纯文本后缀**：`.yaml` / `.yml` / `.toml` / `.json` / `.jsonc` / `.jsonl` / `.ini` / `.conf` / `.cfg` / `.env` / `.xml` / `.csv` / `.txt` / `.log` / `.py` / `.ps1` / `.sh` / `.bat` / `.js` / `.ts` / `.css` / `.sql` / `.cpp` / `.h` / `.cs` / `.hlsl` / `.ush` / `.usf` / `.glsl` / `.uplugin` 等。
 
 ---
@@ -106,4 +111,4 @@ tags:
     - 左侧文件树已默认隐藏 `@local` 与 `@config`（保留 `@attachments`、`@logs`、`@raw`）；
     - 按 `Ctrl + P` 执行 **`XPKM Suite: 切换显示 / 隐藏目录树受控目录 (@local, @config)`** 可一键临时显隐，也可在任意文件夹上 **右键 → 在目录树中隐藏此目录**。
 2. **时间轴 `[!summary]` 左侧日期标签、圆点与竖线连线**：
-    - 打开 [研学轨独立总结时间轴（仅含单条 `[!summary]`）](../../study/diary/INDEX.md)、[工作轨时间轴](../../work/diary/INDEX.md) 或 [私人轨时间轴](../../life/diary/INDEX.md)，均可看到 `[!summary]` 左侧对齐的 `每日总结` 标签、琥珀色 `✨` 圆形节点与贯穿竖线，且 hover 不再出现灰色大外框。
+    - 打开 [研学轨独立总结时间轴（仅含单条 `[!summary]`）](../../study/diary/2026-12/2026-12-23.md)、[工作轨时间轴](../../work/diary/2026-12/2026-12-23.md) 或 [私人轨时间轴](../../life/diary/2026-12/2026-12-23.md)，均可看到 `[!summary]` 左侧对齐的 `每日总结` 标签、琥珀色 `✨` 圆形节点与贯穿竖线，且 hover 不再出现灰色大外框。

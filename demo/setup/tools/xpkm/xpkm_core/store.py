@@ -445,14 +445,14 @@ class WikiStore:
         Fast ~2ms `stat` scan of formal indexable `.md` files:
         - Enforces `blocked_paths` (case-insensitive + realpath symlink/junction escape check).
         - Excludes `exclude_dirs`, `ignore_globs`, `exclude_root_files` (`Home.md`),
-          and exact-case `index_filenames` (`INDEX.md`, without hurting lowercase `index.md` on NTFS!).
+          and exact-case `index_filenames` (`@INDEX.md`, without hurting lowercase `index.md` on NTFS!).
         """
         v_cfg = self.ctx.config.get("vault", {})
         exclude_dirs = v_cfg.get("exclude_dirs", [])
         ignore_globs = v_cfg.get("ignore_globs", [])
         exclude_root = set(v_cfg.get("exclude_root_files", ["Home.md"]))
         excluded_root_reals = build_excluded_root_realpaths(self.ctx.vault_root, exclude_root)
-        index_names_exact = set(v_cfg.get("index_filenames", ["INDEX.md"]))
+        index_names_exact = set(v_cfg.get("index_filenames", ["@INDEX.md"]))
 
         results: list[tuple[Path, str, int, int]] = []
         for fpath, rel_posix in walk_vault_files(

@@ -1,8 +1,9 @@
-"""11-rule deterministic wiki health checker (`xpkm lint`) enforcing realpath 6-layer privacy and cross-plan contracts."""
+"""Deterministic wiki health checks with realpath and blocked-path isolation."""
 
 from __future__ import annotations
 
 import datetime
+import hashlib
 import os
 import posixpath
 import re
@@ -11,12 +12,15 @@ from pathlib import Path
 from typing import Any
 
 from .config import XpkmContext
-from .parser import ParsedPage, parse_markdown_page, resolve_relative_link_target
+from .example_links import check_example_note
+from .example_paths import parse_example_manifest
+from .parser import ParsedPage, expects_fresh_updates, parse_markdown_page, resolve_relative_link_target
 from .safety import (
     clean_realpath,
     exact_dir_filenames,
     is_path_within,
     is_rel_path_blocked,
+    is_reparse_or_symlink,
     is_vault_target_blocked,
     read_text_with_eol,
     real_relative_posix,
@@ -31,7 +35,12 @@ _FORBIDDEN_SLUG_CHARS_RE = re.compile(r"[\s《》〈〉()（）\[\]【】{}「�
 
 _WIN_USER_PATH_RE = re.compile(r"\b[A-Za-z]:\\Users\\(?!(?:Public|Default|All Users|<|\{))[A-Za-z0-9._\-]+\\", re.IGNORECASE)
 _MAC_USER_PATH_RE = re.compile(r"(?<![A-Za-z0-9])/Users/(?!(?:Shared|<|\{))[A-Za-z0-9._\-]+/")
-_LINUX_USER_PATH_RE = re.compile(r"(?<![A-Za-z0-9])/home/(?!(?:<|\{|user/|username/))[A-Za-z0-9._\-]+/")
+# GitLab's container backup directory is fixed. Match other home paths even on the same line.
+_LINUX_USER_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9])/home/(?!(?:<|\{|user/|username/))"
+    r"""(?!git/data/backups(?=$|[/\s`'"),;:，。；：）\]]))"""
+    r"[A-Za-z0-9._\-]+/"
+)
 
 ALL_LINT_RULES = (
     "broken-link",
@@ -44,7 +53,12 @@ ALL_LINT_RULES = (
     "bad-slug",
     "wikilink-unconverted",
     "depth-limit",
-    "hub-unlisted-leaf",
+    "unlinked-index",
+    "example-manifest",
+    "example-missing",
+    "example-modified",
+    "example-location",
+    "example-link",
 )
 
 
@@ -59,6 +73,80 @@ class LintIssue:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def _check_examples(ctx: XpkmContext) -> list[LintIssue]:
+    """Only hash official files. Never read unlisted notes or enter custom/."""
+    root, blocked = ctx.vault_root, ctx.blocked_prefixes
+    manifest = "setup/examples.json"
+    issues: list[LintIssue] = []
+
+    def safe(rel: str) -> bool:
+        if is_rel_path_blocked(rel, blocked):
+            return False
+        path = root
+        for part in rel.split("/"):
+            path /= part
+            if is_reparse_or_symlink(path):
+                return False
+        return not is_vault_target_blocked(root, rel, blocked)
+
+    if not safe("@example") or not safe(manifest):
+        return issues
+    inventory = root / manifest
+    if not inventory.exists():
+        if safe("@example/@INDEX.md") and (root / "@example/@INDEX.md").is_file():
+            issues.append(LintIssue("example-manifest", "warn", manifest, 1,
+                                    "缺少示例清单。个人示例请放在 @example/custom/，从原工程用 --with-examples 安装官方版。"))
+        return issues
+    try:
+        if not inventory.is_file() or inventory.stat().st_nlink != 1:
+            raise ValueError("unsafe example manifest")
+        files = parse_example_manifest(inventory.read_bytes(), allow_legacy=True)
+    except (ValueError, OSError):
+        return [LintIssue("example-manifest", "error", manifest, 1,
+                          "示例清单无效。请从原工程或完整 demo 重新安装示例。")]
+    if any(rel.startswith("@attachments/") for rel in files):
+        return [LintIssue("example-manifest", "warn", manifest, 1,
+                          "旧版示例使用库根附件。请从新版原工程或 demo 用 --with-examples 升级，保留原有附件。")]
+    for rel, expected in files.items():
+        if not safe(rel):
+            continue
+        path = root / rel
+        try:
+            if not path.is_file() or path.stat().st_nlink != 1:
+                raise OSError("missing or linked example")
+            checksum = hashlib.sha256()
+            if rel.lower().endswith(".md"):
+                data = path.read_bytes()
+                checksum.update(data)
+                try:
+                    check_example_note(rel, data, files)
+                except ValueError:
+                    issues.append(LintIssue("example-link", "error", rel, 1,
+                                            "官方示例的属性或引用无效。正文插图、横幅和封面应指向清单内的 @example/@attachments/。"))
+            else:
+                with path.open("rb") as stream:
+                    for chunk in iter(lambda: stream.read(65536), b""):
+                        checksum.update(chunk)
+        except OSError:
+            issues.append(LintIssue("example-missing", "error", rel, 1,
+                                    "官方示例或配图缺失或不可读。请从原工程用 --with-examples 修复。"))
+            continue
+        if checksum.hexdigest() != expected:
+            issues.append(LintIssue("example-modified", "warn", rel, 1,
+                                    "与官方示例清单不一致。需要保留的改动请复制到 @example/custom/，再更新官方版。"))
+
+    for folder, dirs, names in os.walk(root / "@example"):
+        base = Path(folder).relative_to(root)
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d.casefold() != "custom"
+                   and safe((base / d).as_posix())]
+        for name in names:
+            rel = (base / name).as_posix()
+            if not name.startswith(".") and rel not in files and safe(rel):
+                issues.append(LintIssue("example-location", "warn", rel, 1,
+                                        "该文件不在官方清单中。个人示例请放在 @example/custom/。"))
+    return issues
 
 
 def _scan_conflict_artifacts(ctx: XpkmContext) -> list[LintIssue]:
@@ -79,7 +167,7 @@ def _scan_conflict_artifacts(ctx: XpkmContext) -> list[LintIssue]:
         kept_dirs: list[str] = []
         for d in dirnames:
             d_rel = f"{rel_dir}/{d}" if rel_dir else d
-            if d in (".git", "node_modules"):
+            if d in (".git", "node_modules") or d_rel.casefold() == "@example/custom":
                 continue
             if is_vault_target_blocked(ctx.vault_root, d_rel, ctx.blocked_prefixes):
                 continue
@@ -169,7 +257,7 @@ def _scan_conflict_artifacts(ctx: XpkmContext) -> list[LintIssue]:
 def _target_exists_safe(vault_root: Path, rel_posix: str, *, is_dir_link: bool = False, index_names_exact: set[str] | None = None) -> bool:
     """
     Verify link target existence under `vault_root` guarding against symlink escapes outside `vault_root`,
-    and requiring exact-case `INDEX.md` when resolving directory navigation links (`devices/` -> `devices/INDEX.md`).
+    and requiring exact-case `@INDEX.md` when resolving directory navigation links (`devices/` -> `devices/@INDEX.md`).
     """
     if not rel_posix:
         return False
@@ -183,12 +271,12 @@ def _target_exists_safe(vault_root: Path, rel_posix: str, *, is_dir_link: bool =
         parent_real = clean_realpath(parent_dir)
         if not is_path_within(parent_real, root_real) or not parent_dir.is_dir():
             return False
-        idx_names = index_names_exact or {"INDEX.md"}
+        idx_names = index_names_exact or {"@INDEX.md"}
         if candidate.name in idx_names:
-            # Either exact-case `INDEX.md` exists or the directory itself exists as a valid folder link
+            # Either exact-case `@INDEX.md` exists or the directory itself exists as a valid folder link
             return True
         return parent_dir.is_dir()
-    # If target filename is an index filename (`INDEX.md`), enforce exact case on NTFS so lowercase `index.md` cannot impersonate `INDEX.md`!
+    # If target filename is an index filename (`@INDEX.md`), enforce exact case on NTFS so lowercase `index.md` cannot impersonate `@INDEX.md`!
     if index_names_exact and candidate.name in index_names_exact:
         return candidate.name in exact_dir_filenames(candidate.parent) and candidate.is_file()
     return candidate.is_file()
@@ -200,7 +288,7 @@ def run_lint(
     strict: bool = False,
 ) -> dict[str, Any]:
     """
-    Execute all 11 XPKM lint rules in strictly read-only mode with full realpath `blocked_paths` isolation.
+    Execute XPKM lint rules in strictly read-only mode with full realpath `blocked_paths` isolation.
     """
     v_cfg = ctx.config.get("vault", {})
     lint_cfg = ctx.config.get("lint", {})
@@ -212,12 +300,13 @@ def run_lint(
     from .safety import build_excluded_root_realpaths, is_excluded_root_target
 
     excluded_root_reals = build_excluded_root_realpaths(ctx.vault_root, exclude_root)
-    index_names_exact = set(v_cfg.get("index_filenames", ["INDEX.md"]))
+    index_names_exact = set(v_cfg.get("index_filenames", ["@INDEX.md"]))
     stale_after_days = int(lint_cfg.get("stale_after_days", 180))
     max_slug_len = int(lint_cfg.get("max_slug_length", 40))
 
     issues: list[LintIssue] = []
     issues.extend(_scan_conflict_artifacts(ctx))
+    issues.extend(_check_examples(ctx))
 
     parsed_pages: dict[str, ParsedPage] = {}
     raw_texts: dict[str, str] = {}
@@ -246,7 +335,7 @@ def run_lint(
         raw_texts[rel_posix] = text
         parsed_pages[rel_posix] = parse_markdown_page(rel_posix, text, vault_root=ctx.vault_root)
 
-    # Map lowercased page_id -> canonical exact-case page_id on disk (excluding `INDEX.md` exact-case requirement)
+    # Map lowercased page_id -> canonical exact-case page_id on disk (excluding `@INDEX.md` exact-case requirement)
     canonical_case_map: dict[str, str] = {}
     for k in parsed_pages:
         if Path(k).name not in index_names_exact:
@@ -293,7 +382,7 @@ def run_lint(
                 continue
 
             # Layer 4 Privacy: check BOTH logical AND realpath (including parent dir on `devices/` dir links!) BEFORE any existence/anchor read!
-            check_rel_for_block = posixpath.dirname(lk.dst) if (lk.is_dir_link and lk.dst.endswith("/INDEX.md")) else lk.dst
+            check_rel_for_block = posixpath.dirname(lk.dst) if (lk.is_dir_link and lk.dst.endswith("/@INDEX.md")) else lk.dst
             if (lk.dst and is_vault_target_blocked(ctx.vault_root, lk.dst, ctx.blocked_prefixes)) or (
                 check_rel_for_block and is_vault_target_blocked(ctx.vault_root, check_rel_for_block, ctx.blocked_prefixes)
             ):
@@ -303,9 +392,28 @@ def run_lint(
 
             if not lk.is_same_file:
                 if lk.kind == "page":
-                    outgoing_by_src.setdefault(pid, set()).add(canon_dst)
+                    # A strict index is local to one folder. A bare folder URL
+                    # may resolve on disk but is not a portable entry to @INDEX.md.
+                    owner = posixpath.dirname(canon_dst)
+                    if posixpath.basename(canon_dst) in index_names_exact:
+                        owner = posixpath.dirname(owner)
+                    if is_strict and is_index_file and canon_dst != pid and (
+                        lk.is_dir_link or owner != posixpath.dirname(pid)
+                    ):
+                        issues.append(
+                            LintIssue(
+                                rule="unlinked-index",
+                                severity="warn",
+                                page_id=pid,
+                                line=lk.line_no,
+                                target=lk.raw_target,
+                                message="Directory navigation must link a direct note or an immediate child @INDEX.md.",
+                            )
+                        )
+                    else:
+                        outgoing_by_src.setdefault(pid, set()).add(canon_dst)
                     incoming_from.setdefault(canon_dst, set()).add(pid)
-                    if lk.is_dir_link and lk.dst.endswith("/INDEX.md"):
+                    if lk.is_dir_link and lk.dst.endswith("/@INDEX.md"):
                         if not _target_exists_safe(ctx.vault_root, lk.dst, is_dir_link=True, index_names_exact=index_names_exact):
                             issues.append(
                                 LintIssue(
@@ -429,7 +537,7 @@ def run_lint(
                     )
             except ValueError:
                 pass
-        if page.updated and len(page.updated) >= 10:
+        if len(page.updated) >= 10 and expects_fresh_updates(page.page_type, page.status):
             try:
                 upd_dt = datetime.date.fromisoformat(page.updated[:10].replace("/", "-"))
                 age_days = (today - upd_dt).days
@@ -466,18 +574,7 @@ def run_lint(
                 )
             )
 
-        if page.is_hub and not _ENGLISH_KEBAB_RE.match(stem):
-            issues.append(
-                LintIssue(
-                    rule="bad-slug",
-                    severity=slug_sev,
-                    page_id=pid,
-                    line=1,
-                    target=stem,
-                    message=f"Topic Hub filename '{stem}.md' must be pure English lower-kebab-case.",
-                )
-            )
-        elif _FORBIDDEN_SLUG_CHARS_RE.search(stem) or not _MIXED_SLUG_RE.match(stem):
+        if _FORBIDDEN_SLUG_CHARS_RE.search(stem) or not _MIXED_SLUG_RE.match(stem):
             issues.append(
                 LintIssue(
                     rule="bad-slug",
@@ -519,16 +616,40 @@ def run_lint(
                 )
             )
 
-    # Graph & Index Membership Rules (Rule 3 `unindexed-page`, Rule 7 `orphan-page`, Rule 11 `hub-unlisted-leaf`)
+    # Rule 11: every visible knowledge folder, including intermediate folders
+    # and diary months, needs its own @INDEX.md and an explicit link from its parent.
+    if is_strict:
+        required_indexes = {"@INDEX.md"}
+        for pid in parsed_pages:
+            dirs = pid.split("/")[:-1]
+            for depth in range(1, len(dirs) + 1):
+                required_indexes.add("/".join([*dirs[:depth], "@INDEX.md"]))
+        for idx in sorted(required_indexes):
+            if is_vault_target_blocked(ctx.vault_root, idx, ctx.blocked_prefixes):
+                continue
+            parent_idx = posixpath.join(posixpath.dirname(posixpath.dirname(idx)), "@INDEX.md")
+            if idx not in parsed_pages:
+                issues.append(LintIssue(
+                    rule="unlinked-index", severity="warn", page_id=idx, line=1, target=idx,
+                    message=f"Missing directory index {idx!r}.",
+                ))
+            elif idx != parent_idx and parent_idx in parsed_pages and idx not in outgoing_by_src.get(parent_idx, set()):
+                issues.append(LintIssue(
+                    rule="unlinked-index", severity="warn", page_id=idx, line=1, target=parent_idx,
+                    message=f"Directory index is not linked from its parent {parent_idx!r}.",
+                ))
+
     for pid, page in parsed_pages.items():
-        if ("/" not in pid and Path(pid).name in exclude_root) or (Path(pid).name in index_names_exact):
+        if "/" not in pid and Path(pid).name in exclude_root:
             continue
 
-        is_timeline = page.page_type.strip().lower() in ("timeline", "diary")
         segments = pid.split("/")
         parent_dir = posixpath.dirname(pid)
+        if segments[-1] in index_names_exact:
+            continue
 
-        # Rule 7: `orphan-page` — Cross-Plan Contract (a): `type: timeline` is whitelisted!
+        # Rule 7: timelines and daily diary shards are discovered dynamically.
+        is_timeline = page.page_type.strip().lower() in ("timeline", "diary")
         if not is_timeline:
             inc = incoming_from.get(pid, set()) - {pid}
             if not inc:
@@ -538,76 +659,34 @@ def run_lint(
                         severity="warn",
                         page_id=pid,
                         line=1,
-                        message="Orphan page has 0 incoming Markdown links from any page or INDEX.md.",
-                    )
-                )
-
-        # Rule 11 (`strict` only): `hub-unlisted-leaf` — Cross-Plan Contract (a): `type: timeline` is whitelisted!
-        if is_strict and len(segments) == 4 and not is_timeline:
-            hub_id = f"{segments[0]}/{segments[1]}/{segments[2]}.md"
-            hub_out = outgoing_by_src.get(hub_id, set())
-            if hub_id not in parsed_pages or pid not in hub_out:
-                issues.append(
-                    LintIssue(
-                        rule="hub-unlisted-leaf",
-                        severity="warn",
-                        page_id=pid,
-                        line=1,
-                        target=hub_id,
-                        message=f"Topic leaf page {pid!r} is not linked from its Topic Hub {hub_id!r}.",
+                        message="Orphan page has 0 incoming Markdown links from any page or @INDEX.md.",
                     )
                 )
 
         # Rule 3: `unindexed-page`
-        # Spec: `strict` standalone/Hub checks `{domain}/INDEX.md`, leaf checks `{topic}.md`; `compat` checks same-dir `INDEX.md`.
-        # (`diary/` daily timeline shard files `.../diary/.../YYYY-MM-DD.md` with `type: timeline` are aggregated dynamically by `todo-timeline.md`.)
-        if is_timeline and (
+        # Only compat vaults rely on dynamic timeline discovery for diary shards.
+        if not is_strict and is_timeline and (
             diary_dir_name in [s.lower() for s in segments[:-1]]
             or any(pid.lower().startswith(f"{dr}/") for dr in diary_roots_low)
         ):
             continue
         if is_strict:
-            if len(segments) == 4:
-                hub_id = f"{segments[0]}/{segments[1]}/{segments[2]}.md"
-                if hub_id not in parsed_pages or pid not in outgoing_by_src.get(hub_id, set()):
-                    issues.append(
-                        LintIssue(
-                            rule="unindexed-page",
-                            severity="warn",
-                            page_id=pid,
-                            line=1,
-                            target=hub_id,
-                            message=f"Leaf page is not indexed in Topic Hub {hub_id!r}.",
-                        )
+            idx = posixpath.join(parent_dir, "@INDEX.md")
+            if is_vault_target_blocked(ctx.vault_root, idx, ctx.blocked_prefixes):
+                continue
+            if pid not in outgoing_by_src.get(idx, set()):
+                issues.append(
+                    LintIssue(
+                        rule="unindexed-page",
+                        severity="warn",
+                        page_id=pid,
+                        line=1,
+                        target=idx,
+                        message=f"Page is not linked directly from {idx!r}.",
                     )
-            elif len(segments) == 3:
-                dom_idx = f"{segments[0]}/{segments[1]}/INDEX.md"
-                if dom_idx not in parsed_pages or pid not in outgoing_by_src.get(dom_idx, set()):
-                    issues.append(
-                        LintIssue(
-                            rule="unindexed-page",
-                            severity="warn",
-                            page_id=pid,
-                            line=1,
-                            target=dom_idx,
-                            message=f"Page is not listed in domain index {dom_idx!r}.",
-                        )
-                    )
-            elif len(segments) == 2:
-                brain_idx = f"{segments[0]}/INDEX.md"
-                if brain_idx not in parsed_pages or pid not in outgoing_by_src.get(brain_idx, set()):
-                    issues.append(
-                        LintIssue(
-                            rule="unindexed-page",
-                            severity="warn",
-                            page_id=pid,
-                            line=1,
-                            target=brain_idx,
-                            message=f"Page is not listed in {brain_idx!r}.",
-                        )
-                    )
+                )
         else:
-            same_idx = f"{parent_dir}/INDEX.md" if parent_dir else "INDEX.md"
+            same_idx = f"{parent_dir}/@INDEX.md" if parent_dir else "@INDEX.md"
             if same_idx in parsed_pages:
                 if pid not in outgoing_by_src.get(same_idx, set()):
                     issues.append(
@@ -622,7 +701,7 @@ def run_lint(
                     )
             elif "/" in parent_dir:
                 grand_dir = posixpath.dirname(parent_dir)
-                grand_idx = f"{grand_dir}/INDEX.md" if grand_dir else "INDEX.md"
+                grand_idx = f"{grand_dir}/@INDEX.md" if grand_dir else "@INDEX.md"
                 linked_from_parent = any(
                     posixpath.dirname(src) == grand_dir for src in incoming_from.get(pid, set())
                 )

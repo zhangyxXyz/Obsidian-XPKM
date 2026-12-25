@@ -8,6 +8,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+
 from xpkm_core import __version__
 from xpkm_core.config import load_xpkm_context
 from xpkm_core.lint import run_lint
@@ -30,18 +33,18 @@ PROTOCOL_VERSION = "2024-11-05"
 TOOLS_SPEC: list[dict[str, Any]] = [
     {
         "name": "xpkm_query",
-        "description": "Search the XPKM personal wiki using 4-tier hybrid FTS5 + Vector + d3-nano reranking + 1-hop graph neighbors (respecting blocked_paths and excluding type: timeline by default).",
+        "description": "Search XPKM. Auto combines available channels. Use tree for read-only @INDEX.md navigation and Markdown search without models or a database. Verify navigation.candidates with xpkm_read. Respects blocked_paths and excludes timelines by default.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "query": {"type": "string", "description": "Natural-language question or technical identifier"},
                 "brain": {"type": "string"},
-                "domain": {"type": "string"},
+                "domain": {"type": "string", "description": "Domain name or path prefix such as study/graphics/rendering"},
                 "type": {"type": "string", "description": "Pass 'timeline' to search Todo timeline entries"},
                 "status": {"type": "string"},
                 "tag": {"type": "string"},
                 "top_k": {"type": "integer", "minimum": 1, "default": 6},
-                "mode": {"type": "string", "enum": ["auto", "fts", "vec", "hybrid"], "default": "auto"},
+                "mode": {"type": "string", "enum": ["auto", "tree", "fts", "vec", "hybrid"], "default": "auto"},
                 "raw_only": {"type": "boolean", "default": False},
                 "no_sync": {"type": "boolean", "default": False},
             },

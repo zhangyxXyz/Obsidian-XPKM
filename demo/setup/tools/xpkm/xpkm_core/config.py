@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from .model_profile import load_model_profile
 from .safety import (
     BlockedPathError,
     ConfigOrArgError,
@@ -26,6 +27,8 @@ from .safety import (
 )
 from .yaml_lite import YamlParseError, load_yaml_file
 
+
+RESERVED_INDEX_FILENAMES = ("@INDEX.md", "INDEX.md")
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "schema_version": 1,
@@ -49,7 +52,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "setup/obsidian",
         ],
         "exclude_root_files": ["Home.md"],
-        "index_filenames": ["INDEX.md"],
+        "index_filenames": ["@INDEX.md"],
         "ignore_globs": ["*.sync-conflict*", ".fnos*", ".DS_Store", "Thumbs.db"],
     },
     "home": {
@@ -187,14 +190,17 @@ def _read_desktop_fallback_root(home_dir: Path | None = None) -> tuple[str | Non
 def _discover_vault_upward(script_path: Path) -> tuple[Path | None, str | None]:
     """
     Step 4: Upward discovery from `xpkm.py` location (`<vault>/setup/tools/xpkm/xpkm.py`),
-    requiring BOTH exact-case regular file `INDEX.md` AND regular file `@config/config.yaml`.
+    requiring an exact-case navigation file (also accept pre-migration vaults)
+    and a regular `@config/config.yaml`.
     """
     cur = script_path.resolve()
     if cur.is_file():
         cur = cur.parent
     for candidate in [cur, *cur.parents]:
         names = exact_dir_filenames(candidate)
-        if "INDEX.md" in names and "@config" in names and (candidate / "INDEX.md").is_file():
+        if "@config" in names and any(
+            name in names and (candidate / name).is_file() for name in RESERVED_INDEX_FILENAMES
+        ):
             cfg_dir = candidate / "@config"
             if cfg_dir.is_dir() and "config.yaml" in exact_dir_filenames(cfg_dir) and (cfg_dir / "config.yaml").is_file():
                 return (candidate, f"upward:{script_path}")
@@ -215,7 +221,7 @@ def resolve_vault_root(
     1. CLI `--vault <path>`
     2. Process env `XPKM_ROOT`
     3. Desktop fallback: Windows user env `XPKM_ROOT` (`HKCU\\Environment`) / POSIX `~/.config/xpkm/root`
-    4. Script upward discovery (exact `INDEX.md` file + `@config/config.yaml` file)
+    4. Script upward discovery (exact `@INDEX.md` file + `@config/config.yaml` file)
     5. Otherwise exit code 2 (`ConfigOrArgError`) without creating an empty vault.
     """
     environ = os.environ if env is None else env
@@ -564,6 +570,7 @@ def load_xpkm_context(
     allow_desktop_fallback: bool = True,
     home_dir: Path | None = None,
     must_exist: bool = True,
+    skip_model_profile: bool = False,
 ) -> XpkmContext:
     """
     Resolve `vault_root`, deep-merge `@config/config.yaml` + `@local/config.yaml` (Fail-Closed!),
@@ -640,6 +647,8 @@ def load_xpkm_context(
         merged_cfg = deep_merge(merged_cfg, local_data)
 
     _enforce_inference_endpoint_trust(merged_cfg, local_data, shared_data_dict)
+    if not skip_model_profile:  # The installer can repair a malformed profile without running inference.
+        load_model_profile(vault_root, merged_cfg)
 
     blocked_raw = merged_cfg.get("vault", {}).get("blocked_paths", [])
     active_blocked = normalize_blocked_prefixes(blocked_raw)
@@ -651,6 +660,12 @@ def load_xpkm_context(
             active_blocked.append(vb)
 
     merged_cfg.setdefault("vault", {})["blocked_paths"] = active_blocked
+    # Both current and legacy navigation pages stay out of search, even
+    # when an existing vault replaces index_filenames with custom exclusions.
+    index_names = merged_cfg["vault"].get("index_filenames", [])
+    if not isinstance(index_names, list) or any(not isinstance(name, str) for name in index_names):
+        raise ConfigOrArgError("vault.index_filenames must be a list of filenames.")
+    merged_cfg["vault"]["index_filenames"] = list(dict.fromkeys((*RESERVED_INDEX_FILENAMES, *index_names)))
     blocked_hash = compute_blocked_paths_hash(active_blocked)
 
     # Validate `index.db_path` strictly inside `local_dir` (`<vault>/@local/`)!

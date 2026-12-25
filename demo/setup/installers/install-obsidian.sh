@@ -60,8 +60,26 @@ else
   exit 2
 fi
 
+ASSETS="$SCRIPT_DIR"
+BASE_ROOT="$SCRIPT_DIR"
+THEME_SRC="$ASSETS/themes/XPKM"
+TEMPLATES_SRC="$SCRIPT_DIR/templates"
+if [[ "$(basename "$SCRIPT_DIR")" == "installers" ]]; then
+  BASE_ROOT="$(dirname "$SCRIPT_DIR")"
+  ROOT="$(dirname "$BASE_ROOT")"
+  if [[ -d "$BASE_ROOT/obsidian-base" ]]; then
+    ASSETS="$ROOT"
+    THEME_SRC="$ROOT/themes/xpkm"
+    TEMPLATES_SRC="$BASE_ROOT/templates"
+    if [[ ! -f "$ASSETS/plugins/xpkm-suite/main.js" ]]; then ASSETS="$ROOT/demo/.obsidian"; fi
+  else
+    ASSETS="$ROOT/.obsidian"
+    THEME_SRC="$ASSETS/themes/XPKM"
+    TEMPLATES_SRC="$ROOT/@templates"
+  fi
+fi
 for f in manifest.json main.js styles.css; do
-  SRC="$SCRIPT_DIR/plugins/xpkm-suite/$f"
+  SRC="$ASSETS/plugins/xpkm-suite/$f"
   if [[ ! -f "$SRC" ]]; then
     echo "Error: Missing built plugin artifact: $SRC (run 'npm run build' first)" >&2
     exit 1
@@ -105,10 +123,10 @@ mkdir -p \
   "$VAULT_ROOT/@local"
 
 # 3. Copy Theme `XPKM`
-if [[ -d "$SCRIPT_DIR/themes/XPKM" ]]; then
+if [[ -d "$THEME_SRC" && ! "$THEME_SRC" -ef "$OBS_DIR/themes/XPKM" ]]; then
   for f in manifest.json theme.css screenshot.png; do
-    if [[ -f "$SCRIPT_DIR/themes/XPKM/$f" ]]; then
-      cp -f "$SCRIPT_DIR/themes/XPKM/$f" "$OBS_DIR/themes/XPKM/$f"
+    if [[ -f "$THEME_SRC/$f" ]]; then
+      cp -f "$THEME_SRC/$f" "$OBS_DIR/themes/XPKM/$f"
     fi
   done
   echo "  [+] Installed XPKM theme -> .obsidian/themes/XPKM/"
@@ -116,14 +134,18 @@ fi
 
 # 4. Copy Plugin `xpkm-suite`
 for f in manifest.json main.js styles.css; do
-  cp -f "$SCRIPT_DIR/plugins/xpkm-suite/$f" "$OBS_DIR/plugins/xpkm-suite/$f"
+  if [[ ! "$ASSETS/plugins/xpkm-suite/$f" -ef "$OBS_DIR/plugins/xpkm-suite/$f" ]]; then
+    cp -f "$ASSETS/plugins/xpkm-suite/$f" "$OBS_DIR/plugins/xpkm-suite/$f"
+  fi
 done
 echo "  [+] Installed XPKM Suite plugin -> .obsidian/plugins/xpkm-suite/"
 
 # 4.5 Copy bundled `.woff2` vault fonts (`obsidian-base/fonts/*.woff2` -> `.obsidian/fonts/`)
-if [[ -d "$SCRIPT_DIR/obsidian-base/fonts" ]]; then
+FONTS_SRC="$BASE_ROOT/obsidian-base/fonts"
+if [[ ! -d "$FONTS_SRC" ]]; then FONTS_SRC="$ASSETS/fonts"; fi
+if [[ -d "$FONTS_SRC" && ! "$FONTS_SRC" -ef "$OBS_DIR/fonts" ]]; then
   shopt -s nullglob
-  WOFF2_FILES=("$SCRIPT_DIR/obsidian-base/fonts/"*.woff2)
+  WOFF2_FILES=("$FONTS_SRC/"*.woff2)
   shopt -u nullglob
   if [[ ${#WOFF2_FILES[@]} -gt 0 ]]; then
     mkdir -p "$OBS_DIR/fonts"
@@ -164,7 +186,7 @@ if [[ "$INSTALL_COMMUNITY" -eq 1 ]] && command -v curl >/dev/null 2>&1; then
 fi
 
 # 6. Atomically merge & write mandatory JSON baselines
-"$PYTHON_BIN" - "$SCRIPT_DIR" "$VAULT_ROOT" <<'PY'
+"$PYTHON_BIN" - "$BASE_ROOT" "$VAULT_ROOT" "$TEMPLATES_SRC" "$ASSETS" <<'PY'
 import json, os, sys
 
 script_dir, vault_root = sys.argv[1], sys.argv[2]
@@ -229,6 +251,11 @@ if os.path.isdir(snippets_src):
     os.makedirs(snippets_dst, exist_ok=True)
     for sf in glob.glob(os.path.join(snippets_src, "*.css")):
         shutil.copy2(sf, os.path.join(snippets_dst, os.path.basename(sf)))
+else:
+    bundled = os.path.join(sys.argv[4], "snippets", "awesome-brain-manager.css")
+    if os.path.isfile(bundled) and not os.path.samefile(sys.argv[4], obs_dir):
+        os.makedirs(snippets_dst, exist_ok=True)
+        shutil.copy2(bundled, snippets_dst)
 
 appearance = load_json(os.path.join(obs_dir, "appearance.json"), {})
 if os.path.isfile(os.path.join(obs_dir, "themes", "XPKM", "theme.css")):
@@ -243,7 +270,7 @@ save_json_atomic(os.path.join(obs_dir, "appearance.json"), appearance)
 
 # Seed @templates/ & configure templates.json
 import shutil
-src_tpl_dir = os.path.join(script_dir, "templates")
+src_tpl_dir = sys.argv[3]
 dst_tpl_dir = os.path.join(vault_root, "@templates")
 if os.path.isdir(src_tpl_dir) and not os.path.exists(dst_tpl_dir):
     shutil.copytree(src_tpl_dir, dst_tpl_dir)

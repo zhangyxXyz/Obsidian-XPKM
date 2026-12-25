@@ -1,7 +1,8 @@
 import { Modal, Platform, setIcon } from "obsidian";
 import type { XpkmSuiteHost } from "../context.ts";
 import type { XpkmModule } from "../types.ts";
-import { normalizeXpkmQueryJson } from "../utils/module-logic.ts";
+import { assertVaultRealpathBoundary } from "../services/font-loader.ts";
+import { normalizeXpkmQueryJson, selectXpkmScript } from "../utils/module-logic.ts";
 import { runLocalQuickSearch } from "./home-dashboard.ts";
 import { div, el, halt, mkBtn, mountOuterCornerModalClose, on, openGuardedModal, qs, qsa, span, stripNativeModalClose, toast, setTip } from "../utils/ui.ts";
 
@@ -19,31 +20,18 @@ function getVaultBasePath(host: XpkmSuiteHost): string | null {
 }
 
 function resolveXpkmScriptPath(host: XpkmSuiteHost): string | null {
-  if (!Platform.isDesktopApp) return null;
+  const vaultBase = getVaultBasePath(host);
+  if (!vaultBase || !host.cfg.isReady() || host.fc()) return null;
   const fs = require("node:fs") as typeof import("node:fs");
   const path = require("node:path") as typeof import("node:path");
 
-  const override = host.st.getState().cliOverrides.xpkmScriptPath;
-  if (override && fs.existsSync(override)) return path.resolve(override);
-
-  const vaultBase = getVaultBasePath(host);
-  const candidates = vaultBase
-    ? [
-        path.join(vaultBase, "setup", "tools", "xpkm", "xpkm.py"),
-        path.join(vaultBase, "xpkm.py"),
-        path.resolve(vaultBase, "..", "xpkm_lab", "xpkm.py"),
-        "f:\\wiki\\xpkm_lab\\xpkm.py",
-      ]
-    : ["f:\\wiki\\xpkm_lab\\xpkm.py"];
-
-  for (const c of candidates) {
-    try {
-      if (fs.existsSync(c)) return path.resolve(c);
-    } catch {
-      // Ignore inaccessible path
-    }
-  }
-  return null;
+  return selectXpkmScript(
+    vaultBase,
+    host.st.getState().cliOverrides.xpkmScriptPath,
+    path,
+    (file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile() === true,
+    (rel) => assertVaultRealpathBoundary(vaultBase, rel, (p) => host.cfg.isPathBlocked(p)),
+  );
 }
 
 function sanitizeDiagnosticReport(
@@ -140,6 +128,7 @@ class XpkmQueryModal extends Modal {
 
   onOpen(): void {
     const host = this.#h;
+    const canCli = host.canCli();
     const { contentEl, modalEl } = this;
     modalEl.addClass("xpkm-query-modal-shell", "xpkm-query-modal");
     contentEl.empty();
@@ -158,9 +147,10 @@ class XpkmQueryModal extends Modal {
     const pill = div(headBar, "xpkm-qmode-pill");
     const btnQuick = mkBtn(pill, "xpkm-qmode-btn is-quick", "快搜", () => setMode("quick", true));
     const btnAdv = mkBtn(pill, "xpkm-qmode-btn is-adv", "高级", () => setMode("advanced", true));
-    mkBtn(headBar, "xpkm-qspot-cta", "搜索 ↵", () => {
+    if (!canCli) pill.remove();
+    mkBtn(headBar, "xpkm-qspot-cta", canCli ? "搜索 ↵" : "搜索", () => {
       if (this.#m === "advanced") void runAdv();
-      else if (input.value.trim() && openFns[selIdx]) openFns[selIdx]();
+      else if (canCli && input.value.trim() && openFns[selIdx]) openFns[selIdx]();
       else void renderLocalOrRecent("quick");
     });
     span(headBar, "xpkm-qspot-sep");
@@ -179,7 +169,7 @@ class XpkmQueryModal extends Modal {
     const metaRow = div(contentEl, "xpkm-query-meta");
     const metaLbl = span(metaRow, "xpkm-query-meta-lbl");
     const metaTags = div(metaRow, "xpkm-query-meta-tags");
-    for (const eng of ["FTS5", "Vector", "d3-nano"]) {
+    if (canCli) for (const eng of ["FTS5", "Vector", "d3-nano"]) {
       span(metaTags, "xpkm-engine-chip", eng);
     }
 
@@ -192,6 +182,7 @@ class XpkmQueryModal extends Modal {
       ["Tab", "切换模式"],
       ["Esc", "关闭"],
     ] as const) {
+      if (!canCli && k === "Tab") continue;
       const inst = div(footer, "prompt-instruction");
       el(inst, "kbd", "prompt-instruction-command", k);
       span(inst, "", d);
@@ -265,7 +256,7 @@ class XpkmQueryModal extends Modal {
         div(
           resultsEl,
           "xpkm-empty-card",
-          q ? "未匹配到标题/摘要，按 Tab 切换高级检索" : "暂无可展示的可见笔记",
+          !q ? "暂无可展示的可见笔记" : canCli ? "未匹配到标题/摘要，按 Tab 切换高级检索" : "未找到匹配的本地笔记",
         );
         return;
       }
@@ -296,10 +287,8 @@ class XpkmQueryModal extends Modal {
         div(resultsEl, "xpkm-alert-banner is-danger", FC_BANNER);
         return;
       }
-      if (!Platform.isDesktopApp || !host.on("xpkm-bridge")) {
-        metaLbl.setText("");
-        resultsEl.empty();
-        div(resultsEl, "xpkm-alert-banner is-amber", "⚙️ 高级检索需桌面端启用 CLI 桥接；按 Tab 切快搜。");
+      if (!host.canCli()) {
+        setMode("quick", true);
         return;
       }
 
@@ -349,12 +338,12 @@ class XpkmQueryModal extends Modal {
           !host.ref(h.title) &&
           !host.ref(h.section),
       );
-      metaLbl.setText(`深度检索 · ${safeHits.length} 条 (${normalized.mode})`);
+      metaLbl.setText(`深度检索 · ${safeHits.length} 条 (${normalized.directoryBoost ? "fts5+tree" : normalized.mode})`);
 
       if (normalized.lowConfidence) {
         const banner = div(resultsEl, "xpkm-alert-banner is-amber");
         el(banner, "strong", undefined, "⚠️ 低置信度门控提示 (low_confidence)");
-        span(banner, "", "未命中高置信度直接证据，建议浏览各域 INDEX.md。");
+        span(banner, "", "未命中高置信度直接证据，建议浏览各域 @INDEX.md。");
       }
       if (normalized.staleWarning) {
         div(resultsEl, "xpkm-alert-banner is-subtle", "ℹ️ 采用实时兜底快照 (stale_warning)");
@@ -364,10 +353,20 @@ class XpkmQueryModal extends Modal {
           div(resultsEl, "xpkm-alert-banner is-subtle", `⚠️ ${warn}`);
         }
       }
-      if (safeHits.length === 0) {
-        div(resultsEl, "xpkm-empty-card", "未检索到匹配的可见知识块");
-        return;
-      }
+      const showPages = (label: string, pages: { pageId: string; label: string; similarity?: number }[]) => {
+        const safePages = filterNbs(pages);
+        if (!safePages.length) return;
+        const globalBox = div(resultsEl, "xpkm-global-neighbors");
+        span(globalBox, "xpkm-nb-lbl", label);
+        for (const page of safePages) {
+          const tip = page.similarity === undefined ? page.pageId :
+            `${page.pageId} · 查询相似度 ${page.similarity.toFixed(3)}`;
+          mkBtn(globalBox, "xpkm-nb-chip", page.label, () => openGuarded(page.pageId, policyVer), tip);
+        }
+      };
+      if (!safeHits.length) div(resultsEl, "xpkm-empty-card", "未检索到匹配的可见知识块");
+      showPages("目录线索 · 请核对原文", normalized.directoryHints);
+      if (!safeHits.length) return;
 
       safeHits.forEach((hit, idx) => {
         const card = mkHitCard(idx, () => openGuarded(hit.pageId, policyVer, Math.max(0, hit.startLine - 1)));
@@ -403,14 +402,11 @@ class XpkmQueryModal extends Modal {
       });
       syncSelection();
 
-      const safeGlobalNbs = filterNbs(normalized.globalNeighbors1Hop);
-      if (safeGlobalNbs.length > 0) {
-        const globalBox = div(resultsEl, "xpkm-global-neighbors");
-        span(globalBox, "xpkm-nb-lbl", "双向 1-hop 邻页扩展：");
-        for (const nb of safeGlobalNbs) {
-          mkBtn(globalBox, "xpkm-nb-chip", nb.label, () => openGuarded(nb.pageId, policyVer), nb.pageId);
-        }
-      }
+      showPages("双向链接", normalized.globalNeighbors1Hop);
+      const visibleSeeds = new Set(safeHits.map(hit => hit.pageId));
+      const related = normalized.relatedPages.filter(p => visibleSeeds.has(p.via));
+      showPages("同专题推荐", related.filter(p => p.relation === "topic"));
+      showPages("同领域推荐", related.filter(p => p.relation === "domain"));
     };
 
     const setMode = (next: "quick" | "advanced", runNow: boolean) => {
@@ -448,10 +444,10 @@ class XpkmQueryModal extends Modal {
 
     on(input, "keydown", (ev: KeyboardEvent) => {
       if (ev.isComposing) return;
-      if (ev.key === "Tab") {
+      if (canCli && ev.key === "Tab") {
         halt(ev);
         setMode(this.#m === "quick" ? "advanced" : "quick", true);
-      } else if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
+      } else if (canCli && (ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
         halt(ev);
         setMode("advanced", true);
       } else if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
@@ -473,7 +469,7 @@ class XpkmQueryModal extends Modal {
       }
     });
 
-    setMode(this.#m, true);
+    setMode(canCli ? this.#m : "quick", true);
     setTimeout(() => {
       input.focus();
       if (this.#q) input.setSelectionRange(this.#q.length, this.#q.length);
@@ -632,6 +628,9 @@ export class XpkmBridgeModule implements XpkmModule {
     cleanEnv.XPKM_ROOT = vaultBase;
     cleanEnv.PYTHONIOENCODING = "utf-8";
     cleanEnv.PYTHONUTF8 = "1";
+    // The engine lives inside the synced vault. Do not create machine-specific
+    // __pycache__ files next to the managed Python sources on every refresh.
+    cleanEnv.PYTHONDONTWRITEBYTECODE = "1";
 
     const runOnce = (cliArgs: string[]): Promise<CliExecOutcome> =>
       new Promise((resolve) => {
@@ -641,7 +640,7 @@ export class XpkmBridgeModule implements XpkmModule {
           {
             cwd: vaultBase,
             windowsHide: true,
-            timeout: 65000,
+            timeout: subArgs[0] === "index" ? 600_000 : 65_000,
             maxBuffer: 8 * 1024 * 1024,
             signal,
             env: cleanEnv,

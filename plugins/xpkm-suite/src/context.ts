@@ -5,7 +5,7 @@ import type { LocalStateService } from "./services/local-state.ts";
 import type { TemplatePromptUI, TemplateScriptEngine } from "./services/template-engine.ts";
 import type { TimelineStoreService } from "./services/timeline-store.ts";
 
-export type RefreshTopic = "timeline" | "workspace" | "config" | "all";
+export type RefreshTopic = "timeline" | "workspace" | "config" | "indexes" | "all";
 
 export interface XpkmSuiteHost {
   readonly app: App;
@@ -41,6 +41,8 @@ export interface XpkmSuiteHost {
   saveOff(): boolean;
 
   canCli(): boolean;
+  readonly indexRefreshPhase: "directory" | "search" | null;
+  refreshIndexes(): Promise<void>;
   search(initialQuery?: string, initialMode?: "quick" | "advanced"): void;
   cli(cmd: "lint" | "doctor" | "index"): Promise<void>;
 

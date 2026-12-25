@@ -7,6 +7,7 @@ import {
   LEGACY_AD_TYPES,
   buildMarkdownOutline,
   buildPastedImageTarget,
+  pasteLineShift,
   buildTocItems,
   computeCodeSubBlocks,
   createComposerEditorOwner,
@@ -16,6 +17,7 @@ import {
   extractDeclaredViewMode,
   extractEmbedCandidatePaths,
   extractEmbeddedEditorConstructor,
+  fenceWrapIndent,
   findGutterLineAtOffset,
   findInnermostCodeSubBlock,
   findKinsokuGlueRanges,
@@ -24,10 +26,13 @@ import {
   isInsideCodeContext,
   isMocNoteFrontmatter,
   isTimelineFrontmatter,
+  literalTimelineField,
+  measureLeadingIndentCols,
   nextTriStateMarker,
   normalizeBannerFocalPercent,
   normalizeLegacyAdSource,
   normalizeXpkmQueryJson,
+  selectXpkmScript,
   offsetToEditorPos,
   paginateItems,
   buildPaginationTokens,
@@ -37,6 +42,7 @@ import {
   removeRecentFileEntry,
   renameRecentFileEntry,
   resolveAnnualTimelineMetrics,
+  resolveFolderNote,
   resolveTagPaletteClass,
   resolveWorkspacePersistMode,
   sanitizeAttachmentSubfolder,
@@ -110,6 +116,33 @@ test("M6 normalizeLegacyAdSource unindents nested SVG lines and skips ad-*/datav
   assert.equal(shouldSkipCodeblockEnhancement("typescript"), false);
 });
 
+test("M7 discovers only vault CLI scripts unless an external path was explicitly configured", () => {
+  for (const [platform, vault, external] of [
+    [path.posix, "/notes/a vault", "/tools/engine.py"],
+    [path.win32, "C:/notes/a vault", "D:/tools/engine.py"],
+  ] as const) {
+    const bundled = platform.resolve(vault, "setup/tools/xpkm/xpkm.py");
+    const root = platform.resolve(vault, "xpkm.py");
+    const visited: string[] = [];
+    const files = new Set([bundled, root, platform.resolve(external)]);
+    const choose = (custom?: string, blocked?: string) =>
+      selectXpkmScript(vault, custom, platform,
+        file => { visited.push(file); return files.has(file); },
+        rel => { if (rel === blocked) throw new Error("protected"); });
+    assert.equal(choose(external), platform.resolve(external));
+    assert.equal(choose(), bundled);
+    assert.equal(choose("xpkm.py"), root, "relative override uses the active vault");
+    assert.equal(choose(undefined, platform.relative(vault, bundled)), root, "blocked default is skipped");
+    files.delete(bundled);
+    assert.equal(choose(), root);
+    files.delete(root);
+    visited.length = 0;
+    assert.equal(choose("../outside/xpkm.py"), null);
+    assert.deepEqual(visited, [bundled, root], "no machine paths or sibling workspaces probed");
+    assert.equal(selectXpkmScript(null, external, platform, () => true, () => {}), null);
+  }
+});
+
 test("M7 normalizeXpkmQueryJson enforces defense-in-depth blocked_paths filtering on hits and 1-hop neighbors", () => {
   const raw = {
     mode: "hybrid+d3-nano",
@@ -151,6 +184,58 @@ test("M7 normalizeXpkmQueryJson enforces defense-in-depth blocked_paths filterin
     norm.globalNeighbors1Hop.map((n) => n.pageId),
     ["study/ai/rerank.md"],
   );
+  assert.deepEqual(norm.relatedPages, [], "compatible with older engines");
+  assert.deepEqual(norm.directoryHints, []);
+});
+
+test("M7 directory hints stay separate from hits, are private, deduplicated and limited to three", () => {
+  const blocked = (p: string) => p.toLowerCase().startsWith("life/");
+  const candidate = (page_id: string, index_path = ["@INDEX.md", "study/@INDEX.md"]) => ({ page_id, index_path });
+  const navigation = {
+    strategy: "fts5+tree",
+    candidates: [
+      null, "life/plain.md", {}, candidate("Life/secret.md"), candidate("study/unsafe.md", ["life/@INDEX.md"]),
+      candidate("study/../life/foo.md"), candidate("D:/file.md"), candidate("/outside/file.md"),
+      candidate("study/@INDEX.md"), candidate("study/INDEX.md"), candidate("@local/data.md"), candidate("study/a.png"),
+      candidate("study/first.md"), candidate("study\\first.md"), candidate("study/second.md"),
+      candidate("study/third.md"), candidate("study/fourth.md"),
+    ],
+  };
+  const empty = normalizeXpkmQueryJson({ navigation, hits: [] }, blocked);
+  assert.equal(empty.hits.length, 0);
+  assert.equal(empty.directoryBoost, true);
+  assert.deepEqual(empty.directoryHints.map(p => p.pageId), ["study/first.md", "study/second.md", "study/third.md"]);
+  const hits = [{ page_id: "study/first.md", neighbors_1hop: ["study/second.md"] }];
+  const raw = { hits, navigation, neighbors_1hop: ["study/third.md"] };
+  assert.deepEqual(normalizeXpkmQueryJson(raw, blocked).directoryHints, []);
+  const weak = normalizeXpkmQueryJson({ ...raw, low_confidence: true }, blocked);
+  assert.deepEqual(weak.directoryHints, [{ pageId: "study/fourth.md", label: "study/fourth.md" }]);
+  assert.deepEqual(weak.relatedPages, []);
+});
+
+test("M7 separates semantic recommendations from direct evidence and filters hidden seeds and duplicates", () => {
+  const via = "study/graphics/model/pbr.md";
+  const rec = { page_id: "study/graphics/model/light.md", title: "Lighting", relation: "topic", via, similarity: 0.71 };
+  const raw = {
+    hits: [{ page_id: via }, { page_id: "life/source.md" }],
+    neighbors_1hop: [{ page_id: "study/graphics/links.md" }],
+    related_pages: [
+      rec, rec,
+      { ...rec, page_id: "study/graphics/camera.md", relation: "domain", title: "Camera" },
+      { ...rec, page_id: "life/hidden.md" },
+      { ...rec, page_id: "study/hidden-source.md", via: "life/source.md" },
+      { ...rec, page_id: "study/graphics/links.md" },
+      { ...rec, page_id: via },
+      { ...rec, page_id: "study/graphics/extra.md", relation: "other" },
+      { ...rec, page_id: "study/graphics/nan.md", similarity: NaN },
+      null,
+    ],
+  };
+  const blocked = (path: string) => path.startsWith("life/");
+  const result = normalizeXpkmQueryJson(raw, blocked);
+  assert.equal(result.globalNeighbors1Hop.length, 1);
+  assert.deepEqual(result.relatedPages.map(p => [p.relation, p.label]), [["topic", "Lighting"], ["domain", "Camera"]]);
+  assert.deepEqual(normalizeXpkmQueryJson({ ...raw, low_confidence: true }, blocked).relatedPages, []);
 });
 
 test("M9 buildPastedImageTarget & parseImageAltModifiers handle @attachments, custom stems, and |left|100%|px syntax", () => {
@@ -159,12 +244,13 @@ test("M9 buildPastedImageTarget & parseImageAltModifiers handle @attachments, cu
     noteBasename: "Local LLM Gateway",
     ext: "png",
     targetMode: "attachments",
-    timestampCompact: "20261223-013000",
+    sourceName: "Pasted image 20261223013000.png",
+    subfolder: "",
   });
-  assert.equal(res.vaultSavePath, "@attachments/Local-LLM-Gateway-20261223-013000.png");
+  assert.equal(res.vaultSavePath, "@attachments/infra/ai-services/Local LLM Gateway/Local-LLM-Gateway-01.png");
   assert.equal(
     res.markdownEmbed,
-    "![](../../@attachments/Local-LLM-Gateway-20261223-013000.png)",
+    "![](../../@attachments/infra/ai-services/Local%20LLM%20Gateway/Local-LLM-Gateway-01.png)",
   );
 
   const customRes = buildPastedImageTarget({
@@ -172,14 +258,13 @@ test("M9 buildPastedImageTarget & parseImageAltModifiers handle @attachments, cu
     noteBasename: "lumen",
     ext: "png",
     targetMode: "attachments",
-    timestampCompact: "20261223-013000",
     customStem: "Lumen Reflection Benchmark.png",
     altText: "|center|75%",
   });
-  assert.equal(customRes.vaultSavePath, "@attachments/Lumen-Reflection-Benchmark.png");
+  assert.equal(customRes.vaultSavePath, "@attachments/study/graphics/lumen/Lumen-Reflection-Benchmark.png");
   assert.equal(
     customRes.markdownEmbed,
-    "![|center|75%](../../@attachments/Lumen-Reflection-Benchmark.png)",
+    "![|center|75%](../../@attachments/study/graphics/lumen/Lumen-Reflection-Benchmark.png)",
   );
 
   const m1 = parseImageAltModifiers("Engelbart|50%|left", false);
@@ -547,6 +632,11 @@ test("M2 #215 inline code guard strictly skips <code>[timeline357::timeline]</co
   assert.equal(isInsideCodeContext(codeField), true, "<code>[timeline357::timeline]</code> skipped");
   assert.equal(isInsideCodeContext(plainField), false, "Standalone [timeline357::timeline] allowed");
   assert.equal(isInsideCodeContext(null), false);
+  assert.equal(literalTimelineField("timelineN", "timeline"), "[timelineN::timeline]");
+  assert.equal(literalTimelineField("timeline358", "timeline"), "[timeline358::timeline]");
+  assert.equal(literalTimelineField("timeline", "timeline"), "[timeline::timeline]");
+  assert.equal(literalTimelineField("timelineNote", "timeline"), null);
+  assert.equal(literalTimelineField("timelineN", "other"), null);
 });
 
 test("M2 #222 right-sidebar flush-left, #234 single [!] checkbox, and #230 kinsoku glue CSS/logic", () => {
@@ -572,10 +662,15 @@ test("M2 #222 right-sidebar flush-left, #234 single [!] checkbox, and #230 kinso
     assert.ok(!/:has\(/i.test(inner), `styles.css must have 0 :has() inside :is()/:where(), found: ${inner}`);
   }
 
-  // #222: No outer left spine on .xpkm-feed-task / .xpkm-summary-card, tasks & summary tucked inside date capsule, subtasks curved-indented
-  assert.match(css, /\.xpkm-feed-day\s*>\s*\.xpkm-feed-task\s*\{[\s\S]*?border-left:\s*none;/);
+  // #222: Top-level tasks, memos and summaries share the day inset. Only subtasks are indented.
+  const feedTask = css.match(/\.xpkm-feed-day\s*>\s*\.xpkm-feed-task\s*\{([^}]*)\}/)?.[1] ?? "";
+  assert.match(feedTask, /border-left:\s*none;/);
+  assert.doesNotMatch(feedTask, /margin(?:-left|-inline(?:-start)?)?\s*:/);
   assert.ok(!/\.xpkm-feed-day\s*>\s*\.xpkm-summary-card::before/.test(css), "No outer ::before spine on .xpkm-summary-card");
-  assert.match(css, /\.xpkm-feed-day\s*>\s*\.xpkm-summary-card\s*\{[^}]*margin:\s*5px\s+0\s+0\s+6px;/);
+  const feedCards = css.match(/\.xpkm-feed-day\s*>\s*:is\(\.xpkm-memo-card,\s*\.xpkm-summary-card\)\s*\{([^}]*)\}/)?.[1] ?? "";
+  assert.match(feedCards, /margin:\s*5px\s+0\s+0;/);
+  assert.match(feedCards, /padding:\s*9px\s+10px;/);
+  assert.match(feedCards, /border-inline-start-width:\s*3px;/);
   assert.match(css, /\.xpkm-subtask-item::before\s*\{[\s\S]*?border-bottom-left-radius:\s*6px;/, "Child subtasks curved-indented");
 
   // #234: Single crimson [!] checkbox with white vector ! SVG and 0 .xpkm-priority-pill rules
@@ -608,10 +703,151 @@ test("M2 #222 right-sidebar flush-left, #234 single [!] checkbox, and #230 kinso
   );
   assert.deepEqual(
     sliceRanges(
-      "- 外部剪藏一律先隔离在 `@raw/clips/`（标 `untrusted: true`），未经自己消化的草稿暂存 [inbox/ 暂存区](../../inbox/INDEX.md)；",
+      "- 外部剪藏一律先隔离在 `@raw/clips/`（标 `untrusted: true`），未经自己消化的草稿暂存 [inbox/ 暂存区](../../inbox/@INDEX.md)；",
     ),
-    ["e`），", "区](../../inbox/INDEX.md)；"],
+    ["e`），", "区](../../inbox/@INDEX.md)；"],
   );
+});
+
+test("M8 root, Brain and Domain folders prefer @INDEX and retain legacy fallbacks", () => {
+  const paths = new Set(["a/b/b.md", "a/b/@INDEX.md", "a/b.md", "a/b/todo-timeline.md", "a/b/index.md"]);
+  const resolve = (blocked = "") => resolveFolderNote("a\\b/", p => {
+    assert.notEqual(p, blocked);
+    return paths.has(p) ? {} : undefined;
+  }, p => p === blocked)?.path;
+  assert.equal(resolve(), "a/b/@INDEX.md");
+  paths.add("a/b/INDEX.md");
+  assert.equal(resolve(), "a/b/@INDEX.md");
+  paths.delete("a/b/@INDEX.md");
+  assert.equal(resolve(), "a/b/INDEX.md");
+  paths.delete("a/b/INDEX.md");
+  assert.equal(resolve(), "a/b/b.md");
+  paths.delete("a/b/b.md");
+  assert.equal(resolve(), "a/b.md");
+  assert.equal(resolve("a/b.md"), undefined);
+  assert.equal(resolveFolderNote("a/b", () => assert.fail("blocked folder was probed"), () => true), undefined);
+  assert.equal(resolveFolderNote("/", () => ({}), () => false)?.path, "@INDEX.md");
+  assert.equal(resolveFolderNote("study", () => ({}), () => false)?.path, "study/@INDEX.md");
+  assert.equal(resolveFolderNote("", () => ({}), () => false), undefined);
+});
+
+test("M8 a Topic jumps to its exact H2 in the Domain INDEX ahead of any legacy note", () => {
+  const folder = "study/graphics/tiger-book-5th";
+  const index = "study/graphics/@INDEX.md";
+  const heading = (level: number, heading: string, line: number) => ({ level, heading, position: { start: { line } } });
+  const headings = [heading(3, "tiger-book-5th", 9), heading(2, "tiger-book-5th-extra", 18), heading(2, "tiger-book-5th", 25)];
+  const read = (p: string) => p === index ? { headings } : p === folder + ".md" ? {} : undefined;
+  const allow = () => false;
+  assert.deepEqual(resolveFolderNote(folder, read, allow), { path: index, line: 25 });
+  assert.deepEqual(resolveFolderNote(folder, p => p === index ? { headings } : undefined, allow), { path: index, line: 25 });
+  assert.equal(resolveFolderNote(folder, () => assert.fail("blocked Topic"), p => p === folder), undefined);
+  assert.equal(resolveFolderNote(folder, p => {
+    assert.notEqual(p, index);
+    return undefined;
+  }, p => p === index), undefined);
+  headings.pop();
+  assert.deepEqual(resolveFolderNote(folder, read, allow), { path: folder + ".md" });
+  assert.equal(resolveFolderNote(folder, p => p === index ? { headings } : undefined, allow), undefined);
+});
+
+const indexed = (line: number) => ({ position: { start: { line } } });
+const h2 = (line: number, heading: string) => ({ level: 2, heading, ...indexed(line) });
+const article = (line: number, link: string) => ({ link, ...indexed(line) });
+
+test("M8 switches Topics by real list links in a shared translated Domain index", () => {
+  const domain = "study/graphics";
+  const path = domain + "/@INDEX.md";
+  const pages = new Set(["rendering/材质 学习.md", "book/ch1.md", "book/ch2.md", "book-extra/first.md"]);
+  const cache = {
+    headings: [h2(8, "rendering"), h2(12, "图形学入门"), h2(19, "书中知识 / Book"), h2(31, "PBR 与材质"),
+      { ...h2(32, "参考"), level: 3 }, h2(40, "补充资料")],
+    links: [
+      article(14, "book/ch1.md#part-1"), article(15, "book/ch1.md#part-2"),
+      article(16, "rendering/材质%20学习.md"), article(17, "overview.md"),
+      article(21, "./book/ch1.md"), article(22, "book/ch2.md"),
+      article(34, "./%72endering/%E6%9D%90%E8%B4%A8%20学习.md#chapter"),
+      article(41, "book-extra/first.md"),
+    ].reverse(),
+    listItems: [14, 15, 16, 17, 21, 22, 34, 41].map(indexed),
+  };
+  const read = (p: string) => p === path ? cache : pages.has(p.slice(domain.length + 1)) ? {} : undefined;
+  const resolve = (topic: string) => resolveFolderNote(`${domain}/${topic}`, read, () => false);
+  assert.deepEqual(resolve("book"), { path, line: 19 });
+  assert.deepEqual(resolve("rendering"), { path, line: 31 });
+  assert.deepEqual(resolve("book-extra"), { path, line: 40 });
+  assert.deepEqual(resolve("book"), { path, line: 19 });
+});
+
+test("M8 chooses a dedicated list over prose and declines to guess between equal groups", () => {
+  const path = "infra/lab/@INDEX.md";
+  const cache = {
+    headings: [h2(4, "简介"), h2(9, "设备")],
+    links: [article(6, "devices/router.md"), article(11, "devices/router.md")],
+    listItems: [indexed(11)],
+  };
+  const read = (p: string) => p === path ? cache : p === "infra/lab/devices/router.md" ? {} : undefined;
+  const resolve = () => resolveFolderNote("infra/lab/devices", read, () => false);
+  assert.deepEqual(resolve(), { path, line: 9 });
+  cache.listItems.push(indexed(6));
+  assert.equal(resolve(), undefined);
+  cache.links.shift();
+  cache.listItems.length = 0;
+  assert.deepEqual(resolve(), { path, line: 9 });
+});
+
+test("M8 ignores blocked, missing, external, unrelated and non-article targets", () => {
+  const path = "infra/lab/@INDEX.md";
+  const cache = {
+    headings: [h2(4, "设备与 devices"), { ...h2(21, "新章节"), level: 1 }],
+    links: [
+      article(2, "devices/router.md"), article(4, "devices/router.md"),
+      article(6, "devices/secret.md"), article(7, "devices/missing.md"),
+      article(8, "devices/@INDEX.md"), article(9, "devices/extra/a.md"),
+      article(10, "devices/../router.md"), article(11, "https://example.org/devices/router.md"),
+      article(12, "devices/picture.png"), article(13, "../devices/router.md"),
+      article(14, "#devices/router.md"), article(15, "devices-other/router.md"),
+      article(16, "devices/invalid%zz.md"), article(17, "devices/%2e%2e%2frouter.md"),
+      article(22, "devices/router.md"),
+    ],
+  };
+  const read = (p: string) => {
+    assert.notEqual(p, "infra/lab/devices/secret.md");
+    if (p === path) return cache;
+    if (p === "infra/lab/devices/router.md") return {};
+  };
+  assert.equal(resolveFolderNote("infra/lab/devices", read, p => p.endsWith("/secret.md")), undefined);
+});
+
+test("M8 diary folders require an existing date link matching the month, quarter or year", () => {
+  const path = "work/diary/@INDEX.md";
+  for (const period of ["2025-04", "2025-q2", "2025-Q2", "2025"]) {
+    const cache = {
+      headings: [h2(4, period), h2(10, "日记")],
+      links: [article(5, period + "/summary.md"), article(6, period + "/2024-04-05.md"),
+        article(7, period + "/2025-04-31.md"), article(12, period + "/2025-04-05.md")],
+    };
+    const folder = "work/diary/" + period;
+    const read = (p: string) => p === path ? cache : p.startsWith(folder + "/") && !/\/@?INDEX\.md$/.test(p) &&
+      p !== `${folder}/${period}.md` ? {} : undefined;
+    assert.deepEqual(resolveFolderNote(folder, read, () => false), { path, line: 10 });
+    assert.equal(resolveFolderNote(folder, read, p => p.endsWith("/2025-04-05.md")), undefined);
+    cache.links.pop();
+    assert.equal(resolveFolderNote(folder, read, () => false), undefined);
+  }
+});
+
+test("M8 Topic navigation skips system folders, non-period diary folders, exclusions, traversal and deeper paths", () => {
+  for (const folder of ["@example/cards/demo", "work/diary/drafts", "work/diary/2026-14", "setup/skills/xpkm",
+    "work/special/private", "study/../notes", "study/graphics/book/extras"]) {
+    const parent = folder.slice(0, folder.lastIndexOf("/"));
+    const target = resolveFolderNote(folder, p => {
+      assert.notEqual(p, parent + "/@INDEX.md");
+      return undefined;
+    }, () => false, ["setup", "work/Special"]);
+    assert.equal(target, undefined);
+  }
+  assert.equal(resolveFolderNote("@example", p => p === "@example/@INDEX.md" ? {} : undefined,
+    () => false, ["@example"])?.path, "@example/@INDEX.md");
 });
 
 test("M8 extractDeclaredViewMode & isMocNoteFrontmatter handle view-mode / view mode / legacy obsidianUIMode and MOC detection", () => {
@@ -627,11 +863,23 @@ test("M8 extractDeclaredViewMode & isMocNoteFrontmatter handle view-mode / view 
   );
   assert.equal(extractDeclaredViewMode({ type: "concept" }), null);
 
-  assert.equal(isMocNoteFrontmatter(null, "work/INDEX.md"), true);
+  assert.equal(isMocNoteFrontmatter(null, "work/@INDEX.md"), true);
   assert.equal(isMocNoteFrontmatter({ tags: ["moc"] }, "Diary/Diary.md"), true);
   assert.equal(isMocNoteFrontmatter({ tag: "moc kanban" }, "notes/map.md"), true);
   assert.equal(isMocNoteFrontmatter({ cssclasses: ["moc-index", "noyaml"] }, "notes/overview.md"), true);
   assert.equal(isMocNoteFrontmatter({ type: "concept", tags: ["xpkm"] }, "study/ai/rag.md"), false);
+});
+
+test("M6 Live Preview aligns soft wraps with nested Markdown fences without consuming code indentation", () => {
+  const prefix = measureLeadingIndentCols("     ```markdown", 4);
+  assert.equal(prefix, 5);
+  assert.equal(fenceWrapIndent("     - 列表中的长示例", prefix, 4), 5);
+  assert.equal(fenceWrapIndent("       inner()", prefix, 4), 5);
+  assert.equal(fenceWrapIndent("  short prefix", prefix, 4), 2);
+  assert.equal(fenceWrapIndent("", prefix, 4), 0);
+  assert.equal(fenceWrapIndent("    topLevel()", 0, 4), 0);
+  assert.equal(fenceWrapIndent("\t\tvalue", measureLeadingIndentCols(" \t~~~ts", 4), 4), 4);
+  assert.equal(fenceWrapIndent("\ttext", prefix, 2), 2);
 });
 
 test("M6 computeCodeSubBlocks & findInnermostCodeSubBlock detect indented blocks and PowerShell param(...) scope guide", () => {
@@ -664,6 +912,71 @@ test("M6 computeCodeSubBlocks & findInnermostCodeSubBlock detect indented blocks
   assert.equal(findInnermostCodeSubBlock(blocks, 3, new Set([1])), null);
 });
 
+test("M9 only rebases paste offsets after a timestamp-only edit to frontmatter", () => {
+  const added = "---\ncreated: 2026-01-02\nupdated: 2026-01-02 11:22:33\n---\n";
+  const body = "# 保留正文\n选中这一行\n";
+  assert.equal(pasteLineShift(body, added + body, 1), 4);
+  assert.equal(pasteLineShift("", added, 0), 4);
+  assert.equal(pasteLineShift(added + body, added.replace("11:22:33", "12:30:20") + body, 5), 0);
+  assert.equal(pasteLineShift(added + body, added.replace("11:22:33", "12:30:20") + body, 1), undefined);
+  assert.equal(pasteLineShift(body, added + body + "新增内容", 1), undefined);
+  assert.equal(pasteLineShift(body, added.replace("created:", "title:") + body, 1), undefined);
+  assert.equal(pasteLineShift(body, added.replace("created:", "tags:") + body, 1), undefined);
+});
+
+test("M9 mirrors the note path with or without Topic and keeps Markdown links encoded", () => {
+  const base = { targetMode: "attachments", ext: "png", sourceName: "image.png" } as const;
+  const notePath = "study/cs/unreal-engine/实例 A (1) #50% [B].md";
+  const p = buildPastedImageTarget({ ...base, notePath, noteBasename: "实例 A (1) #50% [B]" });
+  assert.equal(p.vaultSavePath, "@attachments/study/cs/unreal-engine/实例 A (1) #50% [B]/实例-A-1-50-B-01.png");
+  assert.equal(p.markdownEmbed, "![](../../../@attachments/study/cs/unreal-engine/实例%20A%20%281%29%20%2350%25%20%5BB%5D/实例-A-1-50-B-01.png)");
+  const diary = buildPastedImageTarget({ ...base, notePath: "work\\diary\\2026-12\\2026-12-25.md", noteBasename: "2026-12-25" });
+  assert.equal(diary.vaultSavePath, "@attachments/work/diary/2026-12/2026-12-25/image-01.png");
+  const home = buildPastedImageTarget({ ...base, notePath: "Home.md", noteBasename: "Home" });
+  assert.equal(home.markdownEmbed, "![](@attachments/Home/Home-01.png)");
+});
+
+test("M9 custom templates, local assets, shared, root and examples have distinct destinations", () => {
+  const note = { notePath: "work/release/test.md", noteBasename: "test", targetMode: "attachments", ext: "png" } as const;
+  assert.equal(buildPastedImageTarget({ ...note, subfolder: "shared" }).folder, "@attachments/shared");
+  assert.equal(buildPastedImageTarget({ ...note, subfolder: "/" }).folder, "@attachments");
+  assert.equal(buildPastedImageTarget({ ...note, targetMode: "local-assets" }).folder, "work/release/assets");
+  assert.equal(buildPastedImageTarget({ ...note, targetMode: "local-assets", subfolder: "{brain}/shots" }).folder, "work/release/assets/work/shots");
+  for (const path of ["@example/test.md", "@example/custom/test.md"]) {
+    assert.equal(buildPastedImageTarget({ ...note, notePath: path }).folder, "@example/custom/@attachments/test");
+  }
+  assert.equal(buildPastedImageTarget({ ...note, notePath: "@example/custom/sub/test.md" }).folder, "@example/custom/@attachments/sub/test");
+});
+
+test("M9 source names, duplicates, screenshots and batch reservations share one numbering rule", () => {
+  const note = { notePath: "study/cs/对象.md", noteBasename: "对象", targetMode: "attachments", ext: "png" } as const;
+  const taken = new Set(["对象-01.png", "对象-03.png", "input.png"]);
+  const plan = (sourceName: string) => buildPastedImageTarget({ ...note, sourceName, taken }).fileName;
+  assert.equal(plan("截图 2026-12-25.png"), "对象-02.png");
+  assert.equal(plan("20261224122005.png"), "对象-04.png");
+  assert.equal(plan("Pasted Image 20260101123456.png"), "对象-05.png");
+  assert.equal(plan("Clipboard.png"), "对象-06.png");
+  assert.equal(plan("battle entry.png"), "battle-entry.png");
+  assert.equal(plan("battle entry.png"), "battle-entry-01.png");
+  assert.equal(plan("Input.png"), "Input-01.png");
+  assert.equal(plan("image.png"), "对象-07.png");
+  const svg = { ...note, sourceName: "画面切换.drawio.svg", ext: "drawio.svg", taken };
+  assert.equal(buildPastedImageTarget(svg).fileName, "画面切换.drawio.svg");
+  assert.equal(buildPastedImageTarget(svg).fileName, "画面切换-01.drawio.svg");
+  assert.equal(buildPastedImageTarget({ ...note, sourceName: "留白示例.jpeg", ext: "jpg" }).fileName, "留白示例.jpg");
+});
+
+test("M9 rejects unsafe paths and limits oversized filenames without splitting supplementary characters", () => {
+  const note = { notePath: "study/cs/test.md", noteBasename: "test", targetMode: "attachments", ext: "png" } as const;
+  assert.throws(() => buildPastedImageTarget({ ...note, ext: "../a/b" }));
+  assert.throws(() => buildPastedImageTarget({ ...note, notePath: "../outside.md", targetMode: "local-assets" }));
+  const target = buildPastedImageTarget({ ...note, subfolder: ".././a\\..\\..\\b", customStem: "..\\../frame | 1.png" });
+  assert.equal(target.vaultSavePath, "@attachments/a/b/frame-1.png");
+  assert.equal(buildPastedImageTarget({ ...note, customStem: "CON.png" }).fileName, "_CON.png");
+  const long = buildPastedImageTarget({ ...note, customStem: "🟣".repeat(120) });
+  assert.equal(long.fileName, "🟣".repeat(60) + ".png");
+});
+
 test("M9 sanitizeAttachmentSubfolder, buildPastedImageTarget subfolder, and parseBannerFrontmatter support subfolders & banners", () => {
   assert.equal(sanitizeAttachmentSubfolder("  @attachments/screenshots/../diagrams/ ", "infra/ai/llm.md"), "screenshots/diagrams");
   assert.equal(sanitizeAttachmentSubfolder("{brain}/captures", "study/graphics/lumen.md"), "study/captures");
@@ -675,7 +988,6 @@ test("M9 sanitizeAttachmentSubfolder, buildPastedImageTarget subfolder, and pars
     ext: "png",
     targetMode: "attachments",
     subfolder: "{brain}/screenshots",
-    timestampCompact: "20261223-203000",
     customStem: "Lumen GI Probe",
   });
   assert.equal(subRes.folder, "@attachments/study/screenshots");
