@@ -126,7 +126,7 @@ python scripts/assemble_demo.py --check   # Verify zero drift between sources an
 
 Pushes and pull requests to `main` run validation, tests and demo assembly checks. [`versions.ini`](versions.ini) sets the bundle and component versions independently.
 
-- Push a matching bundle tag such as `v1.0.1` to publish all components and the demo ZIP.
+- A full release such as `v1.0.1` has one download page with four ZIPs (demo, theme, plugin and engine) and one SHA-256 checksum file.
 - Push a component tag such as `xpkm-suite/v1.0.1` to release just that component.
 - To select several components, [run the workflow manually](https://github.com/zhangyxXyz/Obsidian-XPKM/actions/workflows/release.yml). Set `targets` to `all` or a comma-separated list and choose `check` or `publish`.
 

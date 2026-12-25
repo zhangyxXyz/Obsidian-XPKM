@@ -127,7 +127,7 @@ python scripts/assemble_demo.py --check   # 校验 demo/ 与最新源码构建�
 
 向 `main` 推送或提交 PR 时，工作流会运行仓库校验、测试和示例库组装检查。根目录的 [`versions.ini`](versions.ini) 分别记录总包和各组件的版本。
 
-- 推送与总包版本一致的标签（如 `v1.0.1`），发布所有组件及示例库 ZIP。
+- 全量发布（如 `v1.0.1`）将示例库、主题、插件和引擎的四个 ZIP 及一份 SHA-256 校验文件放在同一个发布页。
 - 推送组件标签（如 `xpkm-suite/v1.0.1`），只发布该组件。
 - 在 [GitHub Actions](https://github.com/zhangyxXyz/Obsidian-XPKM/actions/workflows/release.yml) 手动选择多个组件时，`targets` 可填 `all` 或用逗号分隔的组件名，`mode` 可选 `check` 或 `publish`。
 

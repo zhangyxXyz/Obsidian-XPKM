@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -148,8 +149,9 @@ def upload(name: str, directory: Path) -> None:
     print(f"Uploaded {len(files)} artifact(s) + checksum to draft {item['temp_tag']}", flush=True)
 
 
-def verify_draft_assets(item: dict[str, Any]) -> None:
+def verify_draft_assets(item: dict[str, Any], collect: Path | None = None) -> dict[str, str]:
     repo = os.environ["GITHUB_REPOSITORY"]
+    verified: dict[str, str] = {}
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
         subprocess.check_call(
@@ -163,12 +165,41 @@ def verify_draft_assets(item: dict[str, Any]) -> None:
                 if not line.strip():
                     continue
                 digest, fname = line.split("  ", 1)
+                if Path(fname).name != fname or fname in verified:
+                    raise RuntimeError(f"Invalid or duplicate checksum entry: {fname}")
                 target = tmp_dir / fname
                 if not target.is_file():
                     raise RuntimeError(f"Checksum references missing asset {fname}")
                 actual = hashlib.sha256(target.read_bytes()).hexdigest()
                 if actual != digest:
                     raise RuntimeError(f"Checksum mismatch for {fname}: expected {digest}, got {actual}")
+                verified[fname] = digest
+        assets = {p.name for p in tmp_dir.iterdir() if p.is_file() and p not in manifests}
+        if not verified or assets != verified.keys():
+            raise RuntimeError(f"Incomplete checksum coverage for draft {item['temp_tag']}")
+        if collect is not None:
+            for archive in tmp_dir.glob("*.zip"):
+                if (collect / archive.name).exists():
+                    raise RuntimeError(f"Duplicate archive: {archive.name}")
+                archive.rename(collect / archive.name)
+    return verified
+
+
+def combine_drafts(drafts: dict[str, dict[str, Any]]) -> None:
+    # Keep each component's archive. Raw theme and plugin assets share filenames.
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        expected = {}
+        for name, item in drafts.items():
+            verified = verify_draft_assets(item, directory)
+            prefix = {"bundle": "Obsidian-XPKM-demo-v", "xpkm": "xpkm-theme-"}.get(name, f"{name}-")
+            archive = f"{prefix}{item['version']}.zip"
+            if {f for f in verified if f.endswith(".zip")} != {archive}:
+                raise RuntimeError(f"Expected exactly one archive for {name}: {archive}")
+            expected[archive] = verified[archive]
+        upload("bundle", directory)
+        if verify_draft_assets(drafts["bundle"]) != expected:
+            raise RuntimeError("Merged release differs from verified component archives")
 
 
 def delete_tag_if_exists(tag_name: str) -> None:
@@ -177,15 +208,52 @@ def delete_tag_if_exists(tag_name: str) -> None:
         gh_api(f"git/refs/tags/{tag_name}", "DELETE")
 
 
+def retag_rebuild(drafts: dict[str, dict[str, Any]], previous: str, sha: str) -> None:
+    """Move only the requested release tags, in one push guarded by their exact old objects."""
+    if (os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+            or os.environ.get("GITHUB_REF") != "refs/heads/main"
+            or not re.fullmatch(r"[0-9a-f]{40}", previous)):
+        raise ValueError("A rebuild requires manual dispatch on main and the full previous commit SHA")
+    refs = {f"refs/tags/{item['final_tag']}": item for item in drafts.values()}
+    remote = subprocess.check_output(["git", "ls-remote", "--tags", "origin"], text=True)
+    objects = {ref: oid for oid, ref in (line.split() for line in remote.splitlines())}
+    # Consolidated releases may have no separate component tags.
+    if "bundle" in drafts and set(drafts) == set(load_catalog()) | {"bundle"}:
+        bundle_ref = "refs/tags/" + drafts["bundle"]["final_tag"]
+        refs = {ref: item for ref, item in refs.items() if ref == bundle_ref or ref in objects}
+    leases = []
+    for ref in refs:
+        if objects.get(ref + "^{}", objects.get(ref)) != previous:
+            raise ValueError(f"Unexpected previous commit for {ref}. No tags updated.")
+        leases.append(f"--force-with-lease={ref}:{objects[ref]}")
+    for item in refs.values():
+        subprocess.check_call([
+            "git", "-c", "user.name=github-actions[bot]",
+            "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+            "tag", "-fa", item["final_tag"], "-m", item["title"], sha,
+        ])
+    subprocess.check_call(["git", "push", "--atomic", *leases, "origin", *refs])
+
+
 def finalize(drafts: dict[str, dict[str, Any]]) -> None:
     sha = os.environ["GITHUB_SHA"]
+    previous = os.environ.get("REPUBLISH_FROM")
+    selected = drafts
     # 1. Verify every draft before publishing any of them (atomic all-or-nothing gate)
-    for name, item in drafts.items():
-        verify_draft_assets(item)
-        print(f"Verified checksums for draft {name} ({item['temp_tag']})", flush=True)
+    components = {}
+    if "bundle" in drafts and set(drafts) == set(load_catalog()) | {"bundle"}:
+        combine_drafts(drafts)
+        components = {name: item for name, item in drafts.items() if name != "bundle"}
+        drafts = {"bundle": drafts["bundle"]}
+    else:
+        for name, item in drafts.items():
+            verify_draft_assets(item)
+            print(f"Verified checksums for draft {name} ({item['temp_tag']})", flush=True)
 
     # 2. Ensure final tag exists and publish each draft independently
     existing = {r["tag_name"]: r for r in list_releases()}
+    if previous:
+        retag_rebuild(selected, previous, sha)
     for name, item in drafts.items():
         ftag = item["final_tag"]
         ttag = item["temp_tag"]
@@ -216,6 +284,9 @@ def finalize(drafts: dict[str, dict[str, Any]]) -> None:
         )
         delete_tag_if_exists(ttag)
         print(f"Published release {ftag}", flush=True)
+
+    if components:
+        abort(components)
 
 
 def abort(drafts: dict[str, dict[str, Any]]) -> None:

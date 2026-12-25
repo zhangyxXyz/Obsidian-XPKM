@@ -86,4 +86,6 @@ Default branch is **`main`**. Regular pushes and PRs only run `check` mode (zero
 2. `drafts` creates temporary annotated build tags and unpublished Draft GitHub Releases.
 3. Selected atomic workflows run in parallel, verifying tests and uploading SHA-256 verified archives to their temporary drafts.
 4. `summary` verifies every selected job succeeded.
-5. `publish` atomically verifies checksums and publishes the final release(s); if any job fails, `abort-drafts` removes all temporary drafts and tags so no half-built release is ever exposed.
+5. For all components plus the demo, `publish` downloads and verifies each archive, uploads the four ZIPs with a combined checksum file, checks them again and publishes only the bundle. Partial selections retain individual releases. Failed runs clean up unpublished drafts.
+
+For an explicitly requested same-version rebuild, dispatch `publish` from `main` with the full previous commit SHA in `republish_from`. The workflow checks that every selected tag points to that commit before updating the tags in one atomic push. Leave this field blank for new versions. For a consolidated release with only a bundle tag, rebuild only the tags already present.

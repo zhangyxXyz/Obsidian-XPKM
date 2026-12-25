@@ -55,11 +55,13 @@ The [cover](screenshot.png) shows the same diary entry in dark and light mode in
 
 ### Option 1: Manual Installation
 
-1. Download `manifest.json` and `theme.css` from [GitHub Releases](https://github.com/zhangyxXyz/Obsidian-XPKM/releases) (or copy from [`themes/xpkm/`](https://github.com/zhangyxXyz/Obsidian-XPKM/tree/main/themes/xpkm)) into your vault at:
+1. Download `xpkm-theme-1.0.1.zip` from the [release page](https://github.com/zhangyxXyz/Obsidian-XPKM/releases/latest). Extract it so that `manifest.json` and `theme.css` sit directly in this folder.
    ```text
    <your-vault>/.obsidian/themes/XPKM/
    ```
 2. Open Obsidian **Settings → Appearance → Themes** and select **XPKM**.
+
+For manual installs, Obsidian 1.16.2 uses the theme manifest's `repo` and `screenshot` fields to load the repository README and cover from GitHub. To refresh these fields while keeping custom CSS, replace just the theme manifest and restart Obsidian.
 
 ### Option 2: Automated XPKM Setup
 

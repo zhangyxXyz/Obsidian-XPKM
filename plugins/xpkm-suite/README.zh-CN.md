@@ -152,11 +152,12 @@ M9 默认把图片放进 `@attachments/` 下与笔记同路径的目录，去掉
 
 ### 使用编译产物手动安装
 
-1. 在[发布页](https://github.com/zhangyxXyz/Obsidian-XPKM/releases)的 **XPKM Suite** 条目下下载 `xpkm-suite-1.0.1.zip`。把包内的 `xpkm-suite/` 文件夹解压到库的 `.obsidian/plugins/` 下。确认以下目录直接包含 `manifest.json`、`main.js` 和 `styles.css`。
+1. 在[发布页](https://github.com/zhangyxXyz/Obsidian-XPKM/releases/latest)下载 `xpkm-suite-1.0.1.zip`。把包内的 `xpkm-suite/` 文件夹解压到库的 `.obsidian/plugins/` 下。确认以下目录直接包含 `manifest.json`、`main.js` 和 `styles.css`。
    ```text
    <你的知识库>/.obsidian/plugins/xpkm-suite/
    ```
 2. 打开 Obsidian **设置 → 第三方插件**，刷新列表并启用 **XPKM Suite**。
+3. 在 **设置 → XPKM Suite** 顶部可直接打开中英文使用说明。升级时保留原有的 `data.json`。
 
 ### 一键脚本部署
 

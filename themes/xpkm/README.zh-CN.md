@@ -55,11 +55,13 @@
 
 ### 方式一：手动安装
 
-1. 从 [GitHub Releases](https://github.com/zhangyxXyz/Obsidian-XPKM/releases) 下载（或直接复制 [`themes/xpkm/`](https://github.com/zhangyxXyz/Obsidian-XPKM/tree/main/themes/xpkm) 下的）`manifest.json` 和 `theme.css` 到你的知识库路径：
+1. 从[发布页](https://github.com/zhangyxXyz/Obsidian-XPKM/releases/latest)下载 `xpkm-theme-1.0.1.zip`。解压后，确认下面的目录直接包含 `manifest.json` 和 `theme.css`。
    ```text
    <你的知识库>/.obsidian/themes/XPKM/
    ```
 2. 打开 Obsidian **设置 → 外观 → 主题**，切换选择 **XPKM** 即可生效。
+
+手动安装后，Obsidian 1.16.2 的主题管理页通过清单中的 `repo` 和 `screenshot` 从 GitHub 加载仓库说明与封面。已有自定义 CSS 时，更新这两个字段只需替换主题的 `manifest.json` 并重启 Obsidian。
 
 ### 方式二：一键脚本部署
 

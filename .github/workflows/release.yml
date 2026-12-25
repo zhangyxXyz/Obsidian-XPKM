@@ -25,6 +25,10 @@ on:
         description: 'Also package and publish full Obsidian-XPKM-demo archive (bundle release)'
         type: boolean
         default: false
+      republish_from:
+        description: 'Optional previous commit SHA for a verified same-version rebuild on main'
+        type: string
+        required: false
       cleanup:
         description: 'Delete orphaned temporary drafts and expired Actions artifacts after publication'
         type: boolean
@@ -193,11 +197,12 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          persist-credentials: false
+          persist-credentials: ${{ github.event_name == 'workflow_dispatch' && inputs.republish_from != '' }}
       - name: Verify SHA-256 checksums and publish releases
         env:
           GH_TOKEN: ${{ github.token }}
           DRAFT_TAGS: ${{ needs.drafts.outputs.tags }}
+          REPUBLISH_FROM: ${{ inputs.republish_from }}
         run: python3 scripts/draft_releases.py finalize
 
   cleanup:

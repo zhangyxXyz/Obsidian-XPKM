@@ -356,13 +356,18 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
 
     const hero = div(containerEl, "xpkm-settings-hero");
     const heroText = div(hero, "xpkm-settings-hero-text");
-    div(heroText, "xpkm-settings-title", "XPKM Suite · 单点功能设置");
-    el(
+    div(heroText, "xpkm-settings-title", "XPKM Suite");
+    const subtitle = el(
       heroText,
       "p",
       "xpkm-settings-subtitle",
-      "每项能力均已拆分为独立单点卡片，按需单独开关与展开。隐私策略与模型 API Key 严格保存在本机 @local/ 目录，绝不随 Git 同步泄露。",
+      "展开各项设置以调整功能。请将本机配置和密钥所在的 @local/ 目录排除在同步范围之外。",
     );
+    const docs = "https://github.com/zhangyxXyz/Obsidian-XPKM/blob/main/plugins/xpkm-suite/";
+    for (const [label, page] of [["中文使用说明", "README.zh-CN.md"], ["English", "README.md"]]) {
+      subtitle.appendText(" · ");
+      el(subtitle, "a", "external-link", label, { href: docs + page, target: "_blank", rel: "noopener noreferrer" });
+    }
     const heroActions = div(hero, "xpkm-settings-hero-actions");
     mkBtn(heroActions, "xpkm-micro-btn", "全部展开", () => {
       for (const id of allSectionIds) this.#openSections.add(id);
