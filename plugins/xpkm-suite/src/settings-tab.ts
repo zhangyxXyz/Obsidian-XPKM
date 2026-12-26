@@ -700,15 +700,15 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
       group: "appearance",
       badge: "目录树",
       title: "文件目录树缩进与隐藏管理",
-      desc: "调节左侧目录树层级缩进宽度，并按列表隐藏指定目录、子目录或单个文件。",
-      keywords: "explorer tree hide indent 目录树 缩进 隐藏 @local @config",
+      desc: "开关只控制手动隐藏列表。本机 blocked_paths 指定的目录、文件及其子项始终隐藏。",
+      keywords: "explorer tree hide indent 目录树 缩进 隐藏 @local @config blocked_paths 阻断",
       customToggle: {
         getValue: () => Boolean(s.hideSystemDirsInExplorer),
         onChange: async (v) => {
           s.hideSystemDirsInExplorer = v;
           host.hid();
           await save();
-          toast(v ? "✅ 已启用目录树隐藏规则" : "📂 已恢复显示全部隐藏目录");
+          toast(v ? "✅ 已启用手动隐藏列表" : "📂 已关闭手动隐藏，本机阻断仍生效");
         },
       },
       buildBody: (body) => {
@@ -734,7 +734,7 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
         );
 
         this.#renderEditablePathList(body, {
-          title: "目录树隐藏条目列表（支持目录、子目录、文件与子文件）",
+          title: "手动隐藏列表（随插件设置保存）",
           desc: "可直接修改已有路径、删除或在底部输入与下拉选择路径添加（也可在目录树右键直接隐藏）。",
           items: s.hiddenExplorerDirs ?? [],
           includeFiles: true,

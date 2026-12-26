@@ -28,6 +28,8 @@ python -B setup/tools/xpkm/xpkm.py --vault . status --json
 
 `--json` 供自动化与结果核验。不要将 `status` 或 `doctor` 中的本机路径、端点或限制清单原样复制到共享记录。
 
+每台设备、每个库分别配置 `@local/config.yaml` 中的 `vault.blocked_paths`。`@local/config.company-demo.yaml` 只是示例。在 XPKM 首页和状态栏核对当前库的阻断状态。受阻路径不参与 XPKM 索引和检索，插件会自动隐藏对应文件树条目。手动隐藏只改变外观，不能作为权限依据。XPKM 阻断不限制 Obsidian 原生搜索或其他插件。
+
 ## 从浏览器正文保留来源
 
 [核实正文](source-tracking.md#核对网页正文)后，只有需要保留快照时才执行剪藏。把有权保存的内容写成 UTF-8 `.md` 或 `.markdown`，首行写 `# 文章标题`。在目标库根运行，替换示例路径和地址。

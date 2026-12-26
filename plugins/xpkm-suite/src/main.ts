@@ -22,6 +22,7 @@ import {
   type XpkmSuiteSettings,
 } from "./types.ts";
 import { LocalConfigService, type ConfigResolutionState } from "./services/local-config.ts";
+import { explorerFilter, watchExplorer } from "./utils/explorer-visibility.ts";
 import { LocalStateService, type VaultStateAdapter } from "./services/local-state.ts";
 import { TemplateScriptEngine, type TemplatePromptUI } from "./services/template-engine.ts";
 import { TimelineStoreService, buildDailySummaryDraftLines } from "./services/timeline-store.ts";
@@ -75,7 +76,6 @@ const CONFIG_WATCH_PATHS = new Set([
   "_local/config.yaml",
   "_config/config.yaml",
 ]);
-const HIDDEN_DIRS_STYLE_ID = "xpkm-hidden-explorer-dirs";
 
 function isDesktopSymlinkBlocked(
   app: XpkmSuitePlugin["app"],
@@ -140,6 +140,7 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
   #rdy: Promise<void> = Promise.resolve();
   #blkCache = new Map<string, boolean>();
   #blkPolicyVer = -1;
+  #trees?: Map<HTMLElement, { doc: Document; stop: () => void }> = new Map();
 
   clearBlockedPathCache(): void {
     this.#blkCache.clear();
@@ -228,6 +229,10 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
     const firstFrameFonts = this.#fl.sync(true);
 
     this.cfg = new LocalConfigService(this.app, notify);
+    this.register(this.cfg.onChange(() => this.hid()));
+    this.registerEvent(this.app.workspace.on("layout-change", () => this.#syncTrees()));
+    this.app.workspace.onLayoutReady(() => this.#syncTrees());
+    this.#syncTrees();
     this.st = new LocalStateService({
       adapter: baseAdapter,
       vaultName: this.app.vault.getName(),
@@ -383,7 +388,6 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
       }
       if (!this.settings.enableVaultFonts) this.#fl.unmount();
       this.ind();
-      this.hid();
       await Promise.all([
         this.cfg.reload(true),
         this.st.load(),
@@ -441,9 +445,10 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
     this.#loaded.clear();
     this.#ls.clear();
     this.clearBlockedPathCache();
+    this.#trees?.forEach(tree => tree.stop());
+    this.#trees = undefined;
     if (typeof document !== "undefined") {
       document.body?.style.removeProperty("--xpkm-tree-indent");
-      document.getElementById(HIDDEN_DIRS_STYLE_ID)?.remove();
     }
     this.#fl?.dispose();
     void this.st?.flush();
@@ -479,31 +484,22 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
   }
 
   hid(): void {
-    if (typeof document === "undefined" || !document.head) return;
-    const existing = document.getElementById(HIDDEN_DIRS_STYLE_ID) as HTMLStyleElement | null;
-    const dirs = (this.settings.hiddenExplorerDirs ?? [])
-      .map((d) => normalizeVaultPath(d).replace(/^\/+|\/+$/g, "").trim())
-      .filter(Boolean);
-    if (!this.settings.hideSystemDirsInExplorer || dirs.length === 0) {
-      existing?.remove();
-      return;
+    this.#syncTrees(true);
+  }
+
+  #syncTrees(refresh = false): void {
+    if (!this.#trees) return;
+    const roots = new Set(this.app.workspace.getLeavesOfType("file-explorer").map(leaf => leaf.view.containerEl));
+    for (const [root, tree] of this.#trees) {
+      if (!refresh && roots.has(root) && root.ownerDocument === tree.doc) continue;
+      tree.stop();
+      this.#trees.delete(root);
     }
-    const rules = dirs
-      .map((p) => {
-        const esc = p.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-        return [
-          `.nav-folder:has(> .nav-folder-title[data-path="${esc}"])`,
-          `.nav-file:has(> .nav-file-title[data-path="${esc}"])`,
-          `.nav-folder-title[data-path="${esc}"]`,
-          `.nav-folder-title[data-path="${esc}"] + .nav-folder-children`,
-          `.nav-file-title[data-path="${esc}"]`,
-        ].join(",\n") + " { display: none !important; }";
-      })
-      .join("\n");
-    const styleEl = existing ?? document.createElement("style");
-    styleEl.id = HIDDEN_DIRS_STYLE_ID;
-    styleEl.textContent = rules;
-    if (!existing) document.head.appendChild(styleEl);
+    if (roots.size === this.#trees.size) return;
+    const hide = explorerFilter(this.cfg, this.settings.hideSystemDirsInExplorer ? this.settings.hiddenExplorerDirs : []);
+    for (const root of roots) {
+      if (!this.#trees.has(root)) this.#trees.set(root, { doc: root.ownerDocument, stop: watchExplorer(root, hide) });
+    }
   }
 
   async impBg(fileName: string, data: ArrayBuffer): Promise<string> {
@@ -623,8 +619,8 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
       await this.save();
       toast(
         this.settings.hideSystemDirsInExplorer
-          ? `👁️ 已在目录树隐藏：${this.settings.hiddenExplorerDirs.join(", ") || "无"}`
-          : "📂 已临时显示全部受控目录 (@local, @config)",
+          ? "👁️ 已启用手动隐藏列表"
+          : "📂 已关闭手动隐藏，本机阻断仍生效",
       );
     });
     cmd(

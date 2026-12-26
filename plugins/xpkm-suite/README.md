@@ -99,7 +99,13 @@ Exclude `@INDEX.md`, `/Home.md` and `@local` from sync. Each device builds navig
 
 With M7 and M8 enabled on desktop, the plugin waits for about 12 idle seconds after opening the vault or editing notes. It runs `index --incremental --no-embed` to maintain full-text search and links in `@local/wiki.db` without calling a model. Before running the engine in `setup/tools/xpkm` automatically, the plugin verifies it against the bundled checksum or the local Setup receipt. Use **Refresh indexes** for vectors. You can disable automatic maintenance and double-click navigation separately in Editor QoL.
 
-On auto-generated pages, remove `xpkm-local: true` from the frontmatter before editing only link labels or ordering. The next rebuild otherwise uses the titles and order from local files. To keep a custom `Home.md`, replace the generated notice below the title.
+Each refresh rebuilds folder links and their order even if you remove `xpkm-local: true`. To keep a custom `Home.md`, replace the generated notice below the title.
+
+### File explorer and blocked paths
+
+Set `vault.blocked_paths` in `@local/config.yaml` separately for each vault on each device. `@local/config.company-demo.yaml` is an example only. The dashboard and status bar reflect the active vault’s effective policy.
+
+XPKM skips blocked paths during indexing and search. The plugin also hides those files and folders in the explorer, even when manual hiding is off. Manual hiding only changes the view. Hidden items can still appear in Obsidian’s native search and other plugins. Use filesystem permissions or sync exclusions to control access to the files themselves.
 
 ### Desktop advanced search (M7)
 
@@ -113,7 +119,7 @@ When vectors are unavailable, the engine can use the `@INDEX.md` hierarchy to ra
 
 1. **Native Dynamic Template & User-Script Engine (`TemplateScriptEngine`)**: Evaluates `<% tp.* %>` dynamic templates (Moment-style date formatting, prompts, suggesters, cursor placement) and custom scripts under `@templates/scripts/` without requiring Templater.
 2. **Zero-Install Vault Font Loader (`VaultFontLoader`)**: Dynamically resolves `.obsidian/fonts/*.woff2` on first frame via `adapter.getResourcePath()` (`local(...)` priority + `woff2` fallback) with desktop symlink realpath boundary checks.
-3. **Fail-Closed Privacy Isolation (`LocalConfigService`)**: Reads `@local/config.yaml` (`blocked_paths`) and hides sensitive folders across Home Dashboard, Todo tracks, Recent Files, Quick Search, Link Copy, and CLI Bridge; fails closed conservatively if YAML syntax is malformed.
+3. **Local privacy policy (`LocalConfigService`)** applies the current vault’s rules to the file explorer, dashboard, task lists, recent files, quick search, link copying and CLI bridge. Malformed YAML blocks access through XPKM until corrected.
 4. **Machine-Local Volatile State (`LocalStateService`)**: Writes high-churn UI state (cursor/scroll offsets, active track, calendar collapse, TOC pin, recent file list) to `@local/obsidian-state.json` instead of `.obsidian/plugins/xpkm-suite/data.json`, preventing multi-device sync conflicts.
 5. **Unified Timeline Store (`TimelineStoreService`)**: Supports both single-file timelines and sharded daily diary trees (`work/diary/YYYY-MM/YYYY-MM-DD.md`), indented subtask fingerprint writebacks, and yearly archive rollups.
    Diary parsing respects section tags and local timestamp tags. Plain bullets with text still count as tasks under `#todo`.

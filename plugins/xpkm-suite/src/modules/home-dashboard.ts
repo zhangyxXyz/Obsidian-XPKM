@@ -7,6 +7,7 @@ import {
   setIcon,
 } from "obsidian";
 import type { XpkmSuiteHost } from "../context.ts";
+import { privacyStatus } from "../services/local-config.ts";
 import {
   VIEW_TYPE_HOME,
   type TimelineTrack,
@@ -670,10 +671,12 @@ export class XpkmHomeView extends ItemView {
     el(titleGroup, "h1", "xpkm-hero-title", this.app.vault.getName() || "XPKM 个人知识工作台");
 
     const heroMeta = div(heroTop, "xpkm-hero-meta");
-    if (configState.blockedPaths.length > 0) {
-      span(heroMeta, "xpkm-badge is-shield", `🔒 隐私隔离生效 (${configState.blockedPaths.length})`);
-    } else if (!configState.failClosed) {
-      span(heroMeta, "xpkm-badge is-clean", "🛡️ 全域知识视图");
+    if (!configState.failClosed) {
+      const ready = host.cfg.isReady();
+      const open = ready && !configState.blockedPaths.length;
+      const badge = span(heroMeta, open ? "xpkm-badge is-clean" : "xpkm-badge is-shield",
+        open ? "🛡️ 全域知识视图" : `🔒 ${privacyStatus(configState, ready)}`);
+      setTip(badge, "按当前库生效的 vault.blocked_paths 统计。本机配置在 @local/config.yaml。手动隐藏文件夹只改变显示。");
     }
 
     mkIconBtn(heroMeta, "xpkm-icon-btn", "calendar-days", "月历与时间轴统计侧栏", () =>

@@ -798,6 +798,13 @@ async function readVaultConfigPair(
   ];
 }
 
+/** Both badges describe this vault's effective policy, never its presentation settings. */
+export function privacyStatus(state: Pick<ConfigResolutionState, "blockedPaths" | "failClosed">, ready: boolean): string {
+  if (!ready) return "核对阻断中";
+  if (state.failClosed) return "配置异常，已阻断";
+  return state.blockedPaths.length ? `已阻断 ${state.blockedPaths.length} 项` : "全域";
+}
+
 const INIT_CONFIG_STATE: ConfigResolutionState = {
   blockedPaths: [],
   excludeDirs: [...DEFAULT_EXCLUDED_SYSTEM_DIRS],

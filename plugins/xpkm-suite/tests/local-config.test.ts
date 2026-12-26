@@ -4,9 +4,20 @@ import {
   LocalConfigService,
   isPathBlockedByState,
   parseXpkmConfigYaml,
+  privacyStatus,
   resolveVaultConfigs,
   YamlConfigSyntaxError,
 } from "../src/services/local-config.ts";
+
+test("privacy indicators distinguish the current vault, loading and failed policy", () => {
+  const open = resolveVaultConfigs({localExists: true, localYaml: "vault:\n  blocked_paths: []"});
+  const restricted = resolveVaultConfigs({localExists: true, localYaml: "vault:\n  blocked_paths: [life, study/a]"});
+  const broken = resolveVaultConfigs({localExists: true, localReadError: "unavailable"});
+  assert.equal(privacyStatus(open, false), "核对阻断中");
+  assert.equal(privacyStatus(open, true), "全域");
+  assert.equal(privacyStatus(restricted, true), "已阻断 2 项");
+  assert.equal(privacyStatus(broken, true), "配置异常，已阻断");
+});
 
 test("parseXpkmConfigYaml supports inline arrays with quotes, slashes, and comments", () => {
   const yaml = `

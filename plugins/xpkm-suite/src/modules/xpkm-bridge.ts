@@ -1,5 +1,6 @@
 import { Modal, Platform, setIcon } from "obsidian";
 import type { XpkmSuiteHost } from "../context.ts";
+import { privacyStatus } from "../services/local-config.ts";
 import type { XpkmModule } from "../types.ts";
 import { assertVaultRealpathBoundary } from "../services/font-loader.ts";
 import { normalizeXpkmQueryJson, selectXpkmScript } from "../utils/module-logic.ts";
@@ -541,7 +542,7 @@ export class XpkmBridgeModule implements XpkmModule {
     const sEl = host.pl.addStatusBarItem();
     this.#sEl = sEl;
     sEl.addClass("xpkm-suite", "xpkm-statusbar-shield", "mod-clickable");
-    setTip(sEl, "点击重新校验本机隐私阻断配置");
+    setTip(sEl, `${host.app.vault.getName()} · 点击重新检查本库的阻断配置（@local/config.yaml）`);
     on(sEl, "click", async () => {
       const st = await host.reCfg(true);
       toast(
@@ -727,19 +728,10 @@ export class XpkmBridgeModule implements XpkmModule {
       const st = this.#h.cfg.getState();
       sEl.empty();
       const ic = span(sEl, "xpkm-sb-icon");
-      if (st.failClosed) {
-        setIcon(ic, "alert-triangle");
-        span(sEl, "", "Fail-Closed 隐私阻断");
-        sEl.addClass("is-danger");
-      } else if (st.blockedPaths.length > 0) {
-        sEl.removeClass("is-danger");
-        setIcon(ic, "shield-alert");
-        span(sEl, "", `阻断: ${st.blockedPaths.length}`);
-      } else {
-        sEl.removeClass("is-danger");
-        setIcon(ic, "shield-check");
-        span(sEl, "", "全域");
-      }
+      const ready = this.#h.cfg.isReady();
+      sEl.classList.toggle("is-danger", st.failClosed);
+      setIcon(ic, !ready ? "loader" : st.failClosed ? "alert-triangle" : st.blockedPaths.length ? "shield-check" : "shield");
+      span(sEl, "", privacyStatus(st, ready));
     }
   }
 }
