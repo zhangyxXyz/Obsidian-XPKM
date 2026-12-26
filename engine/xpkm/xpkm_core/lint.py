@@ -133,6 +133,10 @@ def _check_examples(ctx: XpkmContext) -> list[LintIssue]:
             issues.append(LintIssue("example-missing", "error", rel, 1,
                                     "官方示例或配图缺失或不可读。请从原工程用 --with-examples 修复。"))
             continue
+        # A synced copy may rebuild just the landing page from available
+        # examples. Continue validating its links and every other file's hash.
+        if rel == "@example/@INDEX.md" and re.search(rb"(?m)^xpkm-local: true\r?$", data[:180]):
+            continue
         if checksum.hexdigest() != expected:
             issues.append(LintIssue("example-modified", "warn", rel, 1,
                                     "与官方示例清单不一致。需要保留的改动请复制到 @example/custom/，再更新官方版。"))

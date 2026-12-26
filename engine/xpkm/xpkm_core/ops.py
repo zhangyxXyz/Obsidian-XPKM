@@ -36,6 +36,7 @@ from .safety import (
     atomic_write_text,
     build_excluded_root_realpaths,
     clean_realpath,
+    decode_bytes_with_eol,
     exact_dir_filenames,
     get_host_machine_id,
     is_excluded_dir,
@@ -1049,6 +1050,11 @@ def _existing_home_contains_blocked_brain(ctx: XpkmContext, existing_home_text: 
     """
     if not ctx.blocked_prefixes or not existing_home_text.strip():
         return []
+    # A partial restriction may still leave visible siblings in the same brain.
+    # Only grant this exception for a byte-equivalent local rendering.
+    if (existing_home_text.startswith(_HOME_HEADER + _HOME_NOTICE + "\n")
+            and existing_home_text == generate_home_markdown(ctx)[0]):
+        return []
     found: list[str] = []
     seen_f: set[str] = set()
     low_text = existing_home_text.lower()
@@ -1121,8 +1127,22 @@ def _existing_home_contains_blocked_brain(ctx: XpkmContext, existing_home_text: 
     return found
 
 
+_HOME_HEADER = "# Home · XPKM 知识库总览\n\n"
+_HOME_NOTICE = "> 本机自动生成的知识库总览。编辑笔记后自动更新，也可运行 `xpkm navigation --apply` 刷新。"
+_LEGACY_NOTICES = (
+    "> 由 `xpkm home --apply` 自动生成。",
+    "> 派生导航总览（由 `xpkm home` 自动生成；修改正文后运行 `xpkm home --apply` 刷新）。",
+)
+
+
+def _home_link(path: str) -> str:
+    return re.sub(r"[%#?<>\[\]()\s]", lambda m: quote(m.group()), path)
+
+
 def generate_home_markdown(ctx: XpkmContext) -> tuple[str, dict[str, int]]:
     """Deterministically build root `Home.md` overview respecting `home.exclude_brains` and `blocked_paths`."""
+    from .directory import mentions_restricted_path
+
     def navigation_path(directory: str) -> str | None:
         names = exact_dir_filenames(ctx.vault_root / directory)
         for name in RESERVED_INDEX_FILENAMES:
@@ -1155,7 +1175,7 @@ def generate_home_markdown(ctx: XpkmContext) -> tuple[str, dict[str, int]]:
     ):
         if is_excluded_root_target(fpath, rel_posix, exclude_root, excluded_root_reals):
             continue
-        if fpath.name in index_names_exact:
+        if fpath.name in index_names_exact or matches_ignore_globs(rel_posix, ["*.sync-conflict*", "*conflicted copy*"]):
             continue
         if is_vault_target_blocked(ctx.vault_root, rel_posix, ctx.blocked_prefixes):
             continue
@@ -1172,12 +1192,7 @@ def generate_home_markdown(ctx: XpkmContext) -> tuple[str, dict[str, int]]:
             continue
         by_brain.setdefault(parsed.brain, []).append((rel_posix, parsed.title, parsed.summary, parsed.updated))
 
-    lines: list[str] = [
-        "# Home · XPKM 知识库总览",
-        "",
-        "> 派生导航总览（由 `xpkm home` 自动生成；修改正文后运行 `xpkm home --apply` 刷新）。",
-        "",
-    ]
+    lines: list[str] = [_HOME_HEADER + _HOME_NOTICE, ""]
 
     total_pages = sum(len(v) for v in by_brain.values())
     total_diaries = sum(diary_shards_by_brain.values())
@@ -1204,14 +1219,79 @@ def generate_home_markdown(ctx: XpkmContext) -> tuple[str, dict[str, int]]:
             lines.append("|---|---|---|")
             for pid, title, summary, updated in entries:
                 clean_title = _strip_html_comments(title) or pid
+                if mentions_restricted_path(clean_title, ctx.blocked_prefixes):
+                    clean_title = Path(pid).stem
                 safe_title = clean_title.replace("|", "\\|").replace("\n", " ").strip()
                 clean_desc = _strip_html_comments(summary) or clean_title
+                if mentions_restricted_path(clean_desc, ctx.blocked_prefixes):
+                    clean_desc = clean_title
                 desc = clean_desc.replace("|", "\\|").replace("\n", " ").strip()
-                upd = updated[:10] if updated else "—"
-                lines.append(f"| [{safe_title}]({pid}) | {desc} | {upd} |")
+                upd = updated[:10] if re.match(r"^\d{4}-\d\d-\d\d", updated or "") else "—"
+                safe_title = re.sub(r"([\[\]])", r"\\\1", safe_title)
+                lines.append(f"| [{safe_title}]({_home_link(pid)}) | {desc} | {upd} |")
             lines.append("")
 
     return ("\n".join(lines).rstrip() + "\n", counts_per_brain)
+
+
+def run_navigation(ctx: XpkmContext, *, apply: bool = False) -> dict[str, Any]:
+    """Maintain local views offline. A custom Home belongs to the user."""
+    from .directory import backup_navigation, regenerate_indexes
+
+    if not ctx.shared_config_exists:
+        raise ConfigOrArgError("Local navigation requires an initialized XPKM vault with @config/config.yaml.")
+    root = ctx.vault_root
+    home = root / "Home.md"
+
+    def policy_snapshot() -> dict[Path, bytes | None]:
+        return {p: p.read_bytes() if p.is_file() else None
+                for p in {dirpath / "config.yaml" for dirpath in
+                          (ctx.config_dir, ctx.local_dir, root / "@config", root / "@local", root / "_config", root / "_local")}}
+
+    def read_home() -> bytes | None:
+        if is_reparse_or_symlink(home) or (home.exists() and (
+                not home.is_file() or home.stat().st_nlink != 1 or home.name not in exact_dir_filenames(root))):
+            raise ConfigOrArgError("Unsafe Home.md destination. No automatic replacement.")
+        return home.read_bytes() if home.exists() else None
+
+    policy = policy_snapshot()
+    blocked = is_rel_path_blocked(home.name, ctx.blocked_prefixes)
+    before = None if blocked else read_home()
+    text, eol, bom = decode_bytes_with_eol(before or b"", strict_utf8=True)
+    result = regenerate_indexes(ctx, apply=apply)
+    if blocked:
+        return result
+    if any(re.match(r"^home(?:\.md)?(?:\.sync-conflict|.*conflicted copy)", name, re.I)
+           for name in exact_dir_filenames(root)):
+        result["warnings"].append("Conflicting Home.md copies. Automatic overview skipped.")
+        return result
+    notice = text.removeprefix(_HOME_HEADER).partition("\n")[0]
+    legacy = notice in _LEGACY_NOTICES
+    if text.strip() and (not text.startswith(_HOME_HEADER) or (not legacy and notice != _HOME_NOTICE)):
+        result["warnings"].append("Custom Home.md preserved. Automatic overview skipped.")
+        return result
+    if policy != policy_snapshot():
+        raise ConfigOrArgError("Configuration changed during local navigation. Retry.")
+    rendered, counts = generate_home_markdown(ctx)
+    result["brains"] = counts
+    if text == rendered:
+        return result
+    result["changed"].append(home.name)
+    if before is None:
+        result["created"].append(home.name)
+    custom_lines = any(
+        line.strip() and not re.match(r"^(?:- \*\*(?:收录正式页|根目录入口)\*\*：|## .+（\d+(?:，另含单日日记 .+)?）$|\|.*\|$)", line)
+        for line in text.splitlines()[3:]
+    )
+    if before and (legacy or custom_lines):
+        result["would_backup"].append(home.name)
+        if apply:
+            result["backups"][home.name] = backup_navigation(ctx, home.name, before)
+    if apply:
+        if policy != policy_snapshot() or read_home() != before:
+            raise ConfigOrArgError("Home.md or configuration changed during generation. Retry.")
+        atomic_write_text(home, rendered, eol=eol, preserve_bom=bom)
+    return result
 
 
 def run_home(

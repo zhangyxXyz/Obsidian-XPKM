@@ -135,7 +135,9 @@ def setup_files(plan, files, kit):
             if engine_file(name):
                 yield f"{folder}/runtime/{name}", data, "tool"
     for name, data in files.items():
-        if name.startswith(("setup/skills/", "setup/agents/")):
+        if name == "setup/" + kit.SYNC_TEMPLATE:
+            yield name, data, "content"
+        elif name.startswith(("setup/skills/", "setup/agents/")):
             yield name, data, "tool"
         elif name.startswith("setup/guides/") and name.removeprefix("setup/guides/") in kit.GUIDES:
             yield "setup/" + Path(name).name, data, "content"
@@ -146,7 +148,7 @@ def setup_files(plan, files, kit):
 
 
 def demo_files(plan, files):
-    if not {"Home.md", "@INDEX.md", "@config/config.yaml"} <= files.keys():
+    if "@config/config.yaml" not in files:
         raise ValueError("Incomplete XPKM demo archive")
     tools = set()
     for component, (folder, required) in FRONTEND.items():
@@ -157,12 +159,15 @@ def demo_files(plan, files):
                                          if k.startswith(ENGINE + "/")})
     for name, data in files.items():
         key = name.casefold()
+        if key in {".stignore", ".gitignore"}:
+            continue  # Device policy belongs to the destination, never the Demo.
         if ((key.startswith("@local/") and name != "@local/config.company-demo.yaml")
                 or key.startswith(("@example/custom/", ".git/", ".obsidian/workspace."))):
             raise ValueError(f"Unexpected demo path: {name}")
         if name in tools or name.startswith(("setup/tools/xpkm/", "setup/installers/", "setup/skills/", "setup/agents/")):
             kind = "tool"
-        elif name.startswith((".obsidian/", "@config/", "@local/", "@templates/")):
+        elif (name.startswith((".obsidian/", "@config/", "@local/", "@templates/"))
+              or name == "Home.md" or Path(name).name == "@INDEX.md"):
             kind = "seed"
         else:
             kind = "content"
@@ -200,14 +205,6 @@ def scaffold(plan, kit):
                 (source / name).parent.mkdir()
                 (source / name).write_bytes(path.read_bytes())
         run_init(source)
-        if not plan.vault.exists() or not any(plan.vault.iterdir()):
-            # Include the selected guides in navigation, with no executable files in the scaffold.
-            for guide in kit.GUIDES:
-                staged = plan.changes.get(plan.vault / "setup" / guide)
-                if staged:
-                    (source / "setup" / guide).write_bytes(staged[1])
-            kit.run_cli(source, "directories", "--apply", quiet=True)
-            kit.run_cli(source, "home", "--apply", quiet=True)
         for file in sorted(source.rglob("*")):
             if not file.is_file():
                 continue
@@ -235,6 +232,10 @@ def install(args, kit):
         if DEMO in components:
             if vault.exists() and any(vault.iterdir()) and DEMO not in versions:
                 raise ValueError("xpkm-demo requires an empty directory or a previously installed GitHub demo")
+        plan.refresh = (args.init or DEMO in components or
+                        (kit.is_vault(vault) and bool({"xpkm-engine", "xpkm-setup"}.intersection(components))))
+        if plan.refresh or args.syncthing:
+            kit.stage_ignores(plan, args.syncthing)
         plans.append((plan, components, state, versions))
 
     assets = github_assets.resolve([c for _, components, _, _ in plans for c in components])
@@ -255,8 +256,10 @@ def install(args, kit):
                 # Explicit migration applies only to legacy, untracked tool files.
                 plan.add(path, data, kind=kind, adopt_untracked=args.overwrite_tools)
             versions[component] = asset.version
-        if args.init and DEMO not in components:
+        if args.init and DEMO not in components and not kit.is_vault(plan.vault):
             scaffold(plan, kit)
+        if plan.refresh:
+            print("  LOCAL navigation --apply + index --incremental --no-embed")
         plan.add(state, kit.encoded(versions), kind="merged")
         plan.add(plan.state, kit.encoded(plan.hashes), kind="merged")
         for path, (old, _) in plan.changes.items():
@@ -271,12 +274,16 @@ def install(args, kit):
         return 0
     completed = []
     try:
-        for plan, *_ in plans:
-            plan.apply(False, False)
-            completed.append(plan)
-            for path, (_, expected) in plan.changes.items():
-                if plan.target(path).read_bytes() != expected:
-                    raise ValueError(f"Verification failed after writing {path}")
+        with kit.trusted_runtime([plan for plan, *_ in plans]) as runtime:
+            for plan, *_ in plans:
+                plan.apply(False)
+                completed.append(plan)
+                for path, (_, expected) in plan.changes.items():
+                    if plan.target(path).read_bytes() != expected:
+                        raise ValueError(f"Verification failed after writing {path}")
+            for plan in completed:
+                if plan.refresh:
+                    kit.refresh_local(plan.vault, runtime)
     except (Exception, KeyboardInterrupt):
         for plan in reversed(completed):
             plan.rollback(plan.changes)

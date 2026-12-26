@@ -4,12 +4,16 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import hashlib
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -42,7 +46,10 @@ CODEX = Path(os.environ.get("CODEX_HOME") or HOME / ".codex").expanduser().resol
 CLIENTS = {"agents": HOME / ".agents", "codex": CODEX, "cursor": HOME / ".cursor"}
 SCRIPTS = ("install-xpkm.ps1", "install-xpkm.sh", "install_xpkm.py", "github_assets.py", "github_install.py")
 GUIDES = ("getting-started.md", "usage.md", "troubleshooting.md", "model-access.md",
-          "obsidian-cli.md", "workspace-tools.md", "nas-retrieval.md")
+          "obsidian-cli.md", "workspace-tools.md", "nas-retrieval.md", "knowledge-architecture.md")
+SYNC_TEMPLATE = "syncthing.stignore"
+SYNC_RULES = ("@INDEX.md", "/Home.md", "@local", "_local")
+GIT_RULES = ("@INDEX.md", "/Home.md", "/@local/", "/_local/", "/.stignore")
 MODEL_MODES = ("keep", "offline", "local", "remote", "config")
 # A synced @templates folder may also have personal notes and scripts. Only
 # redistribute the public kit. The checkout's setup/templates is authoritative.
@@ -62,6 +69,8 @@ def arguments():
     parser.add_argument("--components", help="Comma-separated xpkm,xpkm-suite,xpkm-engine,xpkm-setup,xpkm-demo, or personal / all.")
     parser.add_argument("--demo-dir", help="Separate demo destination, required when combining xpkm-demo with other components.")
     parser.add_argument("--init", action="store_true", help="Scaffold a vault. Requires --vault.")
+    parser.add_argument("--syncthing", action="store_true",
+                        help="Add device-local Syncthing exclusions even without .stfolder or .stignore.")
     parser.add_argument("--dry-run", action="store_true", help="Show planned changes without writing to the vault or user profile.")
     parser.add_argument("--skip-persist", action="store_true", help="Do not change the default vault.")
     parser.add_argument("--skip-user", action="store_true", help="Only deploy the vault kit. Do not install user tools or persist a root.")
@@ -96,7 +105,7 @@ def arguments():
         if (args.overwrite or args.install_obsidian or args.with_openspec or args.clients is not None
                 or args.examples is not None or args.interactive or any(x is not None for x in (
                     args.model_mode, args.model_url, args.embedding_model, args.embedding_dim, args.judge_model))):
-            parser.error("--github only accepts component selection, destinations, --init, --dry-run and --overwrite-tools")
+            parser.error("--github only accepts component selection, destinations, --init, --syncthing, --dry-run and --overwrite-tools")
     elif args.components is not None or args.demo_dir is not None:
         parser.error("--components and --demo-dir require --github")
     if args.init and not args.vault:
@@ -113,12 +122,10 @@ def arguments():
 
 
 def is_vault(root: Path) -> bool:
-    if not root.is_dir():
-        return False
-    if not any(p.name in ("@INDEX.md", "INDEX.md") and p.is_file() for p in root.iterdir()):
-        return False
+    # Neither navigation page is expected on a freshly synced machine.
     config = root / "@config"
-    return config.is_dir() and any(p.name == "config.yaml" and p.is_file() for p in config.iterdir())
+    return (root.is_dir() and not is_reparse_or_symlink(config) and config.is_dir()
+            and any(p.name == "config.yaml" and not is_reparse_or_symlink(p) and p.is_file() for p in config.iterdir()))
 
 
 def checked(root: Path, path: Path, blocked=()) -> Path:
@@ -185,7 +192,7 @@ class Plan:
         if old != data:
             self.changes[path] = (old, data)
 
-    def apply(self, persist: bool, fresh_vault: bool):
+    def backup(self):
         if any(old is not None for old, _ in self.changes.values()):
             backup = self.target(self.base / datetime.now().strftime("install-%Y%m%d-%H%M%S-%f"))
             backup.mkdir(parents=True, exist_ok=False)
@@ -197,28 +204,43 @@ class Plan:
                     atomic_write_bytes(backup / filename, old)
                 records.append({"destination": str(path), "original": filename, "installed_sha256": digest(new)})
             atomic_write_bytes(backup / "manifest.json", encoded(records))
+
+    def write_planned(self, path: Path):
+        old, new = self.changes[path]
+        self.target(path)
+        if (path.read_bytes() if path.exists() else None) != old:
+            raise ValueError(f"Destination changed during install: {path}")
+        if self.vault and path.is_relative_to(self.vault):
+            missing = []
+            for folder in path.parents:
+                if folder.exists():
+                    break
+                missing.append(folder)
+                if folder == self.vault:
+                    break
+            for folder in reversed(missing):
+                folder.mkdir(parents=folder == self.vault)
+                self.created_dirs.append(folder)
+        atomic_write_bytes(path, new)
+
+    def apply(self, persist: bool, *, init: bool = False, refresh: bool = False):
         written = []
         try:
-            for path, (old, new) in self.changes.items():
-                self.target(path)
-                if (path.read_bytes() if path.exists() else None) != old:
-                    raise ValueError(f"Destination changed during install: {path}")
-                if self.vault and path.is_relative_to(self.vault):
-                    missing = []
-                    for folder in path.parents:
-                        if folder.exists():
-                            break
-                        missing.append(folder)
-                        if folder == self.vault:
-                            break
-                    for folder in reversed(missing):
-                        folder.mkdir(parents=folder == self.vault)
-                        self.created_dirs.append(folder)
-                atomic_write_bytes(path, new)
-                written.append(path)
-            if fresh_vault:
-                run_cli(self.vault, "directories", "--apply")
-                run_cli(self.vault, "home", "--apply")
+            # Protect @local before creating even an installer backup. Original
+            # bytes are kept in the plan for the manifest and rollback.
+            sync = self.vault / ".stignore" if self.vault else None
+            if sync in self.changes:
+                self.write_planned(sync)
+                written.append(sync)
+            self.backup()
+            for path in self.changes:
+                if path != sync:
+                    self.write_planned(path)
+                    written.append(path)
+            if init:
+                run_cli(self.vault, "init")
+            if refresh:
+                refresh_local(self.vault, TOOLS)
             if persist and os.name == "nt":
                 import winreg
                 with winreg.CreateKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
@@ -243,6 +265,93 @@ class Plan:
                     folder.rmdir()  # Never remove a preexisting or nonempty directory.
             except OSError:
                 pass
+
+
+def merge_ignore_rules(old: bytes, *, git: bool) -> bytes:
+    """Keep existing UTF-8 text byte-for-byte and respect both clients' rule priority."""
+    bom = codecs.BOM_UTF8 if old.startswith(codecs.BOM_UTF8) else b""
+    text = old[len(bom):].decode("utf-8")
+    eol = "\r\n" if "\r\n" in text else "\n"
+    lines = text.splitlines(keepends=True)
+    rules = GIT_RULES if git else SYNC_RULES
+    # Git uses the last matching rule. Syncthing uses the first matching
+    # pattern and allows a leading #escape directive before all patterns.
+    pos = len(lines) if git else 0
+    if not git:
+        while pos < len(lines) and (not lines[pos].strip() or lines[pos].strip().startswith(("//", "#escape="))):
+            pos += 1
+    effective = set()
+    for line in reversed(lines) if git else lines:
+        rule = line.strip()
+        if rule.startswith("!") or (not git and re.match(r"^(?:\(\?[di]\))*(?:!|#include\s)", rule)):
+            # An earlier exception can undo an exclusion lower down in
+            # priority. Repeat such exclusions without moving user rules.
+            break
+        if rule in rules:
+            effective.add(rule)
+    missing = [rule for rule in rules if rule not in effective]
+    if not missing:
+        return old
+    before, after = "".join(lines[:pos]), "".join(lines[pos:])
+    if before and not before.endswith(("\n", "\r")):
+        before += eol
+    comment = "#" if git else "//"
+    block = eol.join([f"{comment} XPKM: local navigation and device state", *missing, ""])
+    return bom + (before + block + after).encode("utf-8")
+
+
+def stage_ignores(plan: Plan, syncthing: bool):
+    """Only change files in this vault. Never invoke git or a sync client."""
+    root = plan.vault
+    if not root:
+        return
+    paths = [(".stignore", ".stfolder", False), (".gitignore", ".git", True)]
+    for name, marker, git in paths:
+        if git and root.name == "demo" and (root.parent / "engine/xpkm/xpkm.py").is_file():
+            continue
+        path = root / name
+        if not ((syncthing and not git) or os.path.lexists(path) or os.path.lexists(root / marker)):
+            continue
+        plan.target(path)
+        old = path.read_bytes() if path.exists() else None
+        new = merge_ignore_rules(old or b"", git=git)
+        if new != old:
+            plan.changes[path] = (old, new)
+
+
+@contextmanager
+def trusted_runtime(plans):
+    """An in-vault GitHub update can replace the very CLI that launched it.
+    Pin that trusted local runtime before updating files. Do not run release code.
+    """
+    if not any(path.is_relative_to(TOOLS) for plan in plans for path in plan.changes):
+        yield TOOLS
+        return
+    with tempfile.TemporaryDirectory(prefix="xpkm-maintenance-") as tmp:
+        runtime = Path(tmp)
+        for file in (TOOLS / "xpkm.py", *(TOOLS / "xpkm_core").rglob("*.py")):
+            checked(TOOLS, file)
+            target = runtime / file.relative_to(TOOLS)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, target)
+        yield runtime
+
+
+def refresh_local(vault: Path, runtime: Path):
+    """Rebuild device-local views without involving Obsidian, a model or the network."""
+    for command in (("navigation", "--apply"), ("index", "--incremental", "--no-embed")):
+        result = subprocess.run([sys.executable, "-B", str(runtime / "xpkm.py"), "--vault", str(vault),
+                                 *command, "--json"], stdout=subprocess.PIPE)
+        report = json.loads(result.stdout) if result.stdout else {}
+        if result.returncode or not report.get("ok"):
+            print(f"[XPKM] {command[0]}: {report.get('error_code', 'failed')}. "
+                  f"Retry with xpkm {' '.join(command)}.", file=sys.stderr)
+            raise subprocess.CalledProcessError(result.returncode or 2, result.args)
+        print(f"[XPKM] {' '.join(command)} OK")
+        if report.get("backups"):
+            print(f"[XPKM] Navigation backups: {len(report['backups'])} in @local/backups/")
+        for message in report.get("warnings", []):
+            print(f"  WARNING {message}", file=sys.stderr)
 
 
 def ask(label: str, default: str = "", *, optional: bool = False) -> str:
@@ -359,7 +468,7 @@ def select_examples(plan: Plan, args) -> bool:
     return answer in ("y", "yes", "是")
 
 
-def vault_examples(manifest: Path, blocked) -> dict[str, bytes]:
+def vault_examples(manifest: Path, blocked) -> tuple[dict[str, bytes], bytes]:
     """Read only verified public files from another vault, never scan personal folders."""
     raw = manifest.read_bytes()
     files = parse_example_manifest(raw)
@@ -372,18 +481,26 @@ def vault_examples(manifest: Path, blocked) -> dict[str, bytes]:
     for rel, expected in files.items():
         path = checked(ROOT, ROOT / rel, blocked)
         data = path.read_bytes() if path.is_file() else None
+        if rel == "@example/@INDEX.md" and (not path.exists() or
+                (data and re.search(rb"(?m)^xpkm-local: true\r?$", data[:180]))):
+            # The receiving vault will generate its own page. Reserve the name
+            # for link validation only. Do not export machine-local text.
+            sources[rel] = b""
+            continue
         if data is None or digest(data) != expected:
             raise ValueError(f"Missing or modified example source: {rel}. Run from a clean demo or source checkout.")
         sources[rel] = data
-    return sources
+    return sources, raw
 
 
 def link_examples(plan: Plan):
-    # Fresh vault navigation is handled by directories --apply after init.
+    # Fresh and synced vaults without a root index are handled by navigation.
     if not is_vault(plan.vault):
         return
     paths = [plan.target(plan.vault / name) for name in ("@INDEX.md", "INDEX.md")]
     indexes = [path for path in paths if path.exists()]
+    if not indexes:
+        return
     if len(indexes) != 1:
         print("  KEEP both @INDEX.md and INDEX.md. Choose a single root index before adding the example link.")
         return
@@ -401,6 +518,7 @@ def install_examples(plan: Plan, args, source_policy):
     manifest = vault / "setup/examples.json"
     if TOOLS == ROOT / "engine/xpkm" and not is_vault(ROOT):
         sources = example_sources(SETUP / "examples")
+        inventory_bytes = example_manifest(sources)
     else:
         inventory = checked(ROOT, SETUP / "examples.json", source_policy)
         if not inventory.is_file():
@@ -422,18 +540,22 @@ def install_examples(plan: Plan, args, source_policy):
             if plan.target(vault / "@example/@INDEX.md").is_file():
                 link_examples(plan)
             return
-        sources = vault_examples(inventory, source_policy)
+        sources, inventory_bytes = vault_examples(inventory, source_policy)
     check_example_links(sources)
     print("[XPKM] @example: back up official notes before updating. Assets go in @example/@attachments/. "
           "Preserve @example/custom/ and existing vault attachments.")
     for rel, data in sources.items():
+        if rel == "@example/@INDEX.md":
+            existing = plan.target(vault / rel)
+            if not data or (existing.is_file() and re.search(rb"(?m)^xpkm-local: true\r?$", existing.read_bytes()[:180])):
+                continue
         kind = "example-asset" if rel.startswith("@example/@attachments/") else "example"
         if kind == "example-asset":
             # Release the former location from kit ownership. Do not inspect,
             # overwrite or delete the shared image, even on a forced upgrade.
             plan.hashes.pop(str(vault / rel.removeprefix("@example/")), None)
         plan.add(vault / rel, data, kind=kind)
-    plan.add(manifest, example_manifest(sources), kind="example")
+    plan.add(manifest, inventory_bytes, kind="example")
     link_examples(plan)
 
 
@@ -461,6 +583,8 @@ def distribute(plan: Plan, args):
 
     if vault and vault != ROOT:
         dest = vault / "setup"
+        if (SETUP / SYNC_TEMPLATE).is_file():
+            copy(SETUP / SYNC_TEMPLATE, dest / SYNC_TEMPLATE, kind="content")
         # Some migrated vaults kept both launchers. Avoid a stale second entry point.
         launchers = [d for d in (dest, dest / "installers") if any((d / name).is_file() for name in SCRIPTS)]
         for folder in launchers or [dest / "installers"]:
@@ -548,9 +672,8 @@ def stage_obsidian(plan: Plan):
                 plan.add(destination / file.relative_to(obs), file.read_bytes(), kind="frontend")
 
 
-def run_cli(vault: Path, *args, quiet=False):
-    subprocess.run([sys.executable, "-B", str(TOOLS / "xpkm.py"), *args, "--vault", str(vault)], check=True,
-                   stdout=subprocess.DEVNULL if quiet else None)
+def run_cli(vault: Path, *args):
+    subprocess.run([sys.executable, "-B", str(TOOLS / "xpkm.py"), *args, "--vault", str(vault)], check=True)
 
 
 def main() -> int:
@@ -572,12 +695,13 @@ def main() -> int:
         if vault == ROOT and (ROOT / "engine/xpkm").is_dir():
             raise ValueError("The source checkout cannot be the target vault. Use --vault demo or specify a separate directory.")
         if not args.init and not is_vault(vault):
-            raise ValueError(f"Expected @INDEX.md and @config/config.yaml at {vault}. Use --vault <path> --init for a new vault.")
-    elif args.install_obsidian or args.skip_user:
+            raise ValueError(f"Expected @config/config.yaml at {vault}. Use --vault <path> --init for a new vault.")
+    elif args.install_obsidian or args.skip_user or args.syncthing:
         raise ValueError("No vault found. Specify --vault <path>.")
-    fresh_vault = args.init and (not vault.exists() or not any(vault.iterdir()))
+    initialize = args.init and not is_vault(vault)
     print(f"[XPKM] {'Preview' if args.dry_run else 'Install'} | {vault or 'user tools only'}")
     plan = Plan(vault, args.overwrite, args.overwrite_tools)
+    stage_ignores(plan, args.syncthing)
     configure_models(plan, args)
     distribute(plan, args)
     if args.install_obsidian:
@@ -588,11 +712,10 @@ def main() -> int:
     if persist:
         plan.add(HOME / ".config/xpkm/root", (str(vault) + "\n").encode(), kind="merged")
         print(f"  XPKM_ROOT = {vault}")
-    if args.init:
+    if initialize:
         print(f"  INIT {vault}")
-    if fresh_vault:
-        print("  INIT directories --apply")
-        print("  INIT home --apply")
+    if vault:
+        print("  LOCAL navigation --apply + index --incremental --no-embed")
     for path, (old, _) in plan.changes.items():
         print(f"  {'ADD' if old is None else 'UPDATE'} {path}")
     for path in plan.conflicts:
@@ -602,14 +725,12 @@ def main() -> int:
         return 0
     if plan.conflicts:
         raise ValueError("No changes applied. Review conflicts. Use --overwrite-tools for tools only or --overwrite for all kit files.")
-    if args.init:
-        run_cli(vault, "init")
-    plan.apply(persist, fresh_vault)
+    plan.apply(persist, init=initialize, refresh=bool(vault))
     if vault:
-        print("[XPKM] Exclude @local/ from sync. Review @local/config.yaml before indexing.")
+        print("[XPKM] Exclude @local/, _local/, @INDEX.md and /Home.md on every device. "
+              "Use setup/syncthing.stignore as a reference. Git ignores do not untrack existing files.")
         python = "python" if os.name == "nt" else "python3"
         print(f'[XPKM] Offline: {python} -B "{vault / "setup/tools/xpkm/xpkm.py"}" --vault "{vault}" query "XPKM" --mode tree')
-        print("[XPKM] Preview directories, then use directories --apply to refresh @INDEX.md.")
     return 0
 
 

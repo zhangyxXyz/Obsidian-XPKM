@@ -99,11 +99,13 @@ def public_files(folder: Path) -> Iterator[Path]:
         current = Path(base)
         dirs[:] = [
             name for name in dirs
-            if name != ".git"
+            if name.casefold() not in {".git", ".stfolder", ".stversions", ".trash", "_local"}
             and not (current.name.casefold() == "@example" and name.casefold() == "custom")
             and not is_reparse_or_symlink(current / name)
         ]
         for name in names:
+            if name.casefold() in {".stignore", ".gitignore"} or ".sync-conflict" in name.casefold():
+                continue
             path = current / name
             if not is_reparse_or_symlink(path) and path.is_file():
                 yield path
@@ -227,6 +229,11 @@ def build_assembly_map(root: Path, catalog: dict[str, dict], reset_demo_data: bo
         dst_sub = demo / "setup" / sub
         managed_dirs.append(dst_sub)
         collect_tree_files(setup_src / sub, dst_sub, files)
+
+    # Ship a reference copy, never replace the device's active .stignore here.
+    sync_template = setup_src / "syncthing.stignore"
+    if sync_template.is_file():
+        files[demo / "setup/syncthing.stignore"] = sync_template
 
     # Sync only shipped guides. The vault's setup/@INDEX.md and bespoke notes stay editable.
     for guide in (setup_src / "guides").glob("*.md"):

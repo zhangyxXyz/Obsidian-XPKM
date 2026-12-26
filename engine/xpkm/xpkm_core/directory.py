@@ -1,7 +1,8 @@
-"""Offline, additive maintenance of the same local @INDEX.md lists as XPKM Suite."""
+"""Offline directory maintenance and local regeneration for XPKM Suite."""
 
 from __future__ import annotations
 
+import hashlib
 import os
 import posixpath
 import re
@@ -26,6 +27,8 @@ _INDEX = "@INDEX.md"
 _EXAMPLE = "@example/@INDEX.md"
 _EXAMPLE_LABEL = "排版与交互示例"
 _HEADER = "---\ncssclasses:\n  - moc-index\n  - noyaml\nview-mode: preview\ntags:\n  - moc\n---\n\n# "
+_LOCAL_HEADER = _HEADER.replace("tags:", "xpkm-local: true\ntags:")
+_PLAIN_ROW = re.compile(r"^- \[(?:\\.|[^\]\\])*\]\([^\s()]+\.md\)$")
 _PERIOD = re.compile(r"(\d{4})(?:-(?:(\d\d)|[Qq]([1-4])))?")
 _DAY = re.compile(r"\d{4}-\d\d-\d\d\.md")
 _FOLDER = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*|\d{4}-Q[1-4]")
@@ -38,6 +41,8 @@ _SECTIONS = {
 
 
 def _folder_title(directory: str) -> str:
+    if directory == "@example":
+        return _EXAMPLE_LABEL
     if directory == "setup":
         return "安装与使用"
     if directory == "meta":
@@ -51,14 +56,20 @@ def _folder_title(directory: str) -> str:
     return f"{year} 年{suffix}"
 
 
+def mentions_restricted_path(text: str, blocked: list[str]) -> bool:
+    if not blocked:
+        return False
+    decoded = unquote(text).lower().replace("\\", "/")
+    return any(re.search(r"(?<![a-z0-9_-])" + re.escape(prefix.lower()) + r"(?![a-z0-9_-])", decoded)
+               for prefix in blocked)
+
+
 def _label(page: ParsedPage, fallback: str, blocked: list[str]) -> str:
     # Match the plugin's YAML title → H1 → basename policy, never an arbitrary H2.
     has_title = page.frontmatter.get("title") or any(h.level == 1 for h in page.headings)
     title = clean_heading_display_text(page.title) if has_title else ""
     title = " ".join(title.split()) or fallback
-    decoded = unquote(title).lower().replace("\\", "/")
-    if any(re.search(r"(?<![\w-])" + re.escape(prefix.lower()) + r"(?![\w-])", decoded)
-           for prefix in blocked):
+    if mentions_restricted_path(title, blocked):
         title = fallback
     return re.sub(r"([\\\[\]])", r"\\\1", title)
 
@@ -157,15 +168,95 @@ def _safe(ctx: XpkmContext, rel: str) -> bool:
     return not is_vault_target_blocked(ctx.vault_root, rel, ctx.blocked_prefixes)
 
 
+def backup_navigation(ctx: XpkmContext, rel: str, before: bytes, *, additive: bool = False) -> str:
+    """Save exact legacy bytes under a deterministic name also used by the plugin."""
+    key = rel.encode("utf-8")
+    # Adding new rows does not remove any user text. Keep a single pre-upgrade
+    # copy per index instead of a new snapshot for every note the user creates.
+    digest = (hashlib.sha256(key).hexdigest() + "-first" if additive
+              else hashlib.sha256(key + b"\n" + before).hexdigest())
+    name = f"@local/backups/navigation/{digest}.bak"
+    path = ctx.vault_root / name
+    if not _safe(ctx, name):
+        raise ConfigOrArgError("Cannot back up navigation to an unsafe or blocked local directory.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not _safe(ctx, name):
+        raise ConfigOrArgError("Navigation backup directory changed during migration.")
+    try:
+        with path.open("xb") as stream:
+            stream.write(before)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except FileExistsError:
+        if (not _safe(ctx, name) or not path.is_file() or path.stat().st_nlink != 1
+                or (not additive and path.read_bytes() != before)):
+            raise ConfigOrArgError("Existing navigation backup is invalid. Original retained.")
+    else:
+        if not _safe(ctx, name) or path.read_bytes() != before:
+            raise ConfigOrArgError("Navigation backup verification failed. Original retained.")
+    return name
+
+
+def _is_generated(raw: str, title: str) -> bool:
+    """A modified banner, heading or commentary turns a derived page into a curated one."""
+    prefix = _LOCAL_HEADER + title + "\n"
+    text = raw.replace("\r\n", "\n")
+    return text.startswith(prefix) and all(
+        not line.strip() or _PLAIN_ROW.fullmatch(line) for line in text[len(prefix):].splitlines()
+    )
+
+
+def _prune_missing(ctx: XpkmContext, page: ParsedPage, raw: str, entries: dict[str, str],
+                   excluded: list[str], ignore: list[str]) -> str:
+    """Remove obsolete navigation rows together with their indented descriptions."""
+    directory = posixpath.dirname(page.page_id)
+    targets = {posixpath.join(directory, key) for key in entries}
+    lines = raw.splitlines(keepends=True)
+    removed: set[int] = set()
+    for link in page.links:
+        if link.is_image or link.is_same_file or link.kind != "page" or link.dst in targets:
+            continue
+        # Hand-authored material may refer to a guide, a parent or a page in
+        # another folder. Preserve those links when their targets still exist.
+        target = ctx.vault_root / link.dst
+        if (link.dst and not link.escapes_root and not is_excluded_dir(link.dst, excluded)
+                and not matches_ignore_globs(link.dst, ignore) and _safe(ctx, link.dst)
+                and target.is_file() and target.stat().st_nlink == 1):
+            continue
+        n = link.line_no - 1
+        removed.add(n)
+        n += 1
+        while n < len(lines) and lines[n].startswith((" ", "\t")):
+            removed.add(n)
+            n += 1
+    return "".join(line for i, line in enumerate(lines) if i not in removed)
+
+
+def regenerate_indexes(ctx: XpkmContext, *, apply: bool = False) -> dict[str, Any]:
+    """Build local indexes, including a synced replica that has no navigation files."""
+    if not ctx.shared_config_exists:
+        raise ConfigOrArgError("Local navigation requires an initialized XPKM vault with @config/config.yaml.")
+    return _maintain(ctx, apply=apply, regenerate=True)
+
+
 def maintain_directories(ctx: XpkmContext, *, apply: bool = False) -> dict[str, Any]:
     """Plan or add one level of links per index, bottom-up. No DB, model or Obsidian required."""
+    return _maintain(ctx, apply=apply, regenerate=False)
+
+
+def _maintain(ctx: XpkmContext, *, apply: bool, regenerate: bool) -> dict[str, Any]:
     root = ctx.vault_root
     cfg = ctx.config["vault"]
     excluded = [*cfg.get("exclude_dirs", []), *ctx.config.get("home", {}).get("exclude_brains", [])]
+    if regenerate:
+        excluded.extend(("_local", "_config", "_raw", "_logs", "_templates", "_attachments"))
     ignore = ["*.sync-conflict*", "*conflicted copy*", ".fnos*", *cfg.get("ignore_globs", [])]
     derived = {"Home.md", "SHOWCASE-GUIDE.md", "MIGRATION-REPORT.md", *cfg.get("exclude_root_files", [])}
     indexes = set(cfg.get("index_filenames", []))
     changes: dict[str, tuple[bytes | None, bytes]] = {}
+    preserve: set[str] = set()
+    additive: set[str] = set()
+    backups: dict[str, str] = {}
     created: list[str] = []
     warnings: list[str] = []
     if not ctx.shared_config_exists and _INDEX not in os.listdir(root):
@@ -176,7 +267,7 @@ def maintain_directories(ctx: XpkmContext, *, apply: bool = False) -> dict[str, 
 
     def policy_snapshot() -> dict:
         versions = {}
-        for folder in {ctx.config_dir, ctx.local_dir, root / "@config", root / "@local"}:
+        for folder in {ctx.config_dir, ctx.local_dir, root / "@config", root / "@local", root / "_config", root / "_local"}:
             try:
                 stat = (folder / "config.yaml").lstat()
                 versions[folder] = stat.st_ino, stat.st_mtime_ns, stat.st_size
@@ -215,21 +306,46 @@ def maintain_directories(ctx: XpkmContext, *, apply: bool = False) -> dict[str, 
             return None
 
         entries: dict[str, str] = {}
+        # Keep the curated official examples intact unless the examples
+        # themselves are restricted. Their inventory verifies the original bytes.
+        generated = regenerate and _is_generated(raw, title)
+        if (regenerate and directory == "@example" and before and not generated
+                and not any(p.lower().startswith("@example/") for p in ctx.blocked_prefixes)):
+            return _EXAMPLE_LABEL
+        # Never reuse a previously synced header or directory description
+        # on a device with restricted content.
+        rebuild = regenerate and (not before or generated or bool(ctx.blocked_prefixes))
+        eol = detect_eol(before or b"")
+        if rebuild:
+            raw = (_LOCAL_HEADER + title + "\n").replace("\n", eol)
+            page = parse_markdown_page(idx, raw)
         listed = {link.dst for link in page.links if not link.is_image and not link.is_dir_link}
-        # Link the existing landing page, never recurse into the example pack.
+        home = root / "Home.md"
+        if (regenerate and not directory and _safe(ctx, "Home.md")
+                and (not home.exists() or (home.is_file() and home.stat().st_nlink == 1))):
+            entries["Home.md"] = "全库汇总"
+        # Only regenerate the top-level numbered examples. Never enter custom/.
         if (not directory and "@example" in names and not matches_ignore_globs(_EXAMPLE, ignore)
-                and _safe(ctx, _EXAMPLE) and (root / _EXAMPLE).is_file()
-                and (root / _EXAMPLE).stat().st_nlink == 1):
-            entries[_EXAMPLE] = _EXAMPLE_LABEL
+                and _safe(ctx, _EXAMPLE) and (root / "@example").is_dir()):
+            if regenerate:
+                if visit("@example"):
+                    entries[_EXAMPLE] = _EXAMPLE_LABEL
+            elif (root / _EXAMPLE).is_file() and (root / _EXAMPLE).stat().st_nlink == 1:
+                entries[_EXAMPLE] = _EXAMPLE_LABEL
         for name in names:
             rel = posixpath.join(directory, name)
+            example = directory == "@example"
+            if example and not re.fullmatch(r"[0-9]{2}-.+\.md", name):
+                continue
             if (name.startswith((".", "@")) or name in indexes or "\\" in name or not name.isprintable()
                     or (not directory and name in derived) or matches_ignore_globs(rel, ignore)
-                    or is_excluded_dir(rel, excluded) or not _safe(ctx, rel)):
+                    or (not example and is_excluded_dir(rel, excluded)) or not _safe(ctx, rel)):
                 continue
             child = folder / name
             if child.is_dir():
-                if (directory in ("setup", "meta") or rel.count("/") >= 3 or not _FOLDER.fullmatch(name)
+                valid_folder = (name == name.strip() and ":" not in name and not name.endswith(".")
+                                if regenerate else _FOLDER.fullmatch(name))
+                if (directory in ("setup", "meta") or rel.count("/") >= 3 or not valid_folder
                         or name in ("assets", "attachments")):
                     continue
                 child_title = visit(rel)
@@ -245,19 +361,32 @@ def maintain_directories(ctx: XpkmContext, *, apply: bool = False) -> dict[str, 
                         warnings.append(f"{rel}: invalid UTF-8; skipped.")
                         continue
                     entries[name] = _label(parse_markdown_page(rel, body), child.stem, ctx.blocked_prefixes)
-        if not exists and not entries and (names or not directory or "/" not in directory or "/diary/" in directory):
+        if not exists and not entries and (directory == "@example" or (
+                not regenerate and (names or not directory or "/" not in directory or "/diary/" in directory))):
             return None
 
-        updated = _add_links(page, raw, entries, detect_eol(before or b""))
-        if updated != raw or not before:
+        if regenerate and before and not generated:
+            if rebuild:
+                preserve.add(idx)
+            else:
+                clean = _prune_missing(ctx, page, raw, entries, excluded, ignore)
+                if clean != raw:
+                    preserve.add(idx)
+                    raw = clean
+                    page = parse_markdown_page(idx, raw)
+                else:
+                    additive.add(idx)
+        updated = _add_links(page, raw, entries, eol)
+        encoding = "utf-8-sig" if before and before.startswith(b"\xef\xbb\xbf") else "utf-8"
+        encoded = updated.encode(encoding)
+        if encoded != before:
             # An unfinished fenced example or comment must not swallow new links.
             targets = {link.dst for link in parse_markdown_page(idx, updated).links
                        if not link.is_image and not link.is_dir_link}
             if any(posixpath.join(directory, name) not in targets for name in entries):
                 warnings.append(f"{idx}: unable to place links safely; skipped.")
                 return None
-            encoding = "utf-8-sig" if before and before.startswith(b"\xef\xbb\xbf") else "utf-8"
-            changes[idx] = before, updated.encode(encoding)
+            changes[idx] = before, encoded
             if not exists:
                 created.append(idx)
         return _label(page, title, ctx.blocked_prefixes)
@@ -269,8 +398,16 @@ def maintain_directories(ctx: XpkmContext, *, apply: bool = False) -> dict[str, 
                 raise ConfigOrArgError("XPKM configuration changed during directory maintenance. Retry.")
             path = root / idx
             if (not _safe(ctx, idx) or not path.parent.is_dir() or os.path.lexists(path) != (before is not None)
-                    or (before is not None and path.read_bytes() != before)):
+                    or (before is not None and (path.stat().st_nlink != 1 or path.read_bytes() != before))):
                 raise ConfigOrArgError(f"{idx}: index changed during maintenance; retry after sync.")
+            if before is not None and (idx in preserve or idx in additive):
+                backups[idx] = backup_navigation(ctx, idx, before, additive=idx in additive)
+                if (policy_snapshot() != policy or not _safe(ctx, idx)
+                        or path.stat().st_nlink != 1 or path.read_bytes() != before):
+                    raise ConfigOrArgError(f"{idx}: index or policy changed during backup, retry after sync.")
             atomic_write_bytes(path, updated)
-    return {"ok": True, "dry_run": not apply, "applied": apply,
-            "changed": list(changes), "created": created, "warnings": warnings}
+    result = {"ok": True, "dry_run": not apply, "applied": apply,
+              "changed": list(changes), "created": created, "warnings": warnings}
+    if regenerate:
+        result.update(backups=backups, would_backup=sorted((preserve | additive).intersection(changes)))
+    return result

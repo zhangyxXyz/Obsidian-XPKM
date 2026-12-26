@@ -12,6 +12,7 @@ function fixture() {
   const events = new EventEmitter();
   const writes: string[] = [], notices: string[] = [];
   const blocked = new Set<string>();
+  const backups = new Map<string, string>();
   const policy = {version: 1, failed: false};
   const parent = (p: string) => p.split("/").slice(0, -1).join("/");
   const root: Item = {path: "", name: "", children: []};
@@ -60,6 +61,12 @@ function fixture() {
   };
   const vault = {
     ...listeners,
+    adapter: {
+      exists: async (path: string) => backups.has(path),
+      mkdir: async (_dir: string) => {},
+      write: async (p: string, data: string) => { backups.set(p, data); },
+      read: async (p: string) => backups.get(p),
+    },
     getRoot: () => root,
     cachedRead: async (f: Item) => f.raw!,
     create: async (path: string, data: string) => {
@@ -88,7 +95,7 @@ function fixture() {
     },
     cfg: {
       getPolicyVersion: () => policy.version, isReady: () => true,
-      getState: () => ({homeBrains: ["study"], homeExcludeBrains: ["omit"], excludeDirs: ["study/excluded"]}),
+      getState: () => ({homeBrains: ["study"], homeExcludeBrains: ["omit"], excludeDirs: ["study/excluded"], blockedPaths: [...blocked]}),
       onChange: (fn: () => void) => listeners.on("config", fn),
     },
     s: settings,
@@ -99,7 +106,7 @@ function fixture() {
   add("@config/config.yaml", "vault: {}");
   const service = new DirectoryIndexes(host as unknown as XpkmSuiteHost, msg => notices.push(msg));
   const flush = () => service.refresh(false);
-  return { add, nodes, events, move, modify, contents, writes, notices, blocked, policy, settings, vault, service, flush,
+  return { add, nodes, events, move, modify, contents, writes, notices, blocked, policy, settings, vault, service, flush, backups, host,
     start: () => ready() };
 }
 
@@ -237,6 +244,14 @@ test("a direct article is never appended to the Topic section", () => {
   assert.equal(out, raw + "\n## 本级文档\n\n- [示例](p.md)\n");
 });
 
+test("additional notes follow the previous item's full indented description", () => {
+  const raw = "# 目录\n\n- [旧](old.md)\n    保留说明\n    第二行\n";
+  const result = reconcileDirectoryIndex("study", raw, new Map([
+    ["old.md", {title:"旧"}], ["new.md", {title:"新"}],
+  ]));
+  assert.equal(result, raw + "\n- [新](new.md)\n");
+});
+
 test("Markdown angle brackets, query strings and link titles survive renaming", () => {
   const raw = "# 图形\n\n- [专题](<./topic/@INDEX.md#overview> \"查看\")\n- **[日期](a%23b.md?q=0#part 'date')**\n";
   const targets = new Map([["new/@INDEX.md", {title: "更新"}], ["test.md", {title: "新日期"}]]);
@@ -247,17 +262,19 @@ test("Markdown angle brackets, query strings and link titles survive renaming", 
   assert.equal(reconcileDirectoryIndex("study/graphics", result, targets), result);
 });
 
-test("automatic refresh is local, bottom-up and idempotent with no startup or body-only writes", async t => {
+test("startup restores missing local pages bottom-up and body-only edits do not rewrite navigation", async t => {
   const {add, modify, service, start, flush, writes, contents} = fixture();
   t.after(() => service.dispose());
   add("life/hobby/book.md", "# 未整理");
   start();
   await flush();
-  assert.deepEqual(writes, []);
+  assert.deepEqual(writes, ["life/hobby/@INDEX.md", "life/@INDEX.md", "@INDEX.md", "Home.md"]);
+  assert.ok(contents("Home.md").includes("[未整理](life/hobby/book.md)"));
+  writes.length = 0;
   const note = "study/rendering/light/specular.md";
   add(note, "# 高光");
   await flush();
-  assert.deepEqual(writes, ["study/rendering/light/@INDEX.md", "study/rendering/@INDEX.md","study/@INDEX.md","@INDEX.md"]);
+  assert.deepEqual(writes, ["study/rendering/light/@INDEX.md", "study/rendering/@INDEX.md","study/@INDEX.md","@INDEX.md","Home.md"]);
   assert.match(contents("study/rendering/light/@INDEX.md"), /view-mode: preview[\s\S]*- \[高光\]\(specular.md\)/);
   assert.ok(contents("study/rendering/@INDEX.md").includes("[light](light/@INDEX.md)"));
   assert.ok(!contents("study/rendering/@INDEX.md").includes("specular"));
@@ -271,7 +288,7 @@ test("automatic refresh is local, bottom-up and idempotent with no startup or bo
   modify(note, "# 新标题", "YAML 名称");
   await flush();
   assert.ok(contents("study/rendering/light/@INDEX.md").includes("[YAML 名称]"));
-  assert.equal(writes.length, 2);
+  assert.deepEqual(writes, ["study/rendering/light/@INDEX.md","Home.md","study/rendering/light/@INDEX.md","Home.md"]);
   await service.refresh();
   assert.ok(contents("life/hobby/@INDEX.md").includes("未整理"));
   writes.length = 0;
@@ -339,7 +356,9 @@ test("scope includes direct root and setup notes, excludes tools, private paths,
   assert.deepEqual(writes, []);
   policy.failed = false;
   await service.refresh();
-  assert.deepEqual([...writes].sort(), ["@INDEX.md","meta/@INDEX.md","new-brain/@INDEX.md","setup/@INDEX.md","study/@INDEX.md","study/empty/@INDEX.md"]);
+  assert.deepEqual([...writes].sort(), ["@INDEX.md","a/@INDEX.md","a/b/@INDEX.md","a/b/c/@INDEX.md","meta/@INDEX.md",
+    "new-brain/@INDEX.md","setup/@INDEX.md","study/@INDEX.md","study/empty/@INDEX.md","study/ignore/@INDEX.md"]);
+  assert.equal(contents("Home.md"), "# 首页");
   assert.ok(contents("@INDEX.md").includes("[直属](note.md)"));
   assert.ok(!contents("@INDEX.md").includes("首页"));
   assert.ok(contents("setup/@INDEX.md").includes("[说明](start.md)"));
@@ -382,4 +401,145 @@ test("joint refresh counts distinct directory pages, keeps quiet and distinguish
   add("study/new.md", "# 更多");
   assert.equal(await service.refresh(true, true), undefined);
   assert.deepEqual(notices, []);
+});
+
+test("partial sync discards inaccessible navigation, migrates curated text once and protects unrelated vaults", async t => {
+  const {add, nodes, events, start, flush, contents, backups, service, writes, blocked, policy} = fixture();
+  t.after(() => service.dispose());
+  const entry = "- **[失去的标签](lost/@INDEX.md)** — 不应显示\n    属于上面的注释\n";
+  const raw = "# 个人目录\n\n保留导读\n" + entry +
+    "- [自定生活顺序](life/@INDEX.md) — 一\n- [中文二](study/@INDEX.md) — 二\n\n[全库汇总](Home.md)\n";
+  const old = "# Home · XPKM 知识库总览\n\n> 由 `xpkm home --apply` 自动生成。\n\n## 旧有资料";
+  add("@INDEX.md", raw);
+  add("Home.md", old);
+  add("life/@INDEX.md", "# 生活\n\n导读\n");
+  add("life/a.md", "# 隐藏主题");
+  add("study/图形 学/说明 (1).md", "# 中文标题");
+  nodes.delete("@config/config.yaml");
+  start();
+  await flush();
+  assert.deepEqual(writes, []);
+  add("@config/config.yaml", "vault: {}");
+  events.emit("config");
+  await flush();
+  assert.equal(contents("@INDEX.md"), raw.replace(entry, ""));
+  assert.ok(contents("life/@INDEX.md").includes("导读"));
+  assert.ok([...backups.values()].includes(raw));
+  assert.ok([...backups.values()].includes(old));
+  assert.ok([...backups.keys()].every(p => /^@local\/backups\/navigation\/[0-9a-f]{64}(?:-first)?\.bak$/.test(p)));
+  assert.match(contents("study/@INDEX.md"), /\[图形 学\]\(图形%20学\/@INDEX\.md\)/);
+  assert.ok(contents("Home.md").includes("说明%20%281%29.md"));
+  assert.ok(contents("Home.md").includes("隐藏主题"));
+  blocked.add("life");
+  policy.version++;
+  events.emit("config");
+  await flush();
+  assert.doesNotMatch(contents("Home.md") + contents("@INDEX.md"), /life|生活|隐藏主题|失去的标签/);
+  assert.ok(contents("Home.md").includes("中文标题"));
+  writes.length = 0;
+  const count = backups.size;
+  await service.refresh();
+  assert.deepEqual(writes, []);
+  assert.equal(backups.size, count);
+});
+
+test("a failed backup never clobbers the original home or a handwritten directory", async t => {
+  const {vault, add, start, service, flush, contents} = fixture();
+  t.after(() => service.dispose());
+  vault.adapter.write = async () => { throw new Error("readonly"); };
+  const old = "# Home · XPKM 知识库总览\n\n> 由 `xpkm home --apply` 自动生成。\n";
+  const intro = "# 别名\n\n- [已删除](gone.md) — 说明\n";
+  add("Home.md", old);
+  add("@INDEX.md", intro);
+  start();
+  assert.equal(await flush(), undefined);
+  assert.equal(contents("@INDEX.md"), intro);
+  assert.equal(contents("Home.md"), old);
+});
+
+test("manual additions under the generated overview header get a recovery copy", async t => {
+  const {add, start, service, flush, backups, contents, modify} = fixture();
+  t.after(() => service.dispose());
+  add("study/a.md", "# 旧");
+  start();
+  await flush();
+  const mine = contents("Home.md") + "\n## 我的导读\n单独保留\n";
+  modify("Home.md", mine);
+  modify("study/a.md", "# 新");
+  await flush();
+  assert.ok([...backups.values()].includes(mine));
+  assert.ok(contents("Home.md").includes("[新]"));
+});
+
+test("home summaries update independently and an absent examples index excludes personal samples", async t => {
+  const {host, add, modify, start, service, flush, contents, writes} = fixture();
+  t.after(() => service.dispose());
+  add("@example/01-cards.md", "# 示例一");
+  add("@example/custom/02-private.md", "# 自定义示例");
+  add("study/file.md", "# 可见");
+  add("work/diary/2026-12/2026-12-10.md", "# 日记正文");
+  let summary = "摘要 A";
+  const original = host.mc;
+  host.mc = f => ({ ...original(f), frontmatter: {
+    title: f.title, type: f.path.includes("/diary/") ? "diary" : "note", summary, updated: "2026-12-01",
+  }});
+  start();
+  await flush();
+  assert.match(contents("@INDEX.md"), /\[排版与交互示例\]\(@example\/@INDEX.md\)/);
+  assert.equal(contents("@example/custom/@INDEX.md"), "");
+  assert.match(contents("@example/@INDEX.md"), /示例一/);
+  assert.doesNotMatch(contents("@example/@INDEX.md") + contents("Home.md"), /自定义示例|日记正文/);
+  assert.match(contents("Home.md"), /另含单日日记 `1` 篇/);
+  assert.match(contents("Home.md"), /摘要 A/);
+  writes.length = 0;
+  summary = "摘要 B";
+  modify("study/file.md", "# 可见\n无标题改变");
+  await flush();
+  assert.match(contents("Home.md"), /摘要 B/);
+  assert.deepEqual(writes, ["Home.md"]);
+});
+
+test("automatic search is idle-only, coalesced and cancelled on privacy changes", async t => {
+  const {host, add, start, service, flush, events, modify} = fixture();
+  t.after(() => service.dispose());
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const signals:AbortSignal[] = [];
+  Object.assign(host, {indexLocal: (signal: AbortSignal) => {
+    signals.push(signal);
+    return new Promise(resolve => signal.addEventListener("abort", resolve));
+  }});
+  add("study/p.md", "one");
+  start();
+  await flush();
+  t.mock.timers.tick(11_000);
+  modify("study/p.md", "two");
+  modify("study/p.md", "three");
+  await flush();
+  t.mock.timers.tick(11_000);
+  assert.equal(signals.length, 0);
+  t.mock.timers.tick(1_200);
+  assert.equal(signals.length, 1);
+  events.emit("config");
+  assert.equal(signals[0].aborted, true);
+  service.dispose();
+  t.mock.timers.tick(30_000);
+  assert.equal(signals.length, 1);
+});
+
+test("repeated local search failures alert once without exposing the underlying diagnostic", async t => {
+  const {host, add, start, service, flush, modify, notices} = fixture();
+  t.after(() => service.dispose());
+  t.mock.timers.enable({apis:["setTimeout"]});
+  Object.assign(host, {indexLocal: async () => { throw new Error("PRIVATE"); }});
+  add("study/p.md", "one");
+  start();
+  for (const text of ["two", "three"]) {
+    modify("study/p.md", text);
+    await flush();
+    t.mock.timers.tick(12_100);
+    await Promise.resolve();
+  }
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /全文索引更新失败/);
+  assert.doesNotMatch(notices[0], /PRIVATE/);
 });

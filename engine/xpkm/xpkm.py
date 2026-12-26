@@ -25,6 +25,7 @@ from xpkm_core.ops import (
     run_home,
     run_init,
     run_log,
+    run_navigation,
     run_read,
     run_rename,
     run_status,
@@ -206,12 +207,17 @@ def build_parser() -> _CliArgumentParser:
     dirs_mode.add_argument("--dry-run", action="store_true", help="Preview only (default)")
     dirs_mode.add_argument("--apply", action="store_true", help="Add missing entries, preserving existing text")
 
+    nav = sub.add_parser("navigation", parents=[sub_common], help="Reconcile local @INDEX.md pages and the generated Home.md")
+    nav_mode = nav.add_mutually_exclusive_group()
+    nav_mode.add_argument("--dry-run", action="store_true", help="Preview only (default)")
+    nav_mode.add_argument("--apply", action="store_true", help="Regenerate locally, backing up legacy navigation first")
+
     return parser
 
 
 def _print_human(command: str, data: dict[str, Any]) -> None:
-    if command == "directories":
-        print(f"[xpkm directories] {'updated' if data['applied'] else 'preview'}: {len(data['changed'])}")
+    if command in ("directories", "navigation"):
+        print(f"[xpkm {command}] {'updated' if data['applied'] else 'preview'}: {len(data['changed'])}")
         for path in data["changed"]:
             print(f"  {'+' if path in data['created'] else '~'} {path}")
         for warning in data["warnings"]:
@@ -379,6 +385,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         elif cmd == "directories":
             res = maintain_directories(ctx, apply=args.apply)
+        elif cmd == "navigation":
+            res = run_navigation(ctx, apply=args.apply)
         elif cmd == "query":
             flt = SearchFilters(
                 brain=args.brain,

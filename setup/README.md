@@ -1,5 +1,13 @@
 # XPKM 配套工具
 
+## 本机导航与检索
+
+从 v1.0.3 起，已有 `@config/config.yaml` 的同步副本即使缺少导航页也能接入。安装或更新引擎及配套工具时，Setup 在目标设备依次运行 `navigation --apply` 和 `index --incremental --no-embed`。预演不写入。手写主页保留，旧导航变更前备份到 `@local/backups/navigation/`。纯净设备按目录名和文章标题生成导航。跨设备需要的中文译名、导读和排序请保留源文副本。
+
+检测到 Syncthing 时，Setup 把 `@INDEX.md`、`/Home.md`、`@local` 和 `_local` 合并到该设备的忽略规则，也可在首次共享前使用 `--syncthing`。在每台设备单独设置。参见[完整模板](syncthing.stignore)。已有个人 Git 库会合并本机排除项，已跟踪的文件仍由 Git 管理。发布工程内保留经过编排的 Demo 入口，方便在线阅读和开箱使用。
+
+在库内打开 [XPKM 知识库架构与检索设计](guides/knowledge-architecture.md)，了解快搜、全文检索、语义检索与离线降级。
+
 ## 用独立 Setup 从 GitHub 安装和更新
 
 从[全部发布](https://github.com/zhangyxXyz/Obsidian-XPKM/releases)下载版本最高的 `xpkm-setup-*.zip`，解压后进入 `xpkm-setup/`。需要 Python 3.10+，不需要克隆仓库。请保留包内的 `engine/`，它是安装器自带的运行环境。以下示例均为预演。先核对路径和冲突，再去掉 `--dry-run` 执行。

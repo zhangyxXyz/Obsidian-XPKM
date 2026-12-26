@@ -45,7 +45,7 @@ With M8 enabled, add `view-mode: preview` to a note’s frontmatter to open it i
 
 ### Home shortcuts (M1)
 
-- **Refresh indexes** updates the folder pages (`@INDEX.md`) through M8 while preserving their descriptions. On desktop, M7 then runs `index --incremental` for full-text and vector search over eligible notes. The notification reports pending vectors. If the local CLI is unavailable, only the directory pages are updated.
+- **Refresh indexes** updates the folder pages (`@INDEX.md`) and the root overview (`Home.md`) through M8. On desktop, M7 then runs `index --incremental` for full-text and vector search over eligible notes when the CLI is available. The notification reports pending vectors.
 - The **↻** button in the top corner reloads configuration and dashboard data without running an index command.
 - The task and memo shortcuts prefill the timestamp and matching tag on diary tracks. The **Memos** section between the task board and daily summary shows the current track's entries, newest first. Browse older pages, filter pending memos, create a task or jump to the original entry. The completed-task date range does not filter memos.
 - Mobile offers **Refresh directories** and local quick search. Once the notes have synced, use **Refresh indexes** on desktop to update full-text and vector search.
@@ -93,9 +93,13 @@ This example produces one task and one memo flagged for review. All lines under 
 
 A single click keeps Obsidian’s native expand/collapse behavior. Double-click the folder name to open its `@INDEX.md`. The plugin creates missing indexes on demand in managed folders, including Topics and diary periods. Each directory lists only direct Markdown files and child indexes, e.g. `- [Materials](materials.md)` and `- [Rendering](rendering/@INDEX.md)`. Diary periods and dates are ordered newest first.
 
-In a configured XPKM vault the `autoMaintainIndexes` setting is on by default. After the workspace is ready, creating, moving, renaming or deleting a note updates the affected directories and their ancestors. Changing a note’s `title` or H1 updates the matching previous label. Keep custom labels, descriptions and section headings in ordinary Markdown. Use one link per top-level bullet, optionally in bold. Multi-link prose and code examples are left alone.
+In a configured XPKM vault, `autoMaintainIndexes` is on by default. Once the workspace and privacy policy are ready, M8 rebuilds missing `@INDEX.md` pages and the root `Home.md` locally. It batches file changes and metadata updates and writes only changed pages. This works on mobile and on desktops without Python. Run **刷新知识库目录 @INDEX.md** (`xpkm-suite:refresh-indexes`) to refresh manually after an offline edit.
 
-Run **刷新知识库目录 @INDEX.md** (`xpkm-suite:refresh-indexes`) to fill gaps after an offline edit. Startup does not rebuild the vault. The command checks up to three directory levels, skips blocked and system paths, and handles only direct notes in `meta/` and `setup/`. It leaves hand-written rows with unknown targets intact. Disable automatic maintenance and double-click navigation separately in Editor QoL.
+Exclude `@INDEX.md`, `/Home.md` and `@local` from sync. Each device builds navigation from visible notes up to three levels deep and only direct notes in `meta/` and `setup/`. Existing curated indexes keep labels, descriptions and order for available entries. Missing entries are removed. With `blocked_paths` enabled, indexes are rebuilt from visible notes to keep restricted information out of navigation. The plugin backs up older curated indexes and legacy generated overviews under `@local/backups/navigation/` before replacing them. It leaves a custom `Home.md` intact. A fresh device can reconstruct links from the local files. Keep descriptions needed across devices in regular notes.
+
+With M7 and M8 enabled on desktop, the plugin waits for about 12 idle seconds after opening the vault or editing notes. It runs `index --incremental --no-embed` to maintain full-text search and links in `@local/wiki.db` without calling a model. Before running the engine in `setup/tools/xpkm` automatically, the plugin verifies it against the bundled checksum or the local Setup receipt. Use **Refresh indexes** for vectors. You can disable automatic maintenance and double-click navigation separately in Editor QoL.
+
+On auto-generated pages, remove `xpkm-local: true` from the frontmatter before editing only link labels or ordering. The next rebuild otherwise uses the titles and order from local files. To keep a custom `Home.md`, replace the generated notice below the title.
 
 ### Desktop advanced search (M7)
 

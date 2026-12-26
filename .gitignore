@@ -15,6 +15,14 @@ plugins/*/main.js
 plugins/*/main.js.map
 
 # Demo vault machine-local & volatile runtime files
+# Curated pages already tracked in the published sample stay readable on GitHub.
+demo/**/@INDEX.md
+demo/Home.md
+demo/.stignore
+demo/.gitignore
+demo/_local/
+demo/.stfolder/
+demo/.stversions/
 demo/@local/*
 !demo/@local/config.company-demo.yaml
 demo/@example/custom/

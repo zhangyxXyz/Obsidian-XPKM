@@ -6,6 +6,7 @@
 
 | 现象 | 先检查 | 需要变更时 |
 | --- | --- | --- |
+| 新设备缺导航、搬迁后索引失效 | `xpkm navigation --json`、`xpkm status --json` | `xpkm navigation --apply`、`xpkm index --incremental --no-embed`，确认 `snapshot_trusted` |
 | 新建的专题、月份、笔记缺少目录入口 | `xpkm directories --json` | `xpkm directories --apply --json` 补结构，再核对手写说明 |
 | 目录跳转错误、标题变动或遗漏 | `xpkm lint --strict --check --json` | 核对实际正文与链接目标。新增链接不能解决旧链接指错的问题 |
 | 搜不到新内容 | `xpkm query "关键词" --mode tree --json` 对照 `xpkm status --json` | 仅本地全文用 `xpkm index --incremental --no-embed`，允许模型时用 `xpkm index --incremental` 补向量 |
@@ -53,7 +54,7 @@ XPKM Suite 的 M8 默认开启「自动维护 @INDEX.md」（`autoMaintainIndexe
 
 在能运行 XPKM Python CLI 的桌面端，主页「刷新索引」依序更新目录和本机全文、向量索引，无需启用 Obsidian CLI。右上角刷新图标只重载配置和视图。移动端或 XPKM 引擎不可用时「刷新目录」仅维护导航。
 
-插件不可用时先预演 `directories`。授权补齐后仍有漏项时，按[逐级导航示例](../reference/conventions.md#逐级导航示例)补齐。核对每个可见知识目录的 `@INDEX.md`，只保留直属子目录入口和本级单页。保留标题、说明与顺序，根据正文补充必要的中文导读。遇到阻断或未同步内容时保留未知条目，避免按本机可见范围重写共享索引。执行 `lint --strict --check` 复核。
+仅追加目录入口可用 `directories`。重建本机视图用 `navigation`，先预演再按授权写入，检查原始备份、可见标题与顺序。受限库只按可见内容生成。新设备不保留其他设备手写的目录页，需跨设备复用的内容写入普通文章。各级只列直属子目录与本级单页，参见[逐级导航示例](../reference/conventions.md#逐级导航示例)。使用 `lint --strict --check` 复核。
 
 **只读预演与复核**。以下命令从库根运行。中间检查输出，只有补齐范围已确认时才执行第二组。
 

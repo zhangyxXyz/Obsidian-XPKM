@@ -112,6 +112,7 @@ export interface ParsedVaultConfig {
 }
 
 export interface ConfigResolutionState {
+  sharedConfigPresent?: boolean;
   blockedPaths: string[];
   excludeDirs: string[];
   homeBrains: string[];
@@ -621,6 +622,7 @@ export function resolveVaultConfigs(input: {
   localReadError?: string | null;
 }): ConfigResolutionState {
   const defaultState: ConfigResolutionState = {
+    sharedConfigPresent: !!input.sharedExists,
     blockedPaths: [],
     excludeDirs: [...DEFAULT_EXCLUDED_SYSTEM_DIRS],
     homeBrains: [],

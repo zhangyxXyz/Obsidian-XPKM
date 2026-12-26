@@ -1,6 +1,7 @@
 import type { CachedMetadata, TAbstractFile, TFile, TFolder } from "obsidian";
 import type { XpkmSuiteHost } from "../context.ts";
 import { computeEncodedRelativeLink, encodeMarkdownUrlPath, stripHeadingMarkdown } from "../utils/markdown.ts";
+import { homeKind, needsHomeBackup, renderLocalHome, safeNavigationTarget, saveNavigationBackup } from "./local-navigation.ts";
 
 export const DIRECTORY_INDEX = "@INDEX.md";
 const LEGACY_INDEX = "INDEX.md";
@@ -18,6 +19,9 @@ function label(text: string): string {
 }
 
 function folderTitle(dir: string): string {
+  if (dir === "setup") return "安装与使用";
+  if (dir === "meta") return "知识库规范";
+  if (dir === "@example") return "排版与交互示例";
   const name = base(dir);
   if (parent(dir).endsWith("/diary")) {
     const period = /^(\d{4})(?:-(q?)(\d+))?$/i.exec(name);
@@ -81,6 +85,9 @@ export function reconcileDirectoryIndex(
   const append = (s: string, key = "") => {
     out.push({s, key});
     if (key && (dir || !/^(?:meta|setup)\/@?INDEX\.md$/.test(key))) slots.set(key.includes("/"), out.length);
+    if (/^[ \t]/.test(s)) {
+      for (const [group, slot] of slots) if (slot === out.length - 1) slots.set(group, out.length);
+    }
   };
   const currentKey = (original: string) => {
     const key = moves.get(original) ?? original;
@@ -111,7 +118,11 @@ export function reconcileDirectoryIndex(
     if (/^##\s+(?:子目录|专题|下属二级领域|一级知识域|分期)/.test(line)) headings.set(true, out.length + 1);
     if (/^##\s+(?:本级文档|直属文档|本域直属|独立文档|同级文档)/.test(line)) headings.set(false, out.length + 1);
     const row = /^([-*+]\s+(?:\*\*)?\[)((?:\\.|[^\]\\])*)\]\((\s*<[^>]+>[^)]*|[^)]+)\)(.*)$/.exec(line);
-    if (!row) { append(line); continue; }
+    if (!row) {
+      for (const m of line.matchAll(/\]\(([^)]+)\)/g)) missing.delete(currentKey(destination(m[1]).original));
+      append(line);
+      continue;
+    }
     const [, prefix, name, url, suffix] = row;
     const {path, original, opener, anchor} = destination(url);
     if (/\]\(|\[\[/.test(suffix)) {
@@ -160,12 +171,62 @@ export function reconcileDirectoryIndex(
   return result === lines.join(eol) ? raw : result;
 }
 
+const marker = "xpkm-local: true\n";
 function skeleton(dir: string): string {
-  return "---\ncssclasses:\n  - moc-index\n  - noyaml\nview-mode: preview\ntags:\n  - moc\n---\n\n# " + folderTitle(dir) + "\n";
+  return "---\ncssclasses:\n  - moc-index\n  - noyaml\nview-mode: preview\n" + marker +
+    "tags:\n  - moc\n---\n\n# " + folderTitle(dir) + "\n";
 }
 
-/** One queue for automatic changes and explicit refreshes. Never run a write
- * pass at startup. Obsidian can fire create for every file during loading. */
+function generated(dir: string, raw: string): boolean {
+  const text = raw.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  return text.startsWith(skeleton(dir)) && text.slice(skeleton(dir).length)
+    .split("\n").every(s => !s.trim() || /^- \[(?:\\.|[^\]\\])*\]\([^\s()]+\.md\)$/.test(s));
+}
+
+function render(dir: string, entries: Map<string, Entry>): string {
+  const rows = [...entries.keys()].sort();
+  if (/\/diary(?:\/[^/]+)?$/.test(dir)) rows.reverse();
+  const ordered = [...rows.filter(k => k.includes("/")), ...rows.filter(k => !k.includes("/"))];
+  return skeleton(dir) + (ordered.length
+    ? "\n" + ordered.map(k => "- [" + entries.get(k)!.title + "](" + encodeMarkdownUrlPath(k) + ")").join("\n") + "\n"
+    : "");
+}
+
+/** Drop stale managed items and their indented descriptions, but preserve
+ * code examples and let the reconciler handle renames and moved annotations. */
+function prune(raw: string, entries: Map<string, Entry>, edits: Map<string, string> | undefined, h: XpkmSuiteHost): string {
+  let skip = false, fence = "";
+  let yaml = /^\uFEFF?---[ \t]*\r?\n/.test(raw);
+  return raw.split("\n").flatMap((line, n) => {
+    if (yaml) {
+      if (n && /^(?:---|\.\.\.)\s*$/.test(line)) yaml = false;
+      return [line];
+    }
+    const ticks = /^ {0,3}(\x60{3,}|~{3,})/.exec(line)?.[1];
+    if (fence || ticks) {
+      if (!fence) fence = ticks!;
+      else if (ticks?.startsWith(fence) && line.trim() === ticks) fence = "";
+      return [line];
+    }
+    if (!line.trim()) { skip = false; return [line]; }
+    if (/^\s/.test(line)) return skip ? [] : [line];
+    skip = h.ref(line);
+    if (/^(?:[-*+]\s+)?(?:\*\*)?\[/.test(line)) {
+      const links = [...line.matchAll(/(?<!!)\[(?:\\.|[^\]\\])*\]\((\s*<[^>]+>[^)]*|[^)]+)\)/g)];
+      for (const link of links) {
+        const key = destination(link[1]).original;
+        if (key === "SHOWCASE-GUIDE.md" && !h.blk(key) && h.af(key)) continue;
+        if (!/^(?:[^/:]+\.md|[^/:]+\/@?INDEX\.md)$/.test(key)) continue;
+        if (edits?.get(key) || entries.has(key) || (base(key) === LEGACY_INDEX && entries.has(indexOf(parent(key))))) continue;
+        if (links.length > 1) line = line.replace(link[0], "");
+        else skip = true;
+      }
+    }
+    return skip ? [] : [line];
+  }).join("\n");
+}
+
+/** Startup, changes and explicit refreshes share a single serialized queue. */
 export class DirectoryIndexes {
   #host: XpkmSuiteHost;
   #notify: (message: string) => void;
@@ -178,6 +239,10 @@ export class DirectoryIndexes {
   #before = new Map<string, string>();
   #titles = new WeakMap<TFile, string>();
   #writing = new Set<string>();
+  #full = false;
+  #dbTimer?: ReturnType<typeof setTimeout>;
+  #dbAbort?: AbortController;
+  #searchFailed = false;
 
   constructor(host: XpkmSuiteHost, notify: (message: string) => void) {
     this.#host = host;
@@ -193,29 +258,68 @@ export class DirectoryIndexes {
           if (isFolder(f) || !this.#auto(f.path) || !this.#note(f.path, true)) return;
           const file = f as TFile;
           if (!this.#titles.has(file)) this.#titles.set(file, title(file.path, host.mc(file)));
+          if (!isDirectoryIndex(f.path)) this.#queue(parent(f.path));
         }),
       ];
       const changed = metadataCache.on("changed", (file, _data, cache) => {
-        if (!this.#auto(file.path) || !this.#note(file.path, true)) return;
+        if (!this.#auto(file.path)) return;
+        if (/^@example\/\d\d-.+\.md$/.test(file.path) && !host.blk(file.path)) return this.#queue("");
+        if (!this.#note(file.path, true)) return;
         const was = this.#titles.get(file);
         const now = title(file.path, cache);
         this.#titles.set(file, now);
-        if (was && was !== now) {
-          if (!this.#before.has(file.path)) this.#before.set(file.path, was);
+        if (!isDirectoryIndex(file.path) || (was && was !== now)) {
+          if (was && was !== now && !this.#before.has(file.path)) this.#before.set(file.path, was);
           this.#queue(parent(file.path));
         }
       });
       this.#off.push(() => refs.forEach(r => vault.offref(r)), () => metadataCache.offref(changed),
-        host.cfg.onChange(() => this.#clear()));
+        host.cfg.onChange(() => this.#rebuild()));
+      this.#rebuild();
     });
   }
 
   #clear() {
     clearTimeout(this.#timer);
+    clearTimeout(this.#dbTimer);
+    this.#dbAbort?.abort();
+    this.#full = false;
     this.#pending.clear();
     this.#before.clear();
     this.#moves.clear();
     this.#titles = new WeakMap();
+  }
+
+  #rebuild() {
+    this.#clear();
+    if (this.#auto("")) {
+      this.#full = true;
+      this.#queue("");
+    }
+  }
+
+  // Coalesce opening scans and sync bursts. Generated pages and DB writes
+  // are not source events and cannot start a new indexing loop.
+  #scheduleSearch() {
+    const h = this.#host;
+    if (!h.indexLocal || !h.on("xpkm-bridge")) return;
+    clearTimeout(this.#dbTimer);
+    this.#dbTimer = setTimeout(async () => {
+      if (!this.#auto("") || !h.on("xpkm-bridge")) return;
+      if (this.#dbAbort || h.indexRefreshPhase || this.#pending.size) return this.#scheduleSearch();
+      const controller = this.#dbAbort = new AbortController();
+      try {
+        await h.indexLocal(controller.signal);
+        if (!controller.signal.aborted) this.#searchFailed = false;
+      } catch {
+        if (!controller.signal.aborted && !this.#searchFailed) {
+          this.#searchFailed = true;
+          this.#notify("本机全文索引更新失败，请用 Setup 检查 XPKM 引擎");
+        }
+      } finally {
+        this.#dbAbort = undefined;
+      }
+    }, 12_000);
   }
 
   dispose() {
@@ -227,7 +331,7 @@ export class DirectoryIndexes {
   #ready() {
     const h = this.#host;
     return !this.#closed && h.cfg.isReady() && !h.fc() && h.on("editor-qol") &&
-      (h.af("@config/config.yaml") || h.af("_config/config.yaml"));
+      (h.cfg.getState().sharedConfigPresent ?? !!(h.af("@config/config.yaml") || h.af("_config/config.yaml")));
   }
 
   #auto(path: string) {
@@ -238,7 +342,9 @@ export class DirectoryIndexes {
     if (!dir) return true;
     const h = this.#host;
     const parts = dir.split("/");
-    if (parts.length > 3 || parts.some(p => (!/^[a-z0-9-]+$/.test(p) && !/^\d{4}-Q[1-4]$/.test(p)) || p === "assets" || p === "attachments") ||
+    if (parts.length > 3 || parts.some(p => !p || p !== p.trim() || /^[.@]|:|\.$/.test(p) ||
+        /^(?:assets|attachments|_(?:local|config|logs|raw|attachments|templates?|example))$/i.test(p) ||
+        /[\\\x00-\x1f]/.test(p)) ||
         (parts.length > 1 && ["setup", "meta"].includes(parts[0]))) return false;
     const cfg = h.cfg.getState();
     return ![...cfg.excludeDirs, ...cfg.homeExcludeBrains,
@@ -260,6 +366,7 @@ export class DirectoryIndexes {
       dir = parent(dir);
     }
     clearTimeout(this.#timer);
+    clearTimeout(this.#dbTimer);
     this.#timer = setTimeout(() => void this.refresh(false), 750);
   }
 
@@ -276,6 +383,15 @@ export class DirectoryIndexes {
 
   #event(file: TAbstractFile, old = "", deleted = false) {
     if (!this.#auto(file.path)) return;
+    if (deleted && file.path === "@local/wiki.db" && !this.#dbAbort) return this.#scheduleSearch();
+    if (file.path === "Home.md" || file.path.startsWith("@example/")) {
+      if (deleted || old || file.path.startsWith("@example/")) this.#queue("");
+      if (!old || deleted) return;
+    }
+    if (deleted && isDirectoryIndex(file.path) && this.#dir(parent(file.path))) {
+      this.#queue(parent(file.path));
+      return;
+    }
     const folder = isFolder(file);
     const valid = (p: string) => !!p && (folder ? this.#dir(p) : this.#note(p, true));
     const src = valid(old) ? old : "";
@@ -292,6 +408,7 @@ export class DirectoryIndexes {
     if (dst) {
       this.#queue(parent(dst));
       if (folder) this.#walk(dst, this.#pending);
+      else if (isDirectoryIndex(dst)) this.#queue(parent(parent(dst)));
       else if (!this.#titles.has(file as TFile)) this.#titles.set(file as TFile, title(dst, this.#host.mc(file as TFile)));
     }
   }
@@ -323,11 +440,82 @@ export class DirectoryIndexes {
     return this.#refresh(manual, undefined, quiet);
   }
 
+  async #write(path: string, file: TFile | null, raw: string, data: string, backup: boolean, allowed: () => boolean) {
+    const h = this.#host;
+    const valid = () => allowed() && safeNavigationTarget(h, path) &&
+      (file ? h.af(path) === file && file.path === path : !h.af(path));
+    if (raw.startsWith("\uFEFF") && !data.startsWith("\uFEFF")) data = "\uFEFF" + data;
+    if (raw.includes("\r\n") && !data.includes("\r\n")) data = data.replace(/\n/g, "\r\n");
+    if (file && data === raw) return false;
+    if (!valid()) throw new Error("Concurrent navigation change");
+    if (file && backup) await saveNavigationBackup(h, path, raw, valid, data);
+    if (!valid()) throw new Error("Concurrent navigation change");
+    this.#writing.add(path);
+    try {
+      if (file) {
+        await h.app.vault.process(file, live => {
+          if (!valid() || live !== raw) throw new Error("Concurrent edit");
+          return data;
+        });
+      } else {
+        await h.app.vault.create(path, data);
+      }
+      return true;
+    } finally {
+      this.#writing.delete(path);
+    }
+  }
+
+  async #home(allowed: () => boolean) {
+    const h = this.#host;
+    const path = "Home.md";
+    if (!allowed() || !safeNavigationTarget(h, path)) return;
+    const file = h.af(path) as TFile | null;
+    if (file && (file.path !== path || isFolder(file))) return;
+    const raw = file ? await h.app.vault.cachedRead(file) : "";
+    if (!allowed() || (raw.trim() && homeKind(raw) === "custom")) return;
+    const files: TFile[] = [];
+    const walk = (folder: TFolder) => {
+      for (const child of folder.children) {
+        if (isFolder(child)) {
+          if (this.#dir(child.path)) walk(child);
+        } else if (this.#note(child.path)) files.push(child as TFile);
+      }
+    };
+    walk(h.app.vault.getRoot());
+    const data = renderLocalHome(h, files);
+    await this.#write(path, file, raw, data, needsHomeBackup(raw), allowed);
+  }
+
+  async #example(allowed: () => boolean): Promise<boolean> {
+    const h = this.#host;
+    const path = indexOf("@example");
+    if (!allowed() || !safeNavigationTarget(h, path)) return false;
+    const dir = h.af("@example");
+    if (!dir || !isFolder(dir)) return false;
+    const file = h.af(path) as TFile | null;
+    if (file && (file.path !== path || isFolder(file))) return false;
+    const raw = file ? await h.app.vault.cachedRead(file) : "";
+    const curated = !!file && !generated("@example", raw);
+    const protectedEntry = h.cfg.getState().blockedPaths?.some(p => p.toLowerCase().startsWith("@example/"));
+    if (!allowed() || (curated && !protectedEntry)) return false;
+    const entries = new Map<string, Entry>();
+    for (const f of dir.children) {
+      if (isFolder(f) || !/^\d\d-.*\.md$/.test(f.name) || h.blk(f.path)) continue;
+      const text = title(f.path, h.mc(f as TFile));
+      if (!h.ref(text)) entries.set(f.name, {title:text});
+    }
+    if (!file && !entries.size) return false;
+    return this.#write(path, file, raw, render("@example", entries), curated, allowed);
+  }
+
   #refresh(manual: boolean, requested?: string, quiet = false): Promise<number | undefined> {
+    const full = manual || (!requested && this.#full);
     const dirs = requested ? new Set<string>() : this.#pending;
     const moves = requested ? new Map<string, string>() : this.#moves;
     const before = requested ? new Map<string, string>() : this.#before;
     if (!requested) {
+      this.#full = false;
       clearTimeout(this.#timer);
       this.#pending = new Set();
       this.#moves = new Map();
@@ -341,7 +529,8 @@ export class DirectoryIndexes {
         if (manual && !requested && !quiet) this.#notify("XPKM 配置未就绪，已跳过目录更新");
         return;
       }
-      if (manual) this.#walk(requested ?? "", dirs, requested);
+      if (full) this.#walk(requested ?? "", dirs, requested);
+      if (!dirs.size) return 0;
       const names = new Map<string, string>();
       const changes = new Map<string, Map<string, string>>();
       const incoming = new Map<string, Map<string, Style>>();
@@ -387,14 +576,18 @@ export class DirectoryIndexes {
         });
       }
       const changed = new Set<string>();
+      if (dirs.has("") && await this.#example(allowed)) changed.add(indexOf("@example"));
+      const restricted = !!h.cfg.getState().blockedPaths?.length;
       for (const dir of [...dirs].sort((a, b) => b.length - a.length)) {
         if (!allowed()) return;
         if (!this.#dir(dir)) continue;
         const path = indexOf(dir);
         const folder = dir ? h.af(dir) : h.app.vault.getRoot();
-        if (!folder || !isFolder(folder) || h.blk(path) ||
-            folder.children.some(f => !isDirectoryIndex(f.name) && /^@?index\.md$/i.test(f.name))) continue;
+        if (!folder || !isFolder(folder) || !safeNavigationTarget(h, path) ||
+            folder.children.some(f => f.name !== DIRECTORY_INDEX && f.name !== LEGACY_INDEX &&
+              /^@?index(?:\.md$|(?:\.md)?\.sync-conflict|.*conflicted copy)/i.test(f.name))) continue;
         const oldPath = join(dir, LEGACY_INDEX);
+        if (h.af(path) && h.af(oldPath)) continue;
         if (!h.af(path) && folder.children.some(f => f.name === LEGACY_INDEX)) {
           // Never rename a user's note on ordinary edits. Use Obsidian's own
           // link updater on explicit requests, never create a duplicate copy.
@@ -412,6 +605,11 @@ export class DirectoryIndexes {
           if (!h.af(path)) continue;
         }
         const entries = new Map<string, Entry>();
+        if (!dir) {
+          if (!h.blk("Home.md")) entries.set("Home.md", {title: "全库汇总"});
+          const example = indexOf("@example");
+          if (!h.blk(example) && h.af(example)) entries.set(example, {title: folderTitle("@example")});
+        }
         for (const child of folder.children) {
           const sub = isFolder(child);
           if (sub ? !this.#dir(child.path) : !this.#note(child.path)) continue;
@@ -424,41 +622,29 @@ export class DirectoryIndexes {
           const f = h.af(target) as TFile | null;
           if (!f || isFolder(f)) continue;
           const text = names.get(target) ?? title(target, h.mc(f));
-          if (h.ref(text)) continue;
+          if (h.ref(text) || h.ref(target)) continue;
           this.#titles.set(f, text);
           entries.set(sub ? join(child.name, base(target)) : child.name, {title: text, previous: before.get(target)});
         }
         const file = h.af(path) as TFile | null;
         if (file && (isFolder(file) || file.path !== path)) continue;
-        const emptyKnowledgeFolder = parent(dir) && !folder.children.length && !parent(dir).endsWith("/diary") &&
-          (h.cfg.getState().homeBrains.includes(dir.split("/")[0]) || h.af(indexOf(parent(dir))));
-        if (!file && !entries.size && !emptyKnowledgeFolder && dir !== requested) continue;
         const raw = file ? await h.app.vault.cachedRead(file) : skeleton(dir);
         if (!allowed() || h.blk(path) || (file && file.path !== path)) return;
-        let updated = reconcileDirectoryIndex(dir, raw, entries, changes.get(dir), incoming.get(dir));
         const old = movedFolders.get(path);
-        if (old && raw.replace(/\r\n/g, "\n").startsWith(skeleton(old))) {
+        const owned = !file || generated(old ?? dir, raw);
+        const rebuild = restricted || (owned && !incoming.has(dir));
+        const cleaned = rebuild ? "" : prune(raw, entries, changes.get(dir), h);
+        let updated = rebuild ? render(dir, entries) :
+          reconcileDirectoryIndex(dir, cleaned, entries, changes.get(dir), incoming.get(dir));
+        if (!rebuild && old && raw.replace(/\r\n/g, "\n").startsWith(skeleton(old))) {
           updated = updated.replace(/^# .+$/m, "# " + folderTitle(dir));
-          names.set(path, folderTitle(dir));
-        }
-        if (file && updated === raw) continue;
-        this.#writing.add(path);
-        try {
-          if (file) {
-            await h.app.vault.process(file, live => {
-              if (!allowed() || file.path !== path || live !== raw) throw new Error("Concurrent edit");
-              return updated;
-            });
-          } else {
-            await h.app.vault.create(path, updated);
-            names.set(path, folderTitle(dir));
-          }
-          changed.add(path);
-        } finally {
-          this.#writing.delete(path);
-        }
+          names.set(path, label(folderTitle(dir)));
+        } else if (rebuild) names.set(path, label(folderTitle(dir)));
+        if (await this.#write(path, file, raw, updated, !owned, allowed)) changed.add(path);
       }
+      if (!requested) await this.#home(allowed);
       if (!allowed()) return;
+      if (!manual && !requested) this.#scheduleSearch();
       if (requested && h.s.autoMaintainIndexes && h.af(indexOf(requested))) {
         this.#queue(parent(requested));
       } else if (manual && !requested && !quiet) {

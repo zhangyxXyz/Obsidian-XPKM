@@ -308,6 +308,7 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
           this.settings.templateTriggerOnFileCreate !== false &&
           f instanceof TFile &&
           !isDirectoryIndex(f.name) &&
+          f.path !== "Home.md" &&
           f.extension === "md"
         ) {
           const norm = normalizeVaultPath(f.path);
@@ -716,6 +717,13 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
 
   canCli(): boolean {
     return this.#mBridge.ok();
+  }
+
+  async indexLocal(signal: AbortSignal): Promise<void> {
+    if (signal.aborted || this.#indexes.phase || !this.on("xpkm-bridge")) return;
+    let failed = false;
+    await this.#indexes.run(this, () => { failed = true; }, () => this.#mBridge.indexLocal(signal));
+    if (failed && !signal.aborted) throw new Error("Automatic index failed");
   }
 
   search(initialQuery?: string, initialMode: "quick" | "advanced" = "quick"): void {

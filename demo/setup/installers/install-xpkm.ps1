@@ -24,6 +24,7 @@
 param(
     [string]$VaultRoot,
     [switch]$InitVault,
+    [switch]$Syncthing,
     [switch]$SkipEnvPersist,
     [switch]$InstallObsidian,
     [switch]$DryRun,
@@ -60,6 +61,7 @@ if ($PSBoundParameters.ContainsKey("DemoDir")) {
     $Options += @("--demo-dir", $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DemoDir))
 }
 if ($InitVault)       { $Options += "--init" }
+if ($Syncthing)       { $Options += "--syncthing" }
 if ($SkipEnvPersist)  { $Options += "--skip-persist" }
 if ($InstallObsidian) { $Options += "--install-obsidian" }
 if ($DryRun)          { $Options += "--dry-run" }

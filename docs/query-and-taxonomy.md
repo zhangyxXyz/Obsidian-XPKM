@@ -2,6 +2,10 @@
 
 **English** | [简体中文](query-and-taxonomy.zh-CN.md)
 
+[Search walkthrough in the knowledge vault (Chinese)](../demo/setup/knowledge-architecture.md) · [Syncthing template](../setup/syncthing.stignore)
+
+Since v1.0.3, each personal device generates its folder indexes, root overview and SQLite database locally. Run `xpkm navigation --apply` and `xpkm index --incremental --no-embed` for an offline rebuild.
+
 **Obsidian-XPKM** uses directory indexes for navigation and builds a local search index directly from Markdown notes. Search combines FTS5, vectors, reciprocal rank fusion (RRF), optional `d3-nano` reranking, explicit links and related pages.
 
 ---

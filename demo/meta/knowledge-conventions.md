@@ -2,7 +2,7 @@
 type: convention
 status: current
 created: 2026-11-20 16:03:11
-updated: 2026-12-25 17:13:31
+updated: 2026-12-27 01:11:31
 summary: XPKM 个人知识库唯一权威维护规范：四层 Brain/Domain/Topic 目录模型、中英混合 slug、标准相对链接与 @local 单目录隔离契约。
 tags:
   - xpkm
@@ -59,7 +59,7 @@ source: []
 ## 四、可移植路径与单目录隐私隔离
 
 - **禁止硬编码单机个人路径**：通用手册与配置示例中不得写死个人工作站用户名或固定盘符；统一使用环境变量与占位符（Windows 写 `%USERPROFILE%`，macOS / Linux 写 `$HOME` 或 `~`，工具根目录写 `<XPKM_ROOT>` 或 `<LLAMA_SWAP_ROOT>`）。
-- **唯一排除目录 `@local/`**：本机 SQLite 向量库 `@local/wiki.db`、设备专属覆盖配置 `@local/config.yaml`、私有同义词 `@local/aliases.yaml`、编辑器光标缓存 `@local/obsidian-state.json` 全部收敛在 `@local/`。多端同步规则详见 [跨设备同步与隐私阻断策略](../shared/conventions/cross-device-sync-policy.md)。
+- **设备独立维护导航和索引**。同步文章和附件，各端排除 `@INDEX.md`、`/Home.md`、`@local` 和旧的 `_local`。`@local/` 存放本机数据库、配置、私人同义词、工作台状态和备份。参见[知识库架构与检索设计](../setup/knowledge-architecture.md)和[跨设备同步与隐私阻断策略](../shared/conventions/cross-device-sync-policy.md)。
 
 ## 导航与检索的配合
 

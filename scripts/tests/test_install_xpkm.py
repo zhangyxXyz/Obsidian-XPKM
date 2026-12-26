@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -77,7 +78,12 @@ class InstallerTest(unittest.TestCase):
         self.assertTrue((self.vault / "@templates/diary.md").is_file())
         self.assertTrue((self.vault / "setup/tools/xpkm/mcp_server.py").is_file())
         self.assertFalse(list(self.vault.rglob("__pycache__")))
-        self.assertFalse((self.vault / "@local/wiki.db").exists())
+        self.assertTrue((self.vault / "@local/wiki.db").is_file())
+        self.assertTrue((self.vault / "setup/knowledge-architecture.md").is_file())
+        self.assertEqual((self.vault / "setup/syncthing.stignore").read_bytes(),
+                         (ROOT / "setup/syncthing.stignore").read_bytes())
+        self.assertFalse((self.vault / ".stignore").exists())
+        self.assertFalse((self.vault / ".gitignore").exists())
         self.assertIn("[XPKM] 0 file change(s)", self.install("--skip-user"))
         self.codex.mkdir()
         rules = self.codex / "AGENTS.md"
@@ -103,6 +109,72 @@ class InstallerTest(unittest.TestCase):
         self.install("--skip-user")  # register the moved installer paths
         self.assertIn("[XPKM] 0 file change(s)", self.install("--skip-user"))
         self.assertFalse(launcher.exists())
+
+    def test_synced_replica_local_navigation_offline_db_and_ignore_priority(self):
+        self.vault.mkdir()
+        for folder in ("@config", "@local", "work", "life", ".stfolder", ".git"):
+            (self.vault / folder).mkdir()
+        shared = self.vault / "@config/config.yaml"
+        shared.write_bytes(b"vault: {}\n")
+        policy = self.vault / "@local/config.yaml"
+        policy.write_bytes(b'vault:\n  blocked_paths: ["life"]\n')
+        (self.vault / "work/a.md").write_bytes(b"# Installation test\n")
+        (self.vault / "life/b.md").write_bytes(b"# do-not-print-secret\n")
+        git, sync = self.vault / ".gitignore", self.vault / ".stignore"
+        git.write_bytes(b"custom/\n!Home.md")
+        prefix = b"\xef\xbb\xbf// existing\r\n#escape=\\\r\n"
+        rules = "!**/*.md\r\n// 保留\r\n/original".encode()
+        sync.write_bytes(prefix + rules)
+        preview = self.install("--skip-user", "--dry-run")
+        self.assertIn("navigation --apply", preview)
+        self.assertIn("--no-embed", preview)
+        self.assertEqual(sync.read_bytes(), prefix + rules)
+        self.assertEqual(git.read_bytes(), b"custom/\n!Home.md")
+        self.assertFalse((self.vault / "@INDEX.md").exists())
+        self.assertFalse((self.vault / "@local/wiki.db").exists())
+        self.install("--skip-user")
+        merged = sync.read_bytes(), git.read_bytes()
+        self.assertTrue(merged[0].startswith(prefix))
+        self.assertTrue(merged[0].endswith(rules))
+        self.assertIn(b"@INDEX.md\r\n/Home.md\r\n@local\r\n_local\r\n!**/", merged[0])
+        self.assertTrue(merged[1].startswith(b"custom/\n!Home.md\n"))
+        self.assertTrue(merged[1].endswith(b"@INDEX.md\n/Home.md\n/@local/\n/_local/\n/.stignore\n"))
+        self.assertEqual(shared.read_bytes(), b"vault: {}\n")
+        self.assertEqual(policy.read_bytes(), b'vault:\n  blocked_paths: ["life"]\n')
+        self.assertIn(b"work/@INDEX.md", (self.vault / "@INDEX.md").read_bytes())
+        self.assertNotIn(b"life/", (self.vault / "@INDEX.md").read_bytes())
+        self.assertFalse((self.vault / "life/@INDEX.md").exists())
+        self.assertIn(b"work/a.md", (self.vault / "Home.md").read_bytes())
+        self.assertNotIn(b"do-not-print-secret", (self.vault / "Home.md").read_bytes())
+        self.assertIn(b"a.md", (self.vault / "work/@INDEX.md").read_bytes())
+        db = sqlite3.connect(self.vault / "@local/wiki.db")
+        try:
+            pages = {r[0] for r in db.execute("SELECT page_id FROM pages")}
+            self.assertIn("work/a.md", pages)
+            self.assertNotIn("life/b.md", pages)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM chunks WHERE embedding IS NOT NULL").fetchone()[0], 0)
+        finally:
+            db.close()
+        for name in ("Home.md", "@INDEX.md", "work/@INDEX.md", "@local/wiki.db"):
+            (self.vault / name).unlink()
+        launcher = self.vault / "setup/installers/install_xpkm.py"
+        self.invoke("--skip-user", command=[sys.executable, "-B", launcher])
+        self.assertTrue(all((self.vault / name).is_file() for name in
+                            ("Home.md", "@INDEX.md", "work/@INDEX.md", "@local/wiki.db")))
+        self.assertEqual(merged, (sync.read_bytes(), git.read_bytes()))
+
+    def test_opt_in_syncthing_and_refuse_linked_rules(self):
+        self.install("--init", "--skip-user", "--syncthing")
+        sync = self.vault / ".stignore"
+        before = sync.read_bytes()
+        self.assertIn(b"@INDEX.md\n/Home.md\n@local\n_local\n", before)
+        self.assertFalse((self.vault / ".gitignore").exists())
+        try:
+            os.link(sync, self.base / "independent")
+        except OSError:
+            self.skipTest("Hard links unavailable on this filesystem")
+        self.install("--skip-user", code=2)
+        self.assertEqual(sync.read_bytes(), before)
 
     def test_first_install_can_choose_the_example_pack_after_model_setup(self):
         common = ("--skip-user", "--init", "--interactive")
@@ -217,7 +289,11 @@ class InstallerTest(unittest.TestCase):
         self.install("--skip-user", "--non-interactive")
         self.assertEqual(note.read_bytes(), public)
         self.install("--skip-user", "--with-examples", "--overwrite")
-        self.assertEqual(root.read_bytes(), custom_index)
+        # Local navigation appends missing links while preserving the exact
+        # custom title, CRLF formatting, existing label and description.
+        self.assertTrue(root.read_bytes().startswith(custom_index))
+        self.assertEqual(root.read_bytes().count(b"(@example/@INDEX.md)"), 1)
+        self.assertIn(b"(setup/@INDEX.md)", root.read_bytes())
         self.assertEqual(private.read_bytes(), b"personal")
         self.assertEqual(attachment.read_bytes(), b"my cover")
         prior = [(m.parent / r["original"]).read_bytes()
@@ -277,6 +353,22 @@ class InstallerTest(unittest.TestCase):
         manifest.write_text(json.dumps(content), encoding="utf-8")
         self.invoke(*args, command=launcher, code=2)
         self.assertEqual((second / MEDIA_EXAMPLE).read_bytes(), original)
+
+    def test_replica_redistributes_examples_without_device_local_index(self):
+        self.install("--init", "--skip-user", "--with-examples")
+        index = self.vault / "@example/@INDEX.md"
+        index.unlink()
+        launcher = [sys.executable, "-B", self.vault / "setup/installers" / SCRIPT.name]
+        for destination in ("missing-page", "local-page"):
+            target = self.base / destination
+            self.invoke("--vault", target, "--init", "--skip-user", "--with-examples", command=launcher)
+            generated = (target / "@example/@INDEX.md").read_bytes()
+            self.assertIn(b"xpkm-local: true", generated)
+            self.assertIn(b"02-media-images-and-codeview.md", generated)
+            self.assertNotIn(b"do-not-print-secret", generated)
+            self.assertEqual((target / "setup/examples.json").read_bytes(),
+                             (self.vault / "setup/examples.json").read_bytes())
+            index.write_bytes(generated + b"\ndo-not-print-secret\n")
 
     def test_blocked_example_target_stops_before_other_files_or_navigation_change(self):
         self.install("--init", "--skip-user", "--without-examples")
@@ -357,7 +449,13 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("[XPKM] 0 file change(s)", self.install("--overwrite-tools"))
         self.assertIn("[XPKM] 0 file change(s)", self.install())
         for path in personal:
-            self.assertEqual(path.read_bytes(), b"private or legacy content", path)
+            if path == setup / "@INDEX.md":
+                self.assertTrue(path.read_bytes().startswith(b"private or legacy content\n"))
+                self.assertIn(b"(knowledge-architecture.md)", path.read_bytes())
+                backups = (self.vault / "@local/backups/navigation").glob("*.bak")
+                self.assertIn(b"private or legacy content", [entry.read_bytes() for entry in backups])
+            else:
+                self.assertEqual(path.read_bytes(), b"private or legacy content", path)
 
     def test_tools_upgrade_refuses_a_linked_target(self):
         self.invoke("init", "--vault", self.vault, command=[sys.executable, "-B", ROOT / "engine/xpkm/xpkm.py"])

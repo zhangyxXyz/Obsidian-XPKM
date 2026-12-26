@@ -230,6 +230,11 @@ class TestVersionsAndAssembly(unittest.TestCase):
             backup.mkdir(parents=True)
             (backup / "manifest.json").write_text("{}", encoding="utf-8")
             (backup / "original.md").write_text("private", encoding="utf-8")
+            for path in (".gitignore", ".stignore", ".stfolder/marker", ".stversions/note.md",
+                         ".trash/private.md", "_local/config.yaml", "Home.sync-conflict-test.md"):
+                private = root / "demo" / path
+                private.parent.mkdir(parents=True, exist_ok=True)
+                private.write_text("private", encoding="utf-8")
             files, dirs = assemble_demo.build_assembly_map(root, {})
             assemble_demo.sync_files(root, files, dirs, check_only=False)
             self.assertTrue((local / "main.js").exists())
@@ -237,6 +242,18 @@ class TestVersionsAndAssembly(unittest.TestCase):
             archive = assemble_demo.package_demo_zip(root, root / "demo.zip")
             with zipfile.ZipFile(archive) as zf:
                 self.assertEqual(zf.namelist(), ["Obsidian-XPKM-demo/.obsidian/plugins/dataview/data.json"])
+
+    def test_published_architecture_is_the_vault_article(self) -> None:
+        root = SCRIPTS_DIR.parent
+        article = "demo/setup/knowledge-architecture.md"
+        self.assertEqual((root / article).read_bytes(), (root / "setup/guides/knowledge-architecture.md").read_bytes())
+        for name in ("README.md", "README.zh-CN.md"):
+            self.assertIn(article, (root / name).read_text(encoding="utf-8"))
+        rules = (root / "setup/syncthing.stignore").read_text(encoding="utf-8")
+        self.assertEqual(rules, (root / "demo/setup/syncthing.stignore").read_text(encoding="utf-8"))
+        active = {line.strip() for line in rules.splitlines() if not line.startswith("//")}
+        self.assertTrue({"@INDEX.md", "/Home.md", "@local", "_local", ".obsidian/workspaces.json"} <= active)
+        self.assertFalse({"INDEX.md", "Home.md", "*.db", ".bf", "*.md"} & active)
 
     def test_read_versions_and_sync_manifest(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

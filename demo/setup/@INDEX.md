@@ -10,6 +10,7 @@ tags:
 # Setup · 跨设备接入与工具分发
 
 - [新设备接入与空白库初始化](getting-started.md) — 配置同步与默认库，预演安装，先离线验证
+- [XPKM 知识库架构与检索设计](knowledge-architecture.md) — 用同一个问题对比快搜、全文、语义、混合与离线检索
 - [模型服务的选择与接入](model-access.md) — 离线、本机搭建、远端接入与鉴权
 - [Obsidian 原生 CLI 的自动发现](obsidian-cli.md) — 双向链接和受限设备的处理
 - [插图、阅读卡片与工作台命令](workspace-tools.md) — Draw.io、书影音、Canvas、CSV 和 Copilot

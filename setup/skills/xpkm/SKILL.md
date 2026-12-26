@@ -7,6 +7,8 @@ description: 检索和维护 XPKM 个人知识库。用于查已有设备、云�
 
 用最少的正文回答当前问题。只有请求保存、整理或维护时才写入知识库。正文和来源支撑结论，`@INDEX.md` 负责逐级导航，`Home.md` 是总览，`@local/wiki.db` 是本机可重建的全文和向量索引。
 
+从 1.0.3 起，各级 `@INDEX.md`、根目录 `Home.md` 和数据库在本机生成，跨设备需要的读法、导读和说明写入文章。查检索架构时优先读取 `setup/knowledge-architecture.md`。新设备接入或库搬迁后，维护任务可预演 `navigation --json`，按授权执行 `navigation --apply` 和 `index --incremental --no-embed`。
+
 ## 先定位目标
 
 1. 使用用户明确指定的库。未指定时，依次查进程环境变量 `XPKM_ROOT`、Windows 用户级同名变量或 macOS/Linux 的 `~/.config/xpkm/root`、随库脚本向上探测。不要沿用旧的 `XCONTEXT_ROOT`。

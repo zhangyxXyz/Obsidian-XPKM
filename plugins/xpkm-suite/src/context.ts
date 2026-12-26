@@ -41,6 +41,7 @@ export interface XpkmSuiteHost {
   saveOff(): boolean;
 
   canCli(): boolean;
+  indexLocal(signal: AbortSignal): Promise<void>;
   readonly indexRefreshPhase: "directory" | "search" | null;
   refreshIndexes(): Promise<void>;
   search(initialQuery?: string, initialMode?: "quick" | "advanced"): void;

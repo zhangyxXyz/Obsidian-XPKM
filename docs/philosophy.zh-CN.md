@@ -11,7 +11,7 @@
 XPKM 采用《设计数据密集型应用（DDIA）》中区分源数据与派生视图的思路。
 
 - **权威层（跨端同步）**：纯 UTF-8 Markdown 正文、标准相对路径链接、结构化 YAML Frontmatter 与附件。即便未来不再使用 Obsidian 或任何插件，所有知识在任意编辑器、Git Diff 或终端下依然 100% 可读、可迁、不锁定。
-- **目录导航**随库同步。每个知识目录的 `@INDEX.md` 只列直属子目录入口和本级文档，更新链接时保留手写说明。总览页 `Home.md` 可用 `xpkm home --apply` 重新生成。
+- **目录导航**在本机生成。各级 `@INDEX.md` 只列直属子目录入口和本级文档，根目录 `Home.md` 汇总可见文章。用 `xpkm navigation --apply` 一起刷新。跨设备使用的导读和结论写在普通文章中。参见[库内架构与检索设计](../demo/setup/knowledge-architecture.md)。
 - **本机状态**集中在 `@local/`。`xpkm index` 根据正文重建 `wiki.db`，跳过各级目录索引。界面状态单独保存在 `obsidian-state.json`。
 
 ---
@@ -46,7 +46,7 @@ XPKM 采用《设计数据密集型应用（DDIA）》中区分源数据与派�
 - **唯一本机独占目录（`@local/`）**：所有机器相关配置（`@local/config.yaml`）、本地索引（`@local/wiki.db`）和日常高频变动的界面状态（`@local/obsidian-state.json`：光标/滚动位置、当前待办轨道、侧栏折叠态、最近打开记录）全部收口至 `@local/`。
 - **清晰同步模式**：
   - **模式 A（推荐 · 零 `.obsidian` 冲突）**：同步工具排除 `@local/` 与 `.obsidian/`；由于 `setup/` 随库同步，新设备执行一次 `install-obsidian.{ps1,sh}` 即可复现完整环境，永不产生 `.obsidian` 同步冲突文件。
-  - **模式 B（同步 `.obsidian/`）**：排除 `@local/` 与布局文件（`workspace*.json`、`*.sync-conflict*`）。由于 `XPKM Suite` 不在日常阅读时频繁写 `data.json`，配置冲突大幅收敛。
+  - **模式 B（同步 `.obsidian/`）** 额外排除窗口和工作区文件，保留字体、主题和插件偏好。两种模式都排除 `@local/`、`_local/`、各级 `@INDEX.md` 与根目录 `/Home.md`。参考[同步模板](../setup/syncthing.stignore)。
 
 ---
 

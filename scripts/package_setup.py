@@ -19,10 +19,12 @@ INSTALLERS = {
     "install-xpkm.ps1", "install-xpkm.sh", "install_xpkm.py",
     "install-obsidian.ps1", "install-obsidian.sh", "github_assets.py", "github_install.py",
 }
+NAVIGATION_ASSETS = {"setup/syncthing.stignore", "setup/guides/knowledge-architecture.md"}
 REQUIRED = {
     "LICENSE", "setup/README.md", "engine/xpkm/xpkm.py", "engine/xpkm/mcp_server.py",
     "engine/xpkm/xpkm_core/__init__.py", "engine/xpkm/xpkm_core/config.py",
     "setup/skills/xpkm/SKILL.md", "setup/examples/@example/@INDEX.md",
+    *NAVIGATION_ASSETS,
     *(f"setup/installers/{name}" for name in INSTALLERS),
 }
 
@@ -58,6 +60,7 @@ def package_setup_zip(root: Path, output: Path) -> Path:
     ).decode("utf-8").split("\0")
     names = {name for name in tracked if public_path(name)}
     names.update(f"setup/installers/{name}" for name in INSTALLERS)
+    names.update(NAVIGATION_ASSETS)
     if missing := REQUIRED - names:
         raise ValueError(f"Missing required Setup sources: {sorted(missing)}")
     files = {}

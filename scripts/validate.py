@@ -36,6 +36,8 @@ def validate_repo(root: Path) -> list[str]:
         "docs/philosophy.zh-CN.md",
         "docs/query-and-taxonomy.md",
         "docs/query-and-taxonomy.zh-CN.md",
+        "setup/guides/knowledge-architecture.md",
+        "setup/syncthing.stignore",
         "setup/examples/@example/@INDEX.md",
         "engine/xpkm/xpkm_core/example_paths.py",
         "engine/xpkm/xpkm_core/example_links.py",

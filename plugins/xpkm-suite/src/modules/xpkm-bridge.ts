@@ -6,6 +6,9 @@ import { normalizeXpkmQueryJson, selectXpkmScript } from "../utils/module-logic.
 import { runLocalQuickSearch } from "./home-dashboard.ts";
 import { div, el, halt, mkBtn, mountOuterCornerModalClose, on, openGuardedModal, qs, qsa, span, stripNativeModalClose, toast, setTip } from "../utils/ui.ts";
 
+declare const __XPKM_ENGINE_DIGEST__: string;
+declare const __XPKM_INDEX_BOOTSTRAP__: string;
+
 interface CliExecOutcome {
   exitCode: number;
   stdout: string;
@@ -600,6 +603,46 @@ export class XpkmBridgeModule implements XpkmModule {
       res.exitCode,
       sanitizeDiagnosticReport(host, cmd, res.stdout || ""),
     ).open();
+  }
+
+  async indexLocal(signal: AbortSignal): Promise<void> {
+    const h = this.#h;
+    if (!Platform.isDesktopApp || !h.on("xpkm-bridge") || signal.aborted) return;
+    await h.cfg.whenIdle();
+    const base = getVaultBasePath(h);
+    if (!base || !h.cfg.isReady() || h.fc() || signal.aborted ||
+        h.blk("setup/tools/xpkm/xpkm.py") || h.blk("@local/wiki.db")) return;
+    const path = require("node:path") as typeof import("node:path");
+    const fs = require("node:fs") as typeof import("node:fs");
+    if (!fs.existsSync(path.join(base, "setup/tools/xpkm/xpkm.py"))) return;
+
+    // Resolve an absolute interpreter before launching. The Windows process
+    // search order otherwise allows a synced python.exe in the vault to win.
+    const requested = h.st.getState().cliOverrides.pythonPath?.trim() || (Platform.isWin ? "python" : "python3");
+    const binary = Platform.isWin && !/\.exe$/i.test(requested) ? requested + ".exe" : requested;
+    const locations = path.isAbsolute(binary) ? [binary] :
+      (process.env.PATH ?? "").split(path.delimiter).filter(dir => path.isAbsolute(dir)).map(dir => path.join(dir, binary));
+    const python = locations.find(file => {
+      try {
+        if (process.platform === "win32" && /\\WindowsApps\\/i.test(file)) return false;
+        if (!fs.statSync(file, {throwIfNoEntry: false})?.isFile()) return false;
+        const rel = path.relative(fs.realpathSync(base), fs.realpathSync(file));
+        return path.isAbsolute(rel) || rel.startsWith(".." + path.sep);
+      } catch { return false; }
+    });
+    if (!python || signal.aborted) return;
+    const cp = require("node:child_process") as typeof import("node:child_process");
+    const crypto = require("node:crypto") as typeof import("node:crypto");
+    const policy = crypto.createHash("sha256").update(
+      [...new Set(h.cfg.getBlockedPaths().map(p => p.toLowerCase()))].sort().join("\n"),
+    ).digest("hex");
+    const env: NodeJS.ProcessEnv = { ...process.env, XPKM_ROOT: base };
+    delete env.XPKM_CONFIG_DIR;
+    delete env.XPKM_LOCAL_DIR;
+    await new Promise<void>((resolve, reject) => cp.execFile(python,
+      ["-I", "-S", "-B", "-X", "utf8", "-c", __XPKM_INDEX_BOOTSTRAP__, __XPKM_ENGINE_DIGEST__, base, policy],
+      { env, signal, cwd: path.dirname(python), windowsHide: true, timeout: 600_000, maxBuffer: 8 * 1024 * 1024 },
+      error => error && !signal.aborted ? reject(error) : resolve()));
   }
 
   async exec(subArgs: string[], signal?: AbortSignal): Promise<CliExecOutcome> {

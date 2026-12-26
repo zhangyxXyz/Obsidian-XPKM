@@ -2,7 +2,7 @@
 type: architecture
 status: current
 created: 2026-11-20 15:44:43
-updated: 2026-12-24 00:12:11
+updated: 2026-12-27 01:11:33
 summary: 运行在 nsc-compute 宿主机上的存储与同步虚拟机（172.29.40.20），专职多端知识库同步、SMB/WebDAV 文件共享、快照备份与私有网盘。
 tags:
   - infra
@@ -18,7 +18,7 @@ aliases:
 
 `nas-gateway`（虚构内网 `172.29.40.20`，虚构组网 `100.118.40.20`）是运行在物理宿主机 [nsc-compute.md](nsc-compute.md) 上的示例 KVM 虚拟机（8 vCPU / 32 GiB RAM），专职承载知识库**多端文件同步服务**、SMB / WebDAV 文件服务、快照备份与私有网盘。
 
-> **同名消歧提示**：`nas-gateway` **不托管** Gitea、MinIO、Ollama 或监控系统；排查上述开发与计算服务请查阅宿主机档案 [nsc-compute.md](nsc-compute.md) 或总表 [service-inventory.md](../service-inventory.md)。知识库客户端侧的选择性同步规范见 [跨设备同步策略](../../../shared/conventions/cross-device-sync-policy.md#单目录排除策略)。
+> **同名消歧提示**：`nas-gateway` **不托管** Gitea、MinIO、Ollama 或监控系统；排查上述开发与计算服务请查阅宿主机档案 [nsc-compute.md](nsc-compute.md) 或总表 [service-inventory.md](../service-inventory.md)。知识库客户端侧的选择性同步规范见 [跨设备同步策略](../../../shared/conventions/cross-device-sync-policy.md#本机数据与导航)。
 
 ## 一、核心系统服务
 

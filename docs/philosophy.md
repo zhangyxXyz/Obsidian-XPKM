@@ -11,7 +11,7 @@ This document explains the architectural principles behind **Obsidian-XPKM**—w
 XPKM follows the distinction between source data and derived views described in *Designing Data-Intensive Applications (DDIA)*.
 
 - **Authoritative Layer (Synced)**: Pure UTF-8 Markdown files, relative links, YAML frontmatter, and attachments. Even if Obsidian and every plugin disappear tomorrow, every note remains 100% readable in any editor, Git diff, or terminal.
-- **Navigation** travels with the vault. Each knowledge folder's `@INDEX.md` lists immediate child indexes and local notes. Keep the author's descriptions when updating links. The overview `Home.md` can be regenerated with `xpkm home --apply`.
+- **Local navigation.** Each device builds the folder pages and root overview from visible notes. Exclude `@INDEX.md`, `/Home.md`, `@local` and `_local` from both sync modes. Run `xpkm navigation --apply` to rebuild the views. Keep portable explanations in regular notes. See the [vault guide (Chinese)](../demo/setup/knowledge-architecture.md).
 - **Local state** lives in `@local/`. The `xpkm index` command rebuilds `wiki.db` from the notes, skipping directory indexes. UI state lives separately in `obsidian-state.json`.
 
 ---

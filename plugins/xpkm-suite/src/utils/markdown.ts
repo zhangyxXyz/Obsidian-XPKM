@@ -66,9 +66,9 @@ export function normalizeVaultPath(rawPath: string): string {
 /** Avoid turning installed files into locally edited notes on create and modify. */
 export function isSystemNonNotePath(relPath: string): boolean {
   const path = normalizeVaultPath(relPath);
-  return !path || path.startsWith(".") || /(?:^|\/)@?INDEX\.md$/.test(path)
+  return !path || path === "Home.md" || path.startsWith(".") || /(?:^|\/)@?INDEX\.md$/.test(path)
     || /^[@_](?:raw|local|config|logs|attachments|templates?|example)\//i.test(path)
-    || /^setup\/(?:(?:skills|tools|agents|installers|obsidian|guides)\/|(?:getting-started|usage|troubleshooting|model-access|obsidian-cli|workspace-tools|nas-retrieval)\.md$)/i.test(path);
+    || /^setup\/(?:(?:skills|tools|agents|installers|obsidian|guides)\/|(?:getting-started|usage|troubleshooting|model-access|obsidian-cli|workspace-tools|nas-retrieval|knowledge-architecture)\.md$)/i.test(path);
 }
 
 /** Preserve the original date when a historical snapshot is filed or synced. */
@@ -92,6 +92,8 @@ export function encodeMarkdownUrlPath(relPath: string): string {
         .replace(/\)/g, "%29")
         .replace(/\[/g, "%5B")
         .replace(/\]/g, "%5D")
+        .replace(/</g, "%3C")
+        .replace(/>/g, "%3E")
         .replace(/#/g, "%23")
         .replace(/\?/g, "%3F");
     })

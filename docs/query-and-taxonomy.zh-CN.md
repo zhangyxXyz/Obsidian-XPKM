@@ -2,6 +2,10 @@
 
 [English](query-and-taxonomy.md) | **简体中文**
 
+[知识库原文《XPKM 知识库架构与检索设计》](../demo/setup/knowledge-architecture.md) · [Syncthing 模板](../setup/syncthing.stignore)
+
+从 v1.0.3 起，各设备自行生成各级目录、根目录总览和 SQLite 数据库。离线重建使用 `xpkm navigation --apply` 和 `xpkm index --incremental --no-embed`。
+
 **Obsidian-XPKM** 通过目录索引提供浏览入口，直接从 Markdown 知识页建立本地检索索引。查询结合 FTS5、向量、倒数排名融合（RRF）、可选的 `d3-nano` 精排、正文链接和关联推荐。
 
 ---

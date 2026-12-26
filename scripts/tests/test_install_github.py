@@ -53,6 +53,7 @@ class GitHubInstallerTest(unittest.TestCase):
                 **{"engine/xpkm/" + file.relative_to(kit.TOOLS).as_posix(): file.read_bytes()
                    for file in [kit.TOOLS / "xpkm.py", kit.TOOLS / "mcp_server.py", *(kit.TOOLS / "xpkm_core").glob("*.py")]},
                 "setup/templates/diary.md": data, "setup/guides/usage.md": data,
+                "setup/syncthing.stignore": data, "setup/guides/knowledge-architecture.md": data,
                 "setup/obsidian-base/fonts/0xProtoNerdFontMono-Regular.woff2": data,
                 "setup/obsidian-base/snippets/awesome-brain-manager.css": data,
                 "setup/obsidian-base/snippets/unexpected.css": b"unexpected",
@@ -111,10 +112,72 @@ class GitHubInstallerTest(unittest.TestCase):
     def test_standalone_setup_has_isolated_runtime(self):
         self.install("xpkm-setup")
         self.assertFalse((self.vault / "setup/tools/xpkm").exists())
+        self.assertEqual((self.vault / "setup/syncthing.stignore").read_bytes(), b"1.2.3")
+        self.assertEqual((self.vault / "setup/knowledge-architecture.md").read_bytes(), b"1.2.3")
         launcher = self.vault / "setup/installers/install_xpkm.py"
         result = subprocess.run([sys.executable, "-B", launcher, "--help"], cwd=self.vault, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(b"--github", result.stdout)
+
+    def test_synced_setup_rebuilds_only_for_relevant_components(self):
+        self.write("@config/config.yaml", b"vault: {}\n")
+        self.write("study/lesson.md", b"# An offline note\n")
+        (self.vault / ".stfolder").mkdir()
+        (self.vault / ".git").mkdir()
+        self.install("xpkm")
+        local = ["@INDEX.md", "Home.md", "@local/wiki.db", ".stignore", ".gitignore"]
+        self.assertFalse(any((self.vault / name).exists() for name in local))
+        self.install("xpkm-engine", "--dry-run")
+        self.assertFalse(any((self.vault / name).exists() for name in local))
+        # This mocked engine contains no executable CLI. The installer must
+        # use its own runtime, never the code just written to the vault.
+        self.install("xpkm-engine")
+        self.assertTrue(all((self.vault / name).exists() for name in local))
+        self.assertIn(b"study/lesson.md", (self.vault / "Home.md").read_bytes())
+        for name in local:
+            (self.vault / name).unlink()
+        self.install("xpkm-setup")
+        self.assertTrue(all((self.vault / name).exists() for name in local))
+        self.assertIn(b"study/lesson.md", (self.vault / "Home.md").read_bytes())
+
+    def test_preserve_existing_rules_including_first_match_exceptions(self):
+        old = b"// first\n.git\n@local\n_local\n/notes\n"
+        rules = kit.merge_ignore_rules(old, git=False)
+        self.assertTrue(rules.endswith(old.split(b"\n", 1)[1]))
+        for pattern in kit.SYNC_RULES:
+            self.assertEqual(rules.decode().splitlines().count(pattern), 1)
+        self.assertEqual(kit.merge_ignore_rules(rules, git=False), rules)
+        old = b"(?i)!**\n@INDEX.md\n@local\n"
+        rules = kit.merge_ignore_rules(old, git=False)
+        self.assertTrue(rules.endswith(old))
+        self.assertIn(b"@INDEX.md\n/Home.md\n@local\n_local\n", rules)
+        self.assertEqual(kit.merge_ignore_rules(rules, git=False), rules)
+        old = b"/Home.md\n!*.md\n/@local/\n"
+        rules = kit.merge_ignore_rules(old, git=True)
+        self.assertTrue(rules.startswith(old))
+        self.assertTrue(rules.endswith(b"@INDEX.md\n/Home.md\n/_local/\n/.stignore\n"))
+        self.assertEqual(kit.merge_ignore_rules(rules, git=True), rules)
+
+    def test_in_vault_update_uses_original_runtime_and_ignores_before_backup(self):
+        self.write("@config/config.yaml", b"vault: {}\n")
+        self.write("work/lesson.md", b"# A synced note\n")
+        sync = self.write(".stignore", b"my-device\n")
+        tools = self.vault / "setup/tools/xpkm"
+        for path in (kit.TOOLS / "xpkm.py", *(kit.TOOLS / "xpkm_core").rglob("*.py")):
+            self.write(tools / path.relative_to(kit.TOOLS), path.read_bytes())
+        original = kit.atomic_write_bytes
+
+        def check_order(path, data):
+            if path.is_relative_to(self.vault / "@local"):
+                self.assertIn(b"@INDEX.md\n/Home.md\n@local\n_local\n", sync.read_bytes())
+            original(path, data)
+
+        with patch.object(kit, "TOOLS", tools), patch.object(kit, "atomic_write_bytes", side_effect=check_order):
+            self.install("xpkm-engine", "--overwrite-tools")
+        self.assertEqual((tools / "xpkm.py").read_bytes(), self.version.encode())
+        self.assertIn(b"work/lesson.md", (self.vault / "Home.md").read_bytes())
+        backup, = (self.vault / "@local/backups").glob("install-*/*-.stignore")
+        self.assertEqual(backup.read_bytes(), b"my-device\n")
 
     def test_standalone_setup_offline_frontend_has_actionable_hint(self):
         setup = self.base / "kit/setup"

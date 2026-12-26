@@ -10,6 +10,8 @@ aliases: [使用手册, 离线检索, 技能用法]
 
 # 日常使用与检索
 
+了解每个入口实际查哪些数据、何时使用模型、如何判断检索降级，请读[知识库架构与检索设计](knowledge-architecture.md)。
+
 ## 先试三个问题
 
 在装好技能的客户端直接说出目标、范围和交付方式。下列问题可以在 demo 试用。
@@ -63,15 +65,15 @@ tags: [rendering, reflection]
 ---
 ```
 
-正式归档时按模板补上实际日期和来源。目录用中文标题和普通列表，每级只列直属子目录与本级单页。日记月份也是一级目录。M8 负责结构，手写的目录导读和标签由人或技能核对。单击文件夹展开折叠，双击文件夹名打开或创建 `@INDEX.md`。
+正式归档时按模板补上实际日期和来源。本机目录只列直属子目录与本级单页，日记月份也是一级目录。M8 负责结构。要在多台设备保留的说明应写在文章的摘要或正文里。单击文件夹展开折叠，双击文件夹名打开或创建 `@INDEX.md`。
 
 ```bash
-python -B setup/tools/xpkm/xpkm.py --vault . directories
-python -B setup/tools/xpkm/xpkm.py --vault . directories --apply
+python -B setup/tools/xpkm/xpkm.py --vault . navigation --dry-run
+python -B setup/tools/xpkm/xpkm.py --vault . navigation --apply
 python -B setup/tools/xpkm/xpkm.py --vault . lint --strict --check
 python -B setup/tools/xpkm/xpkm.py --vault . index --incremental --no-embed
 ```
 
-`directories` 默认只预演。检查后用 `--apply` 补缺失入口和链接。它保留已有说明和旧条目，陈旧链接由 `lint` 提示后再处理。`index` 更新检索库，有模型时去掉 `--no-embed`。`home --apply` 单独更新 `Home.md` 全库总览。
+`navigation` 默认只预演。检查后用 `--apply` 刷新本机目录和自动总览。它会跳过受阻目录，保留自定义主页。带 `xpkm-local: true` 的目录按当前内容重新生成，手工调整链接标题或顺序前先移除该标记。保留跨设备导读时请写入普通笔记。仅需补缺时可用 `directories --apply`。`index` 更新检索库，有模型时去掉 `--no-embed`。
 
 桌面 Obsidian 主页的「刷新索引」先更新目录，再刷新全文和向量。右上角刷新只重新读取配置和视图。高级搜索在零命中或置信度低时，若找到相关目录条目，会单独显示最多三条可点击的「目录线索」。打开原文后再判断是否适用。没有 CLI 时仍可用目录与快搜。详见[离线排查](troubleshooting.md)和[新设备接入](getting-started.md)。

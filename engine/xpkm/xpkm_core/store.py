@@ -16,7 +16,7 @@ from . import CHUNKER_VERSION, SCHEMA_VERSION
 from .chunker import chunk_parsed_page
 from .clients import EmbeddingClient, InferenceServiceError, unpack_f32
 from .config import XpkmContext
-from .parser import parse_markdown_page
+from .parser import LinkInfo, parse_markdown_page
 from .safety import (
     ConfigOrArgError,
     FileLock,
@@ -254,6 +254,17 @@ class WikiStore:
             conn.execute("DELETE FROM links WHERE src = ? OR dst = ?", (page_id, page_id))
         else:
             conn.execute("DELETE FROM links WHERE src = ?", (page_id,))
+
+    def _store_outgoing_links(self, conn: sqlite3.Connection, links: list[LinkInfo]) -> None:
+        for lk in links:
+            if lk.escapes_root or not lk.dst or lk.is_same_file:
+                continue
+            if is_vault_target_blocked(self.ctx.vault_root, lk.dst, self.ctx.blocked_prefixes):
+                continue
+            conn.execute(
+                "INSERT INTO links (src, dst, kind, anchor, link_text) VALUES (?, ?, ?, ?, ?)",
+                (lk.src, lk.dst, lk.kind, lk.anchor, lk.link_text),
+            )
 
     def _ensure_schema_and_self_heal(
         self,
@@ -512,6 +523,8 @@ class WikiStore:
             conn = connect_sqlite(self.ctx.db_path, read_only=False)
             try:
                 heal_info = self._ensure_schema_and_self_heal(conn, db_existed_before_open=db_existed_before_open)
+                # A previously blocked target may now be visible even when its linking pages did not change.
+                refresh_links = heal_info["reason"] == "blocked_paths_hash_changed"
 
                 exclude_root = set(self.ctx.config.get("vault", {}).get("exclude_root_files", ["Home.md"]))
                 excluded_root_reals = build_excluded_root_realpaths(self.ctx.vault_root, exclude_root)
@@ -577,7 +590,8 @@ class WikiStore:
                             unsettled_page_ids.add(page_id)
 
                         prev = existing_for_diff.get(page_id)
-                        if incremental and prev is not None and prev[0] == mtime_ns and prev[1] == file_size and not force_embed:
+                        if (incremental and prev is not None and prev[0] == mtime_ns and prev[1] == file_size
+                                and not force_embed and not refresh_links):
                             unchanged_pages += 1
                             continue
 
@@ -592,6 +606,11 @@ class WikiStore:
 
                         content_hash = hashlib.sha256(raw_bytes).hexdigest()
                         if incremental and prev is not None and prev[2] == content_hash and not force_embed:
+                            if refresh_links:
+                                text, _, _ = decode_bytes_with_eol(raw_bytes, strict_utf8=False)
+                                parsed = parse_markdown_page(page_id, text, vault_root=self.ctx.vault_root)
+                                conn.execute("DELETE FROM links WHERE src = ?", (page_id,))
+                                self._store_outgoing_links(conn, parsed.links)
                             conn.execute(
                                 "UPDATE pages SET mtime_ns = ?, file_size = ? WHERE page_id = ?",
                                 (mtime_ns, file_size, page_id),
@@ -688,16 +707,7 @@ class WikiStore:
                                 ),
                             )
 
-                        # Store outgoing links after verifying target realpath is NOT blocked or escaping vault!
-                        for lk in parsed.links:
-                            if lk.escapes_root or not lk.dst or lk.is_same_file:
-                                continue
-                            if is_vault_target_blocked(self.ctx.vault_root, lk.dst, self.ctx.blocked_prefixes):
-                                continue
-                            conn.execute(
-                                "INSERT INTO links (src, dst, kind, anchor, link_text) VALUES (?, ?, ?, ?, ?)",
-                                (lk.src, lk.dst, lk.kind, lk.anchor, lk.link_text),
-                            )
+                        self._store_outgoing_links(conn, parsed.links)
 
                         if page_id not in prev_pages:
                             added_pages += 1

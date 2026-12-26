@@ -102,7 +102,11 @@ python engine/xpkm/xpkm.py --vault demo query "hybrid search RRF" --json
 # Strict deterministic vault lint
 python engine/xpkm/xpkm.py --vault demo lint --strict --check
 
-# Regenerate derived Home.md overview
+# Reconcile folder pages and the root overview locally, preserving a custom Home
+python engine/xpkm/xpkm.py --vault demo navigation --dry-run
+python engine/xpkm/xpkm.py --vault demo navigation --apply
+
+# Explicitly regenerate the Home.md overview
 python engine/xpkm/xpkm.py --vault demo home --apply
 
 # Run MCP server (stdio)

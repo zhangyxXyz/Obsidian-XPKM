@@ -190,17 +190,18 @@ def _read_desktop_fallback_root(home_dir: Path | None = None) -> tuple[str | Non
 def _discover_vault_upward(script_path: Path) -> tuple[Path | None, str | None]:
     """
     Step 4: Upward discovery from `xpkm.py` location (`<vault>/setup/tools/xpkm/xpkm.py`),
-    requiring an exact-case navigation file (also accept pre-migration vaults)
-    and a regular `@config/config.yaml`.
+    with a regular `@config/config.yaml`. A fresh sync has no derived
+    navigation files. Keep the old marker requirement for arbitrary scripts.
     """
     cur = script_path.resolve()
     if cur.is_file():
         cur = cur.parent
     for candidate in [cur, *cur.parents]:
         names = exact_dir_filenames(candidate)
-        if "@config" in names and any(
+        installed = cur == candidate / "setup" / "tools" / "xpkm"
+        if "@config" in names and (installed or any(
             name in names and (candidate / name).is_file() for name in RESERVED_INDEX_FILENAMES
-        ):
+        )):
             cfg_dir = candidate / "@config"
             if cfg_dir.is_dir() and "config.yaml" in exact_dir_filenames(cfg_dir) and (cfg_dir / "config.yaml").is_file():
                 return (candidate, f"upward:{script_path}")
@@ -221,7 +222,7 @@ def resolve_vault_root(
     1. CLI `--vault <path>`
     2. Process env `XPKM_ROOT`
     3. Desktop fallback: Windows user env `XPKM_ROOT` (`HKCU\\Environment`) / POSIX `~/.config/xpkm/root`
-    4. Script upward discovery (exact `@INDEX.md` file + `@config/config.yaml` file)
+    4. Script upward discovery (installed engine or legacy navigation + shared config)
     5. Otherwise exit code 2 (`ConfigOrArgError`) without creating an empty vault.
     """
     environ = os.environ if env is None else env
@@ -652,6 +653,19 @@ def load_xpkm_context(
 
     blocked_raw = merged_cfg.get("vault", {}).get("blocked_paths", [])
     active_blocked = normalize_blocked_prefixes(blocked_raw)
+    # Match Suite's legacy config lookup on older synced replicas. Import
+    # restrictions only, never model endpoints, credentials or paths.
+    for primary, legacy in (("@config", "_config"), ("@local", "_local")):
+        if os.path.lexists(vault_root / primary / "config.yaml"):
+            continue
+        legacy_file = vault_root / legacy / "config.yaml"
+        if not os.path.lexists(legacy_file):
+            continue
+        if is_reparse_or_symlink(legacy_file.parent) or is_reparse_or_symlink(legacy_file):
+            raise ConfigOrArgError("Unsafe legacy privacy config. Check local access settings.")
+        old = _load_local_privacy_yaml_strict(legacy_file) or {}
+        restrictions = (old.get("vault") or {}).get("blocked_paths", old.get("blocked_paths", []))
+        vault_native_blocked.extend(normalize_blocked_prefixes(restrictions))
     # Union `vault_native_blocked` (when `--local-dir` was overridden) with `active_blocked`
     seen_b = {p.lower() for p in active_blocked}
     for vb in vault_native_blocked:
@@ -660,12 +674,27 @@ def load_xpkm_context(
             active_blocked.append(vb)
 
     merged_cfg.setdefault("vault", {})["blocked_paths"] = active_blocked
+    excluded = merged_cfg["vault"].get("exclude_dirs", [])
+    if not isinstance(excluded, list) or not all(isinstance(name, str) for name in excluded):
+        raise ConfigOrArgError("vault.exclude_dirs must be a list of directories.")
+    # Do not invalidate a current database on machines without legacy folders.
+    for folder in ("_local", "_config"):
+        if os.path.lexists(vault_root / folder) and folder not in excluded:
+            excluded.append(folder)
+    merged_cfg["vault"]["exclude_dirs"] = excluded
     # Both current and legacy navigation pages stay out of search, even
     # when an existing vault replaces index_filenames with custom exclusions.
     index_names = merged_cfg["vault"].get("index_filenames", [])
     if not isinstance(index_names, list) or any(not isinstance(name, str) for name in index_names):
         raise ConfigOrArgError("vault.index_filenames must be a list of filenames.")
     merged_cfg["vault"]["index_filenames"] = list(dict.fromkeys((*RESERVED_INDEX_FILENAMES, *index_names)))
+    # The local overview must never index itself, even under a custom exclusion list.
+    root_files = merged_cfg["vault"].get("exclude_root_files", [])
+    if not isinstance(root_files, list) or not all(isinstance(name, str) for name in root_files):
+        raise ConfigOrArgError("vault.exclude_root_files must be a list of filenames.")
+    if "Home.md" not in root_files:
+        root_files.append("Home.md")
+    merged_cfg["vault"]["exclude_root_files"] = root_files
     blocked_hash = compute_blocked_paths_hash(active_blocked)
 
     # Validate `index.db_path` strictly inside `local_dir` (`<vault>/@local/`)!

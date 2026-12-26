@@ -10,7 +10,7 @@ aliases: [新设备接入, 快速上手]
 
 # 新设备接入与空白库初始化
 
-只想体验时，直接用 Obsidian 打开 `demo/`。要建自己的库，请从原工程或 demo 运行安装器，目标选一个空目录。首次安装会生成逐级 `@INDEX.md` 和全库总览 `Home.md`，不带入演示日记、任务和示例配置。已有库升级时保留目录和总览，可另行预演维护。
+只想体验时，直接用 Obsidian 打开 `demo/`。要建自己的库，请从原工程或 demo 运行安装器，目标选一个空目录。Setup 自动在本机维护各级 `@INDEX.md`、根目录 `Home.md` 和离线检索库。新设备仅凭正文和共享配置就能重建。已有库保留自定义主页，迁移前的目录备份在 `@local/backups/navigation/`。详见[架构与检索设计](knowledge-architecture.md)。
 
 ## 从 GitHub 按需获取组件
 
@@ -38,7 +38,7 @@ python -B setup/tools/xpkm/xpkm.py --vault . read "@INDEX.md"
 
 ## 跨设备同步
 
-- 排除整个 `@local/`，其中包含本机配置、私有别名、数据库、安装记录、备份和工作台状态。各设备各自建索引。
+- 每台设备排除 `@local`、`_local`、各级 `@INDEX.md` 和根目录 `/Home.md`。Setup 检测到 Syncthing 时合并这些规则。首次共享前可加 `--syncthing`，其他规则参考[完整模板](syncthing.stignore)。已有 Git 跟踪记录不会自动移除。
 - 独立维护 Obsidian 时也排除 `.obsidian/`。选择同步它时，至少排除窗口状态 `workspace*.json`，避免设备互相改变布局。
 - 受限设备先在同步客户端排除不能落盘的目录，再把下面的示例合并进本机 `@local/config.yaml`。保留原有受限范围。`blocked_paths` 约束 XPKM，其他文件读取工具仍可能看到已同步文件。
 

@@ -1,9 +1,15 @@
 # Home · XPKM 知识库总览
 
-> 派生导航总览（由 `xpkm home` 自动生成；修改正文后运行 `xpkm home --apply` 刷新）。
+> 本机自动生成的知识库总览。编辑笔记后自动更新，也可运行 `xpkm navigation --apply` 刷新。
 
-- **收录正式页**：`49` 篇（另含按月单日日记 `30` 篇） · **分类目录**：`8` 个
+- **收录正式页**：`51` 篇（另含按月单日日记 `30` 篇） · **分类目录**：`9` 个
 - **根目录入口**：[@INDEX.md](@INDEX.md)
+
+## (root)（1）
+
+| 页面 | 摘要 / 说明 | 更新日期 |
+|---|---|---|
+| [Obsidian-XPKM Demo](README.md) | Obsidian-XPKM Demo | — |
 
 ## inbox（3）
 
@@ -21,7 +27,7 @@
 | [本地小模型服务架构与显存生命周期设计](infra/ai-services/local-llm-architecture.md) | 个人工作站本地小模型分层编排架构：区分 3425 聚合网关与 19292 llama-swap 单端口推理层，协同托管翻译、2560维向量与 d3-nano 精排模型。 | 2026-12-25 |
 | [本地代码仓语义索引与 XPKM 职责边界](infra/dev-tools/code-semantic-indexing.md) | 明确外部多语言代码仓语义索引（CocoIndex + CodeGraph）与个人 Markdown 知识库（XPKM）的架构分工，共享本机 19292 qwen3-embedding-4b 模型底座。 | 2026-12-22 |
 | [Edge-Relay-North · 云端 SNI 入口与组网中继节点](infra/home-lab/devices/edge-relay-north.md) | 虚构云端中继节点 edge-relay-north（198.51.100.42），承载公网 443 SNI 回源反代、Headscale 协调服务与自建 DERP 中继。 | 2026-12-24 |
-| [NAS-Gateway · 存储与文件同步虚拟机](infra/home-lab/devices/nas-gateway.md) | 运行在 nsc-compute 宿主机上的存储与同步虚拟机（172.29.40.20），专职多端知识库同步、SMB/WebDAV 文件共享、快照备份与私有网盘。 | 2026-12-24 |
+| [NAS-Gateway · 存储与文件同步虚拟机](infra/home-lab/devices/nas-gateway.md) | 运行在 nsc-compute 宿主机上的存储与同步虚拟机（172.29.40.20），专职多端知识库同步、SMB/WebDAV 文件共享、快照备份与私有网盘。 | 2026-12-27 |
 | [实验室节点分工与启动顺序](infra/home-lab/devices/node-roles.md) | 计算宿主机挂载存储池后，按顺序启动网关和存储虚拟机。证书续期由中继节点与网关协作完成。 | 2026-12-24 |
 | [NSC-Compute · KVM 物理计算与虚拟化宿主机](infra/home-lab/devices/nsc-compute.md) | 虚构实验室 KVM 物理计算与虚拟化宿主机（172.29.40.10），承载 libvirt 来宾虚拟机以及 Gitea、MinIO、Ollama、Prometheus 与 Grafana。 | 2026-12-24 |
 | [Edge-Gateway · 内网分流与安全接入网关](infra/home-lab/devices/openwrt-router.md) | 虚构实验室边缘接入网关（172.29.40.2），承载 CoreDNS 内外网分流解析、Caddy 反向代理与异地组网子网路由。 | 2026-12-24 |
@@ -43,13 +49,14 @@
 
 | 页面 | 摘要 / 说明 | 更新日期 |
 |---|---|---|
-| [XPKM 知识库维护规范](meta/knowledge-conventions.md) | XPKM 个人知识库唯一权威维护规范：四层 Brain/Domain/Topic 目录模型、中英混合 slug、标准相对链接与 @local 单目录隔离契约。 | 2026-12-25 |
+| [XPKM 知识库维护规范](meta/knowledge-conventions.md) | XPKM 个人知识库唯一权威维护规范：四层 Brain/Domain/Topic 目录模型、中英混合 slug、标准相对链接与 @local 单目录隔离契约。 | 2026-12-27 |
 
-## setup（8）
+## setup（9）
 
 | 页面 | 摘要 / 说明 | 更新日期 |
 |---|---|---|
-| [新设备接入与空白库初始化](setup/getting-started.md) | 在 Windows、macOS 和 Linux 接入已有知识库或创建空白库，先离线验证，再选配 Obsidian、Skill 和混合检索。 | 2026-12-25 |
+| [新设备接入与空白库初始化](setup/getting-started.md) | 在 Windows、macOS 和 Linux 接入已有知识库或创建空白库，先离线验证，再选配 Obsidian、Skill 和混合检索。 | 2026-12-26 |
+| [XPKM 知识库架构与检索设计](setup/knowledge-architecture.md) | 从 Obsidian 快搜到全文、向量、混合检索和离线目录检索。说明每个入口使用的数据、排序方法、降级条件，以及新设备如何从 Markdown 重建本机导航和数据库。 | 2026-12-27 |
 | [模型服务的选择与接入](setup/model-access.md) | 为当前设备选择离线、本机或受信任的远端模型服务，核对模型 ID、向量维度和精排能力。 | 2026-12-25 |
 | [从 NAS 按需取回知识库](setup/nas-retrieval.md) | 用 fnos-cli 从 NAS 一次性下载知识库，保留目录与附件关系，在独立目录验证可读性。 | 2026-12-25 |
 | [Obsidian 原生 CLI 的自动发现](setup/obsidian-cli.md) | 了解 XPKM 何时自动补充 Obsidian 原生双向链接、受限设备如何跳过原生调用，以及各平台如何检查 CLI 注册。 | 2026-12-25 |
@@ -63,7 +70,7 @@
 | 页面 | 摘要 / 说明 | 更新日期 |
 |---|---|---|
 | [Callout 全组件矩阵与六层彩虹大纲样式展示](shared/conventions/callout-与彩虹大纲样式展示.md) | XPKM 主题全系列自定义 Callout（cloze、kanban、ad-kanban、hibox、infobox、bookinfo、stickies 便签、timeline 康奈尔双栏、宽度浮动与网格修饰符）与六层彩色大纲线完整示例。 | 2026-12-25 |
-| [跨设备同步与 blocked_paths 隐私硬阻断策略](shared/conventions/cross-device-sync-policy.md) | XPKM 多设备飞牛同步与隐私隔离规程：所有本机独占状态收敛至唯一 @local 目录，配合 6 层 blocked_paths 硬阻断实现公私物理与逻辑双保险。 | 2026-12-23 |
+| [跨设备同步与 blocked_paths 隐私硬阻断策略](shared/conventions/cross-device-sync-policy.md) | 共享文章和附件，每台设备独立维护目录、总览和数据库。按设备设置文件排除和 blocked_paths。 | 2026-12-27 |
 | [多媒体嵌入、图片排版与交互增强综合测试页](shared/conventions/feature-test-bench.md) | XPKM Obsidian 多媒体嵌入（网页卡片与 Bilibili/YouTube 播放器）、图片 \|left\|100%\|数字 排版、标题微缩标签、粘贴确认重命名及纯文本直开综合测试页。 | 2026-12-25 |
 | [ADR-001：统一 XPKM 个人知识库与单 SQLite 混合精排架构](shared/decisions/adr-001-unified-xpkm-vault.md) | ADR-001：将分散的跨端技术笔记与结构化 LLM Wiki 合并为唯一一套 XPKM 个人知识库，采用单文件 SQLite 承载 FTS5、2560维向量与 1-hop 图谱。 | 2026-12-23 |
 | [ADR-002：Obsidian 轻量前端收敛（主题 XPKM + 插件 XPKM Suite）](shared/decisions/adr-002-obsidian-lightweight-suite.md) | ADR-002：针对旧库 .obsidian 目录膨胀至 184MB 及多端同步损坏痛点，收敛为独立主题 XPKM + 模块化插件 XPKM Suite + 仅 2 个社区插件。 | 2026-12-23 |

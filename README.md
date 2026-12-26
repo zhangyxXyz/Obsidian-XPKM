@@ -6,7 +6,10 @@
 
 **[Download the demo vault](https://github.com/zhangyxXyz/Obsidian-XPKM/releases/latest)** · [Quick start](#quick-start) · [All release packages](https://github.com/zhangyxXyz/Obsidian-XPKM/releases)
 
-## What's new in v1.0.2
+## What's new in v1.0.3
+
+- **Local navigation.** Each device builds its own `@INDEX.md` pages and root `Home.md` from visible notes. Updates back up legacy navigation and preserve custom home pages.
+- **Offline search on first use.** Setup builds local full-text and link indexes. Desktop maintenance can update `wiki.db` without calling a model. See the [search architecture guide in the vault (Chinese)](demo/setup/knowledge-architecture.md) and the [Syncthing template](setup/syncthing.stignore).
 
 - **Install only what you need.** Download Setup from [Releases](https://github.com/zhangyxXyz/Obsidian-XPKM/releases) and select any combination of the five components. Setup checks each package version and SHA-256 digest.
 - **Preview updates to an existing vault.** Setup preserves personal notes, settings and templates, stops on locally modified code and keeps the demo in a separate folder.
@@ -141,7 +144,7 @@ python scripts/assemble_demo.py --check   # Verify zero drift between sources an
 
 Pushes and pull requests to `main` run validation, tests and demo assembly checks. [`versions.ini`](versions.ini) sets the bundle and component versions independently.
 
-- A full release such as `v1.0.2` has one download page with five ZIPs and one SHA-256 checksum file.
+- A full release such as `v1.0.3` has one download page with five ZIPs and one SHA-256 checksum file.
 - Push a component tag such as `xpkm-suite/v1.0.3` to release just that component.
 - To release the plugin and demo together, [run the workflow](https://github.com/zhangyxXyz/Obsidian-XPKM/actions/workflows/release.yml) with `mode=publish` and `targets=xpkm-suite,xpkm-demo`. Any subset gets one release per selected component. Selecting all five or `all` produces one bundle. Cleanup removes superseded releases and retains the latest full bundle and Git tags.
 

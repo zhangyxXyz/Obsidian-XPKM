@@ -102,7 +102,11 @@ python engine/xpkm/xpkm.py --vault demo query "混合检索 RRF 精排" --json
 # 严格确定性体检
 python engine/xpkm/xpkm.py --vault demo lint --strict --check
 
-# 刷新派生总览页 Home.md
+# 在本机重建各级目录和总览，保留自定义主页
+python engine/xpkm/xpkm.py --vault demo navigation --dry-run
+python engine/xpkm/xpkm.py --vault demo navigation --apply
+
+# 显式重建 Home.md 总览
 python engine/xpkm/xpkm.py --vault demo home --apply
 
 # 启动标准 stdio MCP 服务
