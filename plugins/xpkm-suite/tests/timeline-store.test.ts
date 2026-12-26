@@ -182,13 +182,7 @@ test("applyQuickAddTask, applyTaskTextEdit, applyUpsertDailySummary, and planYea
   assert.ok(mergedArchive.includes("# 2025-11-18"));
 });
 
-test("zero-modification compatibility with real legacy Diary/timeline.thino.md (if present)", (t) => {
-  const legacyPath = process.env.XPKM_LEGACY_TIMELINE_PATH ?? "";
-  if (!legacyPath || !fs.existsSync(legacyPath)) {
-    t.skip("Legacy reference file not present on this machine");
-    return;
-  }
-  const raw = fs.readFileSync(legacyPath, "utf8");
+function checkLegacyTimeline(raw: string) {
   const doc = parseTimelineDocument(raw, "Diary/timeline.thino.md");
 
   assert.equal(doc.days.length, 22, "Should parse all 22 date sections");
@@ -196,7 +190,32 @@ test("zero-modification compatibility with real legacy Diary/timeline.thino.md (
   assert.equal(totalThinoBlocks, 25, "Should parse all 25 [!thino] JOURNAL blocks");
   const indentedSubtasks = doc.allTasks.filter((task) => task.depth > 0);
   assert.equal(indentedSubtasks.length, 4, "Should parse all 4 Tab-indented subtasks");
+  return doc;
+}
+
+// Synthetic entries preserve the legacy layout without requiring a private vault.
+test("legacy Thino journals retain dates, block boundaries and tab-indented child tasks", () => {
+  const sample = fs.readFileSync(new URL("./fixtures/legacy-timeline.thino.md", import.meta.url), "utf8");
+  for (const eol of ["\n", "\r\n"]) {
+    const doc = checkLegacyTimeline(sample.replace(/\r?\n/g, eol));
+    assert.equal(doc.eol, eol);
+    const blocks = doc.days.flatMap(day => day.thinoBlocks);
+    assert.ok(blocks.every(b => b.calloutType === "thino" && b.thinoType === "JOURNAL"));
+    assert.equal(new Set(blocks.map(b => b.blockId)).size, 25);
+    assert.deepEqual(doc.days.filter(d => d.thinoBlocks.length === 2).map(d => d.date),
+      ["2024-12-21", "2024-12-12", "2024-12-01"]);
+    assert.equal(doc.allRootTasks.length, 25);
+    assert.deepEqual(doc.days[0].rootTasks[0].children.map(task => task.status), ["done", "todo"]);
+    assert.deepEqual(doc.days.at(-1)?.rootTasks.map(task => task.children.length), [0, 2]);
+  }
 });
+
+const legacyPath = process.env.XPKM_LEGACY_TIMELINE_PATH;
+if (legacyPath) {
+  test("additional legacy timeline supplied by the test runner", () => {
+    checkLegacyTimeline(fs.readFileSync(legacyPath, "utf8"));
+  });
+}
 
 test("pruneVerifiedArchivedSections & buildMergedArchiveContent protect concurrent edits and existing archive metadata", () => {
   const snapshot = [
