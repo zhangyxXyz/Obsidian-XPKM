@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       targets:
-        description: 'Target names: all, xpkm, xpkm-suite, xpkm-engine, or comma-separated names'
+        description: 'all or comma-separated names from xpkm, xpkm-suite, xpkm-engine, xpkm-setup, xpkm-demo'
         type: string
         required: true
         default: all
@@ -22,7 +22,7 @@ on:
         options: [check, publish]
         default: check
       include_demo:
-        description: 'Also package and publish full Obsidian-XPKM-demo archive (bundle release)'
+        description: 'Include xpkm-demo in the selected components'
         type: boolean
         default: false
       republish_from:
@@ -30,7 +30,7 @@ on:
         type: string
         required: false
       cleanup:
-        description: 'Delete orphaned temporary drafts and expired Actions artifacts after publication'
+        description: 'Keep only the latest release per component and bundle'
         type: boolean
         default: true
 
@@ -38,7 +38,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: xpkm-${{ github.ref }}-${{ github.event_name }}
+  group: xpkm-${{ (github.ref_type == 'tag' || inputs.mode == 'publish') && 'publish' || format('{0}-{1}', github.ref, github.event_name) }}
   cancel-in-progress: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
 
 jobs:
@@ -49,9 +49,7 @@ jobs:
     outputs:
       selected: ${{ steps.plan.outputs.selected }}
       mode: ${{ steps.plan.outputs.mode }}
-      trigger_tag: ${{ steps.plan.outputs.trigger_tag }}
-      include_demo: ${{ steps.plan.outputs.include_demo }}
-      bundle_version: ${{ steps.plan.outputs.bundle_version }}
+      bundle: ${{ steps.plan.outputs.bundle }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -87,7 +85,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SELECTED_TARGETS: ${{ needs.plan.outputs.selected }}
-          INCLUDE_DEMO: ${{ needs.plan.outputs.include_demo }}
+          INCLUDE_BUNDLE: ${{ needs.plan.outputs.bundle }}
         run: python3 scripts/draft_releases.py prepare
 
   theme-xpkm:
@@ -132,41 +130,36 @@ jobs:
       mode: ${{ needs.plan.outputs.mode }}
       draft_tags: ${{ needs.drafts.outputs.tags }}
 
+  setup-xpkm:
+    name: XPKM Setup
+    needs: [plan, drafts]
+    if: >-
+      always() && needs.plan.result == 'success' &&
+      (needs.plan.outputs.mode == 'check' || needs.drafts.result == 'success') &&
+      contains(fromJSON(needs.plan.outputs.selected), 'xpkm-setup')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/setup-xpkm.yml
+    with:
+      mode: ${{ needs.plan.outputs.mode }}
+      draft_tags: ${{ needs.drafts.outputs.tags }}
+
   demo-vault:
-    name: Demo Vault Check & Package
+    name: XPKM Demo Vault
     needs: [plan, drafts]
     if: >-
       always() && needs.plan.result == 'success' &&
       (needs.plan.outputs.mode == 'check' || needs.drafts.result == 'success')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
     permissions:
       contents: write
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: plugins/xpkm-suite/package-lock.json
-      - name: Verify demo/ assembly matches latest built sources
-        run: python3 scripts/assemble_demo.py --check
-      - name: Package and upload full demo vault archive
-        if: needs.plan.outputs.mode != 'check' && needs.plan.outputs.include_demo == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DRAFT_TAGS: ${{ needs.drafts.outputs.tags }}
-          BUNDLE_VERSION: ${{ needs.plan.outputs.bundle_version }}
-        run: |
-          mkdir -p dist/bundle
-          python3 scripts/assemble_demo.py --skip-build --package-zip "dist/bundle/Obsidian-XPKM-demo-v${BUNDLE_VERSION}.zip"
-          python3 scripts/draft_releases.py upload bundle --directory dist/bundle
+    uses: ./.github/workflows/demo-xpkm.yml
+    with:
+      mode: ${{ contains(fromJSON(needs.plan.outputs.selected), 'xpkm-demo') && needs.plan.outputs.mode || 'check' }}
+      draft_tags: ${{ needs.drafts.outputs.tags }}
 
   summary:
     name: Pipeline result
-    needs: [plan, drafts, theme-xpkm, plugin-xpkm-suite, engine-xpkm, demo-vault]
+    needs: [plan, drafts, theme-xpkm, plugin-xpkm-suite, engine-xpkm, setup-xpkm, demo-vault]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -178,7 +171,15 @@ jobs:
           python3 - <<'PY'
           import json, os, sys
           needs = json.loads(os.environ["JOB_RESULTS"])
-          failed = [k for k, v in needs.items() if v["result"] not in ("success", "skipped")]
+          plan = needs["plan"]["outputs"]
+          required = {"plan", "demo-vault"}
+          if plan.get("mode") != "check":
+              required.add("drafts")
+          jobs = {"xpkm": "theme-xpkm", "xpkm-suite": "plugin-xpkm-suite", "xpkm-engine": "engine-xpkm",
+                  "xpkm-setup": "setup-xpkm", "xpkm-demo": "demo-vault"}
+          required.update(jobs[name] for name in json.loads(plan.get("selected") or "[]"))
+          failed = [k for k, v in needs.items()
+                    if v["result"] != "success" and (k in required or v["result"] != "skipped")]
           for k, v in needs.items():
               print(f"  {k}: {v['result']}")
           if failed:
@@ -189,7 +190,9 @@ jobs:
   publish:
     name: Verify and publish completed drafts
     needs: [plan, drafts, summary]
-    if: needs.plan.outputs.mode != 'check' && needs.drafts.result == 'success' && needs.summary.result == 'success'
+    if: >-
+      always() && !cancelled() && needs.plan.outputs.mode != 'check' &&
+      needs.drafts.result == 'success' && needs.summary.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -206,14 +209,13 @@ jobs:
         run: python3 scripts/draft_releases.py finalize
 
   cleanup:
-    name: Cleanup old releases and Actions artifacts
+    name: Remove superseded releases
     needs: [plan, publish]
     if: >-
       always() && needs.publish.result == 'success' &&
       (github.event_name != 'workflow_dispatch' || inputs.cleanup)
     permissions:
       contents: write
-      actions: write
     uses: ./.github/workflows/cleanup-releases.yml
 
   abort-drafts:

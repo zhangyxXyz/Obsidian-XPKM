@@ -55,7 +55,7 @@
 
 ### 方式一：手动安装
 
-1. 从[发布页](https://github.com/zhangyxXyz/Obsidian-XPKM/releases/latest)下载 `xpkm-theme-1.0.1.zip`。解压后，确认下面的目录直接包含 `manifest.json` 和 `theme.css`。
+1. 从[发布页](https://github.com/zhangyxXyz/Obsidian-XPKM/releases)下载 `xpkm-theme-*.zip`。解压后，确认下面的目录直接包含 `manifest.json` 和 `theme.css`。
    ```text
    <你的知识库>/.obsidian/themes/XPKM/
    ```

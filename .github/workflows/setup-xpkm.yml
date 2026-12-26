@@ -1,0 +1,35 @@
+name: Setup · XPKM
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        required: true
+      draft_tags:
+        type: string
+        default: '{}'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build standalone installer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Package Setup and bundled Python runtime
+        run: python3 scripts/package_setup.py
+      - name: Upload Setup package to temporary draft
+        if: inputs.mode != 'check'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_TAGS: ${{ inputs.draft_tags }}
+        run: python3 scripts/draft_releases.py upload xpkm-setup --directory dist/xpkm-setup

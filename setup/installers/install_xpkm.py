@@ -21,7 +21,7 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 SETUP = HERE.parent if HERE.name == "installers" else HERE
 ROOT = SETUP.parent
-TOOLS = next((p for p in (SETUP / "tools/xpkm", ROOT / "engine/xpkm", ROOT)
+TOOLS = next((p for p in (HERE / "runtime", SETUP / "tools/xpkm", ROOT / "engine/xpkm", ROOT)
               if (p / "xpkm.py").is_file() and (p / "xpkm_core/config.py").is_file()), None)
 if not TOOLS:
     raise SystemExit("Incomplete XPKM kit. Keep the installer with setup/skills and setup/tools/xpkm or engine/xpkm.")
@@ -40,7 +40,7 @@ from xpkm_core.yaml_lite import load_yaml_file
 HOME = Path.home().resolve()
 CODEX = Path(os.environ.get("CODEX_HOME") or HOME / ".codex").expanduser().resolve()
 CLIENTS = {"agents": HOME / ".agents", "codex": CODEX, "cursor": HOME / ".cursor"}
-SCRIPTS = ("install-xpkm.ps1", "install-xpkm.sh", "install_xpkm.py")
+SCRIPTS = ("install-xpkm.ps1", "install-xpkm.sh", "install_xpkm.py", "github_assets.py", "github_install.py")
 GUIDES = ("getting-started.md", "usage.md", "troubleshooting.md", "model-access.md",
           "obsidian-cli.md", "workspace-tools.md", "nas-retrieval.md")
 MODEL_MODES = ("keep", "offline", "local", "remote", "config")
@@ -58,6 +58,9 @@ TEMPLATES = (
 def arguments():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--vault", help="Explicit destination. Defaults to the enclosing vault, then XPKM_ROOT.")
+    parser.add_argument("--github", action="store_true", help="Install or update selected GitHub releases in an explicit vault only.")
+    parser.add_argument("--components", help="Comma-separated xpkm,xpkm-suite,xpkm-engine,xpkm-setup,xpkm-demo, or personal / all.")
+    parser.add_argument("--demo-dir", help="Separate demo destination, required when combining xpkm-demo with other components.")
     parser.add_argument("--init", action="store_true", help="Scaffold a vault. Requires --vault.")
     parser.add_argument("--dry-run", action="store_true", help="Show planned changes without writing to the vault or user profile.")
     parser.add_argument("--skip-persist", action="store_true", help="Do not change the default vault.")
@@ -87,6 +90,15 @@ def arguments():
         parser.error("Unknown argument. See --help. Use dedicated model environment variables for credentials.")
     if args.vault is not None and not args.vault.strip():
         parser.error("--vault needs a non-empty directory")
+    if args.github:
+        if not args.vault or not args.components:
+            parser.error("--github requires --vault and --components")
+        if (args.overwrite or args.install_obsidian or args.with_openspec or args.clients is not None
+                or args.examples is not None or args.interactive or any(x is not None for x in (
+                    args.model_mode, args.model_url, args.embedding_model, args.embedding_dim, args.judge_model))):
+            parser.error("--github only accepts component selection, destinations, --init, --dry-run and --overwrite-tools")
+    elif args.components is not None or args.demo_dir is not None:
+        parser.error("--components and --demo-dir require --github")
     if args.init and not args.vault:
         parser.error("--init needs an explicit --vault")
     if args.skip_user and (args.clients or args.with_openspec):
@@ -146,13 +158,14 @@ class Plan:
             raise ValueError(f"Invalid installer state {self.state}")
         self.changes: dict[Path, tuple[bytes | None, bytes]] = {}
         self.conflicts: list[Path] = []
+        self.created_dirs: list[Path] = []
 
     def target(self, path: Path) -> Path:
         if self.vault and path.is_relative_to(self.vault):
             return checked(self.vault, path, self.blocked)
         return checked(CODEX if path.is_relative_to(CODEX) else HOME, path)
 
-    def add(self, path: Path, data: bytes, *, kind: str):
+    def add(self, path: Path, data: bytes, *, kind: str, adopt_untracked: bool = False):
         self.target(path)
         old = path.read_bytes() if path.exists() else None
         if kind != "merged":
@@ -164,7 +177,8 @@ class Plan:
                 if kind == "content" and (self.overwrite_tools or not (self.overwrite or owned)):
                     print(f"  KEEP local file {path}")
                     return
-                if not owned and not self.overwrite and not (self.overwrite_tools and kind == "tool"):
+                adopt = self.overwrite_tools or (adopt_untracked and str(path) not in self.hashes)
+                if not owned and not self.overwrite and not (adopt and kind == "tool"):
                     self.conflicts.append(path)
                     return
             self.hashes[str(path)] = digest(data)
@@ -189,6 +203,17 @@ class Plan:
                 self.target(path)
                 if (path.read_bytes() if path.exists() else None) != old:
                     raise ValueError(f"Destination changed during install: {path}")
+                if self.vault and path.is_relative_to(self.vault):
+                    missing = []
+                    for folder in path.parents:
+                        if folder.exists():
+                            break
+                        missing.append(folder)
+                        if folder == self.vault:
+                            break
+                    for folder in reversed(missing):
+                        folder.mkdir(parents=folder == self.vault)
+                        self.created_dirs.append(folder)
                 atomic_write_bytes(path, new)
                 written.append(path)
             if fresh_vault:
@@ -199,15 +224,25 @@ class Plan:
                 with winreg.CreateKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
                     winreg.SetValueEx(key, "XPKM_ROOT", 0, winreg.REG_SZ, str(self.vault))
         except (Exception, KeyboardInterrupt):
-            for path in reversed(written):
-                old, new = self.changes[path]
-                if not path.is_file() or path.read_bytes() != new:
-                    continue
-                if old is None:
-                    path.unlink()
-                else:
-                    atomic_write_bytes(path, old)
+            self.rollback(written)
             raise
+
+    def rollback(self, written):
+        for path in reversed(written):
+            old, new = self.changes[path]
+            self.target(path)
+            if not path.is_file() or path.read_bytes() != new:
+                continue
+            if old is None:
+                path.unlink()
+            else:
+                atomic_write_bytes(path, old)
+        for folder in reversed(self.created_dirs):
+            try:
+                if not is_reparse_or_symlink(folder):
+                    folder.rmdir()  # Never remove a preexisting or nonempty directory.
+            except OSError:
+                pass
 
 
 def ask(label: str, default: str = "", *, optional: bool = False) -> str:
@@ -484,7 +519,8 @@ def stage_obsidian(plan: Plan):
     script = next((d / ("install-obsidian" + suffix) for d in (HERE, SETUP / "obsidian")
                    if (d / ("install-obsidian" + suffix)).is_file()), None)
     if not script:
-        raise ValueError("Obsidian frontend assets are not in this kit. Run --install-obsidian from a checkout or demo.")
+        raise ValueError("Obsidian frontend assets are not in this kit. "
+                         "Use --github --components personal with --vault, or run --install-obsidian from a checkout or demo.")
     checked(ROOT, script, load_xpkm_context(cli_vault=ROOT, skip_model_profile=True).blocked_prefixes if is_vault(ROOT) else [])
     configs = ("app.json", "core-plugins.json", "appearance.json", "community-plugins.json", "templates.json")
     destination = vault / ".obsidian"
@@ -512,12 +548,22 @@ def stage_obsidian(plan: Plan):
                 plan.add(destination / file.relative_to(obs), file.read_bytes(), kind="frontend")
 
 
-def run_cli(vault: Path, *args):
-    subprocess.run([sys.executable, "-B", str(TOOLS / "xpkm.py"), *args, "--vault", str(vault)], check=True)
+def run_cli(vault: Path, *args, quiet=False):
+    subprocess.run([sys.executable, "-B", str(TOOLS / "xpkm.py"), *args, "--vault", str(vault)], check=True,
+                   stdout=subprocess.DEVNULL if quiet else None)
 
 
 def main() -> int:
     args = arguments()
+    if args.github:
+        if __package__:
+            from . import github_install
+        else:
+            import github_install
+        return github_install.install(args, sys.modules[__name__])
+    if args.install_obsidian and (SETUP / "obsidian-base").is_dir() and not (ROOT / "themes/xpkm/theme.css").is_file():
+        raise ValueError("The standalone Setup ZIP does not bundle the theme or plugin. "
+                         "Replace --install-obsidian with --github --components personal and specify --vault.")
     vault = Path(args.vault) if args.vault else ROOT if is_vault(ROOT) else None
     if vault is None and os.environ.get("XPKM_ROOT"):
         vault = Path(os.environ["XPKM_ROOT"])

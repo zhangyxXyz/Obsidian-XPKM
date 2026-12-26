@@ -1,9 +1,12 @@
 {
   "name": "XPKM",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "repo": "zhangyxXyz/Obsidian-XPKM",
   "screenshot": "themes/xpkm/screenshot.png",
-  "modes": ["dark", "light"],
+  "modes": [
+    "dark",
+    "light"
+  ],
   "minAppVersion": "1.12.0",
   "author": "seiunzhang",
   "authorUrl": "https://github.com/zhangyxXyz/Obsidian-XPKM"

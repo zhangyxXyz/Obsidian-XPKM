@@ -27,5 +27,6 @@ banner_y: 0.42
 - **[meta · 知识库治理规范](meta/@INDEX.md)** — 四层深度上限、命名规则、相对链接与 Frontmatter 权威约定
 - **[setup · 跨设备接入与工具分发](setup/@INDEX.md)** — 新设备 `XPKM_ROOT` 初始化、飞牛同步排除 `@local/` 与 Obsidian 工作台部署
 - **[全库汇总](Home.md)** — 查阅各知识域的页面与摘要
+- **[示例库安装与更新](README.md)** — 单独打开或更新示例库，保留个人库
 - **[全特性导览手册](SHOWCASE-GUIDE.md)** — 演示库功能模块速览与验收指引
 - **[排版与交互示例](@example/@INDEX.md)** — 提示框、图片、高亮、表格、查询、日记与 Draw.io

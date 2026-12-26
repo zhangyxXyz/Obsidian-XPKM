@@ -1,141 +1,71 @@
 #!/usr/bin/env python3
-"""Retain only each component's current release (per versions.ini) and prune old releases,
-orphaned temporary build drafts, and all GitHub Actions artifacts (preserving Git tags).
-"""
+"""Prune superseded stable GitHub releases, preserving tags and unrelated data."""
 
 from __future__ import annotations
 
-import json
-import os
 import re
-import subprocess
 from typing import Any
 
-from versions import load_catalog, read_versions, repo_root
+from draft_releases import archive_prefix, gh_api, list_releases
+from versions import load_catalog
 
-BUNDLE_TAG_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+$")
-
-
-def gh_api(endpoint: str, method: str = "GET") -> Any:
-    repo = os.environ["GITHUB_REPOSITORY"]
-    proc = subprocess.run(
-        ["gh", "api", f"repos/{repo}/{endpoint}", "-X", method],
-        text=True,
-        capture_output=True,
-        check=True,
-    )
-    return json.loads(proc.stdout) if proc.stdout.strip() else None
-
-
-def list_releases() -> list[dict[str, Any]]:
-    repo = os.environ["GITHUB_REPOSITORY"]
-    proc = subprocess.run(
-        ["gh", "api", f"repos/{repo}/releases?per_page=100", "--paginate", "--jq", ".[]"],
-        text=True,
-        capture_output=True,
-        check=True,
-    )
-    return [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
+TAG = re.compile(rf"(?:([a-z0-9-]+)/)?v({VERSION})")
 
 
 def build_cleanup_plan(
-    releases: list[dict[str, Any]],
-    catalog: dict[str, Any],
-    versions: dict[str, str],
+    releases: list[dict[str, Any]], catalog: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Return (releases_to_keep, releases_to_delete).
+    """Keep the newest complete bundle and the latest available copy of each component.
 
-    Rules (fail-safe):
-    - Keep every component's current stable release matching versions.ini (<name>/v<ver>)
-      and the current bundle release (v<bundle_ver>).
-    - Only delete an older stable release of a target if that target's CURRENT stable release
-      is already published (never leave a component with zero published releases).
-    - Delete orphaned temporary build drafts (`tmp-*`).
-    - Unknown tags / unrelated releases are never touched.
+    Compare the actual archive versions, since a bundle can contain different versions.
+    Incomplete or unrelated releases cannot displace a working download. An older bundle
+    is retained if it is still the sole source of a newer component.
     """
-    expected_tags: dict[str, str] = {"bundle": f"v{versions['bundle']}"}
-    for name in catalog:
-        expected_tags[name] = f"{name}/v{versions[name]}"
-
-    published_by_tag = {
-        r["tag_name"]: r for r in releases if not r.get("draft") and not r.get("prerelease")
-    }
-    has_current = {target: (tag in published_by_tag) for target, tag in expected_tags.items()}
-
-    # Build exact component tag matcher (longest names first to avoid prefix ambiguity)
-    ordered_names = sorted(catalog.keys(), key=len, reverse=True)
-    comp_re = re.compile(
-        r"^(" + "|".join(re.escape(n) for n in ordered_names) + r")/v[0-9]+\.[0-9]+\.[0-9]+$"
-    )
-
-    keep: list[dict[str, Any]] = []
-    remove: list[dict[str, Any]] = []
-
+    candidates = set()
+    best = {}
     for rel in releases:
-        tag = rel.get("tag_name", "")
-        if rel.get("draft"):
-            if tag.startswith("tmp-"):
-                remove.append(rel)
-            else:
-                keep.append(rel)
+        tag = TAG.fullmatch(rel.get("tag_name", ""))
+        if not tag or rel.get("draft") or rel.get("prerelease"):
             continue
-
-        if BUNDLE_TAG_RE.fullmatch(tag):
-            if tag == expected_tags["bundle"]:
-                keep.append(rel)
-            elif has_current["bundle"]:
-                remove.append(rel)
-            else:
-                keep.append(rel)
+        single, version = tag.groups()
+        if single and single not in catalog:
             continue
-
-        m = comp_re.fullmatch(tag)
-        if m:
-            comp = m.group(1)
-            if tag == expected_tags[comp]:
-                keep.append(rel)
-            elif has_current[comp]:
-                remove.append(rel)
-            else:
-                keep.append(rel)
+        files = {a["name"] for a in rel.get("assets", [])
+                 if a.get("state") == "uploaded" and a.get("size", 0) > 0}
+        if {f for f in files if f.endswith(".sha256")} != {f"{single or 'bundle'}-{version}.sha256"}:
             continue
+        versions = {}
+        for name in ([single] if single else catalog):
+            pattern = re.compile(rf"{re.escape(archive_prefix(name))}({VERSION})\.zip")
+            matches = [m[1] for f in files if (m := pattern.fullmatch(f))]
+            if len(matches) == 1:
+                versions[name] = matches[0]
+        if not versions or (single and versions[single] != version):
+            continue
+        if not single and versions.keys() == catalog.keys():
+            versions["bundle"] = version
+        candidates.add(rel["id"])
+        for name, ver in versions.items():
+            rank = (tuple(map(int, ver.split("."))), rel.get("published_at") or "", not single, rel["id"])
+            best[name] = max(best.get(name, rank), rank)
 
-        # Unrecognized release: keep untouched
-        keep.append(rel)
-
+    # A partial historical bundle is only removed after a complete successor exists.
+    winners = {rank[-1] for rank in best.values()}
+    keep, remove = [], []
+    for rel in releases:
+        old = rel["id"] in candidates - winners
+        if rel["tag_name"].startswith("v") and "bundle" not in best:
+            old = False
+        (remove if old else keep).append(rel)
     return keep, remove
 
 
-def cleanup_actions_artifacts() -> int:
-    artifacts: list[dict[str, Any]] = []
-    page = 1
-    while True:
-        data = gh_api(f"actions/artifacts?per_page=100&page={page}") or {}
-        batch = data.get("artifacts", [])
-        artifacts.extend(batch)
-        if len(batch) < 100:
-            break
-        page += 1
-    total_bytes = sum(int(a.get("size_in_bytes", 0)) for a in artifacts)
-    for art in artifacts:
-        gh_api(f"actions/artifacts/{art['id']}", "DELETE")
-        print(f"Deleted Actions artifact: {art['name']} ({art['id']})")
-    print(f"Deleted {len(artifacts)} Actions artifacts ({total_bytes} bytes). Release assets preserved.")
-    return len(artifacts)
-
-
 def main() -> None:
-    root = repo_root()
-    catalog = load_catalog(root)
-    versions = read_versions(root / "versions.ini", catalog)
-    all_releases = list_releases()
-    keep, remove = build_cleanup_plan(all_releases, catalog, versions)
-
+    keep, remove = build_cleanup_plan(list_releases(), load_catalog())
     for rel in remove:
         gh_api(f"releases/{rel['id']}", "DELETE")
-        print(f"Deleted old/temp release (tag preserved): {rel['tag_name']}")
-
-    cleanup_actions_artifacts()
+        print(f"Deleted superseded release (tag preserved): {rel['tag_name']}")
     print(f"Cleanup complete: kept={len(keep)}, deleted_releases={len(remove)}.")
 
 

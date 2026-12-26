@@ -23,7 +23,8 @@ class CombinedReleaseTests(unittest.TestCase):
             "xpkm": "xpkm-theme-1.0.1.zip",
             "xpkm-suite": "xpkm-suite-1.0.1.zip",
             "xpkm-engine": "xpkm-engine-1.0.1.zip",
-            "bundle": "Obsidian-XPKM-demo-v1.0.1.zip",
+            "xpkm-setup": "xpkm-setup-1.0.1.zip",
+            "xpkm-demo": "Obsidian-XPKM-demo-v1.0.1.zip",
         }
         self.drafts = {}
         self.assets = {}
@@ -35,12 +36,15 @@ class CombinedReleaseTests(unittest.TestCase):
                 files["manifest.json"] = name.encode()
             files[f"{name}-1.0.1.sha256"] = checksums(files)
             self.assets["tmp-" + name] = files
+        self.drafts["bundle"] = dict(id=5, temp_tag="tmp-bundle", version="1.0.1",
+                                     final_tag="v1.0.1", title="bundle")
+        self.assets["tmp-bundle"] = {}
         mocks = ExitStack()
         self.addCleanup(mocks.close)
         mocks.enter_context(patch.dict(os.environ, GITHUB_SHA="abc", GITHUB_REPOSITORY="owner/repo", REPUBLISH_FROM="",
                                        DRAFT_TAGS=json.dumps(self.drafts)))
         mocks.enter_context(patch.object(releases, "list_releases", return_value=[]))
-        catalog = dict.fromkeys(self.archives.keys() - {"bundle"})
+        catalog = dict.fromkeys(self.archives)
         mocks.enter_context(patch.object(releases, "load_catalog", return_value=catalog))
         mocks.enter_context(patch.object(releases.subprocess, "check_call", side_effect=self.transfer))
         self.api = mocks.enter_context(patch.object(releases, "gh_api", side_effect=self.github))
@@ -50,7 +54,8 @@ class CombinedReleaseTests(unittest.TestCase):
 
     def github(self, endpoint, method="GET", payload=None):
         if endpoint.startswith("git/matching-refs/tags/"):
-            return [{"ref": endpoint.replace("git/matching-refs", "refs")}]
+            return [{"ref": endpoint.replace("git/matching-refs", "refs"),
+                     "object": {"type": "commit", "sha": "abc"}}]
         if method == "PATCH":
             self.published.append(payload["tag_name"])
         elif method == "DELETE":
@@ -70,7 +75,7 @@ class CombinedReleaseTests(unittest.TestCase):
             for file in map(Path, command[4:command.index("--clobber")]):
                 self.assets[tag][file.name] = file.read_bytes()
 
-    def test_full_release_has_four_verified_archives_and_no_component_releases(self):
+    def test_full_release_has_five_verified_archives_and_no_component_releases(self):
         releases.finalize(self.drafts)
         self.assertEqual(self.uploaded, ["tmp-bundle"])
         expected = {archive: name.encode() for name, archive in self.archives.items()}
@@ -78,7 +83,7 @@ class CombinedReleaseTests(unittest.TestCase):
         self.assertEqual(merged.pop("bundle-1.0.1.sha256").splitlines(), checksums(expected).splitlines())
         self.assertEqual(merged, expected)
         self.assertEqual(self.published, ["v1.0.1"])
-        self.assertCountEqual(self.deleted, [f"releases/{i}" for i in range(3)] +
+        self.assertCountEqual(self.deleted, [f"releases/{i}" for i in range(5)] +
                               [f"git/refs/tags/tmp-{name}" for name in self.drafts])
 
     def test_bad_source_checksum_stops_before_upload_or_publication(self):
@@ -103,12 +108,33 @@ class CombinedReleaseTests(unittest.TestCase):
     def test_single_component_and_partial_bundle_keep_independent_releases(self):
         releases.finalize({"xpkm": self.drafts["xpkm"]})
         self.assertEqual(self.published, ["xpkm/v1.0.1"])
-        releases.finalize({key: self.drafts[key] for key in ("xpkm-engine", "bundle")})
-        self.assertEqual(self.published[1:], ["xpkm-engine/v1.0.1", "v1.0.1"])
+        releases.finalize({key: self.drafts[key] for key in ("xpkm-suite", "xpkm-demo")})
+        self.assertEqual(self.published[1:], ["xpkm-suite/v1.0.1", "xpkm-demo/v1.0.1"])
         self.assertFalse(self.uploaded)
+
+    def test_partial_bundle_is_rejected(self):
+        with self.assertRaises(ValueError):
+            releases.finalize({key: self.drafts[key] for key in ("xpkm-engine", "bundle")})
+        self.assertFalse(self.published)
+
+    def test_missing_or_misnamed_archive_blocks_all_components(self):
+        files = {"wrong.zip": b"oops"}
+        files["xpkm-setup-1.0.1.sha256"] = checksums(files)
+        self.assets["tmp-xpkm-setup"] = files
+        with self.assertRaisesRegex(RuntimeError, "exactly one archive"):
+            releases.finalize({key: self.drafts[key] for key in ("xpkm", "xpkm-setup")})
+        self.assertFalse(self.published)
+
+    def test_existing_release_blocks_combination_before_any_publish(self):
+        with patch.object(releases, "list_releases", return_value=[{"tag_name": "xpkm-demo/v1.0.1"}]):
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                releases.finalize({key: self.drafts[key] for key in ("xpkm", "xpkm-demo")})
+        self.assertFalse(self.published)
+        self.assertFalse(self.deleted)
 
     @patch.dict(os.environ, GITHUB_REF="refs/heads/main", GITHUB_EVENT_NAME="workflow_dispatch")
     def test_rebuild_leases_all_previous_tag_objects(self):
+        self.drafts.pop("bundle")
         previous, sha = "a" * 40, "b" * 40
         refs = [f"refs/tags/{item['final_tag']}" for item in self.drafts.values()]
         listing = "".join(f"{i:040x}\t{ref}\n{previous}\t{ref}^{{}}\n" for i, ref in enumerate(refs))
@@ -130,10 +156,11 @@ class CombinedReleaseTests(unittest.TestCase):
             self.assertFalse(self.deleted)
 
     @patch.dict(os.environ, GITHUB_REF="refs/heads/main", GITHUB_EVENT_NAME="workflow_dispatch")
-    def test_bundle_only_rebuild_does_not_create_new_component_tags(self):
+    def test_bundle_only_rebuild_does_not_move_component_tags(self):
         previous = "a" * 40
         ref = "refs/tags/v1.0.1"
-        with patch.object(releases.subprocess, "check_output", return_value=f"{previous}\t{ref}\n"), \
+        listing = f"{previous}\t{ref}\n{previous}\trefs/tags/xpkm/v1.0.1\n"
+        with patch.object(releases.subprocess, "check_output", return_value=listing), \
                 patch.object(releases.subprocess, "check_call") as git:
             releases.retag_rebuild(self.drafts, previous, "b" * 40)
             git.assert_called_with(["git", "push", "--atomic", f"--force-with-lease={ref}:{previous}", "origin", ref])

@@ -2,7 +2,7 @@
 type: sop
 status: current
 created: 2026-12-01
-updated: 2026-12-25
+updated: 2026-12-26
 summary: "在 Windows、macOS 和 Linux 接入已有知识库或创建空白库，先离线验证，再选配 Obsidian、Skill 和混合检索。"
 tags: [setup, xpkm, onboarding]
 aliases: [新设备接入, 快速上手]
@@ -11,6 +11,18 @@ aliases: [新设备接入, 快速上手]
 # 新设备接入与空白库初始化
 
 只想体验时，直接用 Obsidian 打开 `demo/`。要建自己的库，请从原工程或 demo 运行安装器，目标选一个空目录。首次安装会生成逐级 `@INDEX.md` 和全库总览 `Home.md`，不带入演示日记、任务和示例配置。已有库升级时保留目录和总览，可另行预演维护。
+
+## 从 GitHub 按需获取组件
+
+使用 Python 3.10+，从[发布页](https://github.com/zhangyxXyz/Obsidian-XPKM/releases)取最新的 `xpkm-setup-*.zip`，解压后进入 `xpkm-setup/`。新建库可选 `personal` 并加 `--init`，已有库只写目标组件。先预演，确认目标后去掉 `--dry-run`。
+
+```bash
+python -B setup/installers/install_xpkm.py --github --components personal --vault ../MyVault --init --dry-run
+python -B setup/installers/install_xpkm.py --github --components xpkm-suite,xpkm-engine --vault ../MyVault --dry-run
+python -B setup/installers/install_xpkm.py --github --components all --vault ../MyVault --demo-dir ../Demo --dry-run
+```
+
+`personal` 包含 `xpkm`、`xpkm-suite`、`xpkm-engine`、`xpkm-setup`。单选 `xpkm-demo` 时把 `--vault` 指向空目录或此前由 GitHub 模式安装的 Demo。与其他组件组合时单独指定 `--demo-dir`。这种方式保留用户笔记、配置和启用列表，首次安装后需手动启用主题或插件。冲突时会停止，先核对本地修改。旧库接管与备份规则见[独立 Setup 指南](https://github.com/zhangyxXyz/Obsidian-XPKM/blob/main/setup/README.md)。
 
 ## 已有库先查一篇
 

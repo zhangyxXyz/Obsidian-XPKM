@@ -14,6 +14,10 @@
 .EXAMPLE
     .\setup\installers\install-xpkm.ps1 -VaultRoot . -Interactive
 .EXAMPLE
+    .\setup\installers\install-xpkm.ps1 -GitHub -Components xpkm,xpkm-suite -VaultRoot ..\MyVault -DryRun
+.EXAMPLE
+    .\setup\installers\install-xpkm.ps1 -GitHub -Components all -VaultRoot ..\MyVault -DemoDir ..\Demo
+.EXAMPLE
     .\setup\installers\install-xpkm.ps1 -VaultRoot . -NonInteractive -ModelMode local -JudgeModel none
 #>
 [CmdletBinding()]
@@ -37,7 +41,10 @@ param(
     [string]$ModelUrl,
     [string]$EmbeddingModel,
     [int]$EmbeddingDim,
-    [string]$JudgeModel
+    [string]$JudgeModel,
+    [switch]$GitHub,
+    [string[]]$Components,
+    [string]$DemoDir
 )
 
 $ErrorActionPreference = "Stop"
@@ -45,6 +52,12 @@ $Options = @("-B", (Join-Path $PSScriptRoot "install_xpkm.py"))
 if ($PSBoundParameters.ContainsKey("VaultRoot")) {
     if ([string]::IsNullOrWhiteSpace($VaultRoot)) { throw "VaultRoot cannot be empty" }
     $Options += @("--vault", $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($VaultRoot))
+}
+if ($GitHub)          { $Options += "--github" }
+if ($PSBoundParameters.ContainsKey("Components")) { $Options += "--components=$($Components -join ',')" }
+if ($PSBoundParameters.ContainsKey("DemoDir")) {
+    if ([string]::IsNullOrWhiteSpace($DemoDir)) { throw "DemoDir cannot be empty" }
+    $Options += @("--demo-dir", $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DemoDir))
 }
 if ($InitVault)       { $Options += "--init" }
 if ($SkipEnvPersist)  { $Options += "--skip-persist" }
@@ -78,7 +91,7 @@ foreach ($Python in (Get-Command -Name python,py,python3 -CommandType Applicatio
 if (-not $Interpreter) { throw "XPKM needs Python 3.10+ on PATH." }
 & $Interpreter @Prefix @Options
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-if (-not $DryRun -and -not $SkipUser -and -not $OverwriteTools) {
+if (-not $GitHub -and -not $DryRun -and -not $SkipUser -and -not $OverwriteTools) {
     if ($VaultRoot) { $env:XPKM_ROOT = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($VaultRoot) }
     elseif (-not $SkipEnvPersist) {
         $RootFile = Join-Path $HOME ".config\xpkm\root"

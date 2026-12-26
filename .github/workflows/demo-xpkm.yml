@@ -1,0 +1,45 @@
+name: Demo · XPKM
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        required: true
+      draft_tags:
+        type: string
+        default: '{}'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Verify assembly and package Demo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: plugins/xpkm-suite/package-lock.json
+      - name: Verify demo/ assembly matches latest built sources
+        run: python3 scripts/assemble_demo.py --check
+      - name: Package full demo vault archive
+        if: inputs.mode != 'check'
+        run: |
+          version=$(python3 scripts/versions.py xpkm-demo)
+          python3 scripts/assemble_demo.py --check --skip-build --package-zip "dist/xpkm-demo/Obsidian-XPKM-demo-v${version}.zip"
+      - name: Upload Demo package to temporary draft
+        if: inputs.mode != 'check'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_TAGS: ${{ inputs.draft_tags }}
+        run: python3 scripts/draft_releases.py upload xpkm-demo --directory dist/xpkm-demo

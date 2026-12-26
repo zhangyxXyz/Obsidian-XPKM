@@ -166,6 +166,9 @@ def build_assembly_map(root: Path, catalog: dict[str, dict], reset_demo_data: bo
     # 1. Themes & plugins from catalog
     for name, entry in catalog.items():
         ctype = entry["type"]
+        if ctype in ("setup", "demo"):
+            # Setup has its own mapping below. Demo is the assembly destination.
+            continue
         src_dir = root / entry["directory"]
         dst_dir = root / entry["demo_target"]
         if ctype in ("theme", "plugin"):
@@ -318,7 +321,13 @@ def package_demo_zip(root: Path, out_zip: Path) -> Path:
                 continue
             if any(rel.startswith(prefix) for prefix in DEMO_ZIP_EXCLUDE_PREFIXES):
                 continue
-            zf.write(p, arcname=f"Obsidian-XPKM-demo/{rel}")
+            if rel.startswith("setup/installers/") and p.suffix == ".sh":
+                info = zipfile.ZipInfo.from_file(p, f"Obsidian-XPKM-demo/{rel}")
+                info.create_system = 3
+                info.external_attr = (stat.S_IFREG | 0o755) << 16
+                zf.writestr(info, p.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+            else:
+                zf.write(p, arcname=f"Obsidian-XPKM-demo/{rel}")
     return out_zip
 
 

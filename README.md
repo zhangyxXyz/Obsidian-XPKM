@@ -6,7 +6,12 @@
 
 **[Download the demo vault](https://github.com/zhangyxXyz/Obsidian-XPKM/releases/latest)** · [Quick start](#quick-start) · [All release packages](https://github.com/zhangyxXyz/Obsidian-XPKM/releases)
 
-## What's new in v1.0.1
+## What's new in v1.0.2
+
+- **Install only what you need.** Download Setup from [Releases](https://github.com/zhangyxXyz/Obsidian-XPKM/releases) and select any combination of the five components. Setup checks each package version and SHA-256 digest.
+- **Preview updates to an existing vault.** Setup preserves personal notes, settings and templates, stops on locally modified code and keeps the demo in a separate folder.
+
+## Try it in the demo
 
 - **Find a note offline.** Double-click a folder to open its `@INDEX.md`. Tree search follows these links and returns matching passages with file paths and line numbers, even without a database or model.
 - **Review memos on Home.** Filter entries marked `#待整理` and turn a memo into a task while keeping the original entry in your diary.
@@ -35,7 +40,7 @@
 | [XPKM Theme](themes/xpkm/) | Light and dark styles for Obsidian | [English](themes/xpkm/README.md) · [简体中文](themes/xpkm/README.zh-CN.md) | `xpkm-theme-*.zip` |
 | [XPKM Suite](plugins/xpkm-suite/) | 12 configurable modules, diagrams and reading cards | [English](plugins/xpkm-suite/README.md) · [简体中文](plugins/xpkm-suite/README.zh-CN.md) | `xpkm-suite-*.zip` |
 | [XPKM Engine](engine/xpkm/) | Python CLI and MCP server with tree search, SQLite FTS5, optional vectors and reranking | [English](engine/xpkm/README.md) · [简体中文](engine/xpkm/README.zh-CN.md) | `xpkm-engine-*.zip` |
-| [Setup kit](setup/) | Fonts, settings, templates, skills, agents and installers | [Installation and upgrades](setup/README.md) | Included in the demo |
+| [Setup kit](setup/) | Fonts, settings, templates, skills, agents and installers | [Installation and upgrades](setup/README.md) | `xpkm-setup-*.zip` |
 | [Demo vault](demo/) | A complete vault with sample notes | [Showcase guide](demo/SHOWCASE-GUIDE.md) | `Obsidian-XPKM-demo-v*.zip` |
 
 ## Architecture & Design Documents
@@ -70,7 +75,7 @@ Obsidian-XPKM/
 
 ### 1. Open the demo in Obsidian
 
-Download `Obsidian-XPKM-demo-v1.0.1.zip` from [Releases](https://github.com/zhangyxXyz/Obsidian-XPKM/releases/latest), extract it and choose **Open folder as vault**. Select the `Obsidian-XPKM-demo/` folder containing `Home.md` and `.obsidian/`. Enable **XPKM Suite** under **Settings → Community plugins** if prompted.
+Download the newest `Obsidian-XPKM-demo-v*.zip` from [Releases](https://github.com/zhangyxXyz/Obsidian-XPKM/releases), extract it and choose **Open folder as vault**. Select the `Obsidian-XPKM-demo/` folder containing `Home.md` and `.obsidian/`. Enable **XPKM Suite** under **Settings → Community plugins** if prompted.
 
 If you prefer Git, clone the repository and open its `demo/` folder. Both options include the built plugin, theme, fonts and templates.
 
@@ -105,6 +110,16 @@ Review the paths and conflicts, then remove `--dry-run` to install. The new vaul
 
 Add `--with-examples` to install the [example pack](setup/examples/@example/) and receive updates during upgrades. Use `--without-examples` to skip one update. Official images live under `@example/@attachments/`. Keep personal examples in `@example/custom/`. The installer and release builder leave this folder alone.
 
+### 4. Install or update selected components from GitHub
+
+Extract the latest `xpkm-setup-*.zip`. From inside `xpkm-setup/`, preview the theme and plugin update. Remove `--dry-run` to apply it.
+
+```bash
+python -B setup/installers/install_xpkm.py --github --components xpkm,xpkm-suite --vault ../MyVault --dry-run
+```
+
+Use `personal` for the theme, plugin, engine and setup kit. Use `all` with a separate `--demo-dir ../Demo` for all five. See the [upgrade guide](setup/README.md) before adopting legacy files.
+
 ### For contributors
 
 After cloning, you can install local Git hooks to rebuild `demo/` after merges and checkouts.
@@ -126,9 +141,9 @@ python scripts/assemble_demo.py --check   # Verify zero drift between sources an
 
 Pushes and pull requests to `main` run validation, tests and demo assembly checks. [`versions.ini`](versions.ini) sets the bundle and component versions independently.
 
-- A full release such as `v1.0.1` has one download page with four ZIPs (demo, theme, plugin and engine) and one SHA-256 checksum file.
-- Push a component tag such as `xpkm-suite/v1.0.1` to release just that component.
-- To select several components, [run the workflow manually](https://github.com/zhangyxXyz/Obsidian-XPKM/actions/workflows/release.yml). Set `targets` to `all` or a comma-separated list and choose `check` or `publish`.
+- A full release such as `v1.0.2` has one download page with five ZIPs and one SHA-256 checksum file.
+- Push a component tag such as `xpkm-suite/v1.0.3` to release just that component.
+- To release the plugin and demo together, [run the workflow](https://github.com/zhangyxXyz/Obsidian-XPKM/actions/workflows/release.yml) with `mode=publish` and `targets=xpkm-suite,xpkm-demo`. Any subset gets one release per selected component. Selecting all five or `all` produces one bundle. Cleanup removes superseded releases and retains the latest full bundle and Git tags.
 
 The workflow stages packages as drafts, verifies SHA-256 checksums and publishes after all selected builds pass. See the [release guide](.agents/release-playbook.md) for details.
 

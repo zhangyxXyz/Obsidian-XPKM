@@ -33,5 +33,17 @@
     "workflow": ".github/workflows/engine-xpkm.yml",
     "python_version_file": "engine/xpkm/xpkm_core/__init__.py",
     "demo_target": "demo/setup/tools/xpkm"
+  },
+  "xpkm-setup": {
+    "type": "setup",
+    "display_name": "XPKM Setup",
+    "directory": "setup",
+    "workflow": ".github/workflows/setup-xpkm.yml"
+  },
+  "xpkm-demo": {
+    "type": "demo",
+    "display_name": "XPKM Demo Vault",
+    "directory": "demo",
+    "workflow": ".github/workflows/demo-xpkm.yml"
   }
 }

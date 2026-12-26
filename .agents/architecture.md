@@ -66,7 +66,7 @@ To fulfill the "auto-assemble latest theme and plugin builds into `demo/` whenev
 
 Every publishable component must be registered in **all four places** (enforced by `scripts/validate.py`):
 
-1. **Source directory** (`themes/<id>/`, `plugins/<id>/`, or `engine/<id>/`) with a standalone `README.md`.
+1. **Source directory** (`themes/<id>/`, `plugins/<id>/`, `engine/<id>/`, `setup/` or `demo/`) with a standalone `README.md`.
 2. **`.github/catalog.json`** entry declaring `type`, `directory`, `workflow`, `display_name`, and `manifest` (if applicable).
 3. **`versions.ini`** section `[<id>]` with a valid `X.Y.Z` semantic version.
 4. **Atomic reusable workflow** `.github/workflows/<type>-<id>.yml` wired into `.github/workflows/release.yml`.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import itertools
 import json
 import os
 import sys
@@ -27,12 +28,14 @@ from xpkm_core.example_paths import example_sources, parse_example_manifest  # n
 
 class TestSelectTargets(unittest.TestCase):
     def setUp(self) -> None:
-        self.available = ["xpkm", "xpkm-suite", "xpkm-engine"]
+        self.available = ["xpkm", "xpkm-suite", "xpkm-engine", "xpkm-setup", "xpkm-demo"]
         self.vers = {
             "bundle": "1.2.0",
             "xpkm": "1.0.3",
             "xpkm-suite": "1.1.0",
             "xpkm-engine": "0.9.5",
+            "xpkm-setup": "1.0.2",
+            "xpkm-demo": "1.0.4",
         }
 
     def test_full_bundle_tag_selects_all_and_enables_demo_package(self) -> None:
@@ -49,6 +52,24 @@ class TestSelectTargets(unittest.TestCase):
         self.assertEqual(plan["mode"], "publish")
         self.assertTrue(plan["include_demo"])
         self.assertEqual(plan["trigger_tag"], "v1.2.0")
+        self.assertTrue(plan["bundle"])
+
+    def test_every_single_tag_and_all_31_nonempty_dispatch_combinations(self):
+        for name in self.available:
+            tag = f"{name}/v{self.vers[name]}"
+            plan = select_targets.parse_release_tag(tag, self.available, self.vers)
+            self.assertEqual(plan["selected"], [name])
+            self.assertFalse(plan["bundle"])
+        for n in range(1, 6):
+            for names in itertools.combinations(self.available, n):
+                plan = select_targets.make_plan("workflow_dispatch", "refs/heads/main", ",".join(names),
+                                                "publish", False, self.available, self.vers)
+                self.assertEqual(plan["selected"], list(names))
+                self.assertEqual(plan["bundle"], n == 5)
+                self.assertEqual(plan["include_demo"], "xpkm-demo" in names)
+        for selection in ("all,unknown", "xpkm-invalid", ",,"):
+            with self.assertRaises(ValueError):
+                select_targets.parse_selection(selection, self.available)
 
     def test_single_component_tag_disambiguates_xpkm_and_xpkm_suite(self) -> None:
         p_theme = select_targets.make_plan("push", "refs/tags/xpkm/v1.0.3", "all", "check", False, self.available, self.vers)
@@ -81,7 +102,8 @@ class TestSelectTargets(unittest.TestCase):
             available=self.available,
             versions=self.vers,
         )
-        self.assertEqual(plan["selected"], ["xpkm", "xpkm-suite"])
+        self.assertEqual(plan["selected"], ["xpkm", "xpkm-suite", "xpkm-demo"])
+        self.assertFalse(plan["bundle"])
         self.assertEqual(plan["mode"], "publish")
         self.assertTrue(plan["include_demo"])
 
@@ -89,7 +111,7 @@ class TestSelectTargets(unittest.TestCase):
         plan = select_targets.make_plan("push", "refs/heads/main", "xpkm", "publish", True, self.available, self.vers)
         self.assertEqual(plan["selected"], self.available)
         self.assertEqual(plan["mode"], "check")
-        self.assertFalse(plan["include_demo"])
+        self.assertFalse(plan["bundle"])
 
 
 class TestVersionsAndAssembly(unittest.TestCase):
@@ -274,24 +296,48 @@ class TestVersionsAndAssembly(unittest.TestCase):
 
 
 class TestCleanupReleases(unittest.TestCase):
-    def test_retains_only_current_versions_and_prunes_old_and_temp_drafts(self) -> None:
-        catalog = {"xpkm": {}, "xpkm-suite": {}, "xpkm-engine": {}}
-        vers = {"bundle": "1.1.0", "xpkm": "1.0.2", "xpkm-suite": "1.2.0", "xpkm-engine": "1.0.0"}
-        rels = [
-            {"id": 1, "tag_name": "v1.0.0", "draft": False, "prerelease": False},
-            {"id": 2, "tag_name": "v1.1.0", "draft": False, "prerelease": False},
-            {"id": 3, "tag_name": "xpkm/v1.0.1", "draft": False, "prerelease": False},
-            {"id": 4, "tag_name": "xpkm/v1.0.2", "draft": False, "prerelease": False},
-            {"id": 5, "tag_name": "xpkm-suite/v1.1.0", "draft": False, "prerelease": False},
-            {"id": 6, "tag_name": "xpkm-suite/v1.2.0", "draft": False, "prerelease": False},
-            # xpkm-engine has no current 1.0.0 published yet -> must keep 0.9.0 (fail-safe)
-            {"id": 7, "tag_name": "xpkm-engine/v0.9.0", "draft": False, "prerelease": False},
-            {"id": 8, "tag_name": "tmp-xpkm-123-1-v1.0.2", "draft": True, "prerelease": False},
-            {"id": 9, "tag_name": "custom-notes", "draft": False, "prerelease": False},
-        ]
-        keep, remove = cleanup_releases.build_cleanup_plan(rels, catalog, vers)
-        self.assertEqual([r["tag_name"] for r in keep], ["v1.1.0", "xpkm/v1.0.2", "xpkm-suite/v1.2.0", "xpkm-engine/v0.9.0", "custom-notes"])
-        self.assertEqual([r["tag_name"] for r in remove], ["v1.0.0", "xpkm/v1.0.1", "xpkm-suite/v1.1.0", "tmp-xpkm-123-1-v1.0.2"])
+    catalog = versions.load_catalog()
+
+    def release(self, rid, version, name="bundle", **extra):
+        names = self.catalog if name == "bundle" else [name]
+        files = [f"{cleanup_releases.archive_prefix(n)}{version}.zip" for n in names]
+        files.append(f"{name}-{version}.sha256")
+        return {"id": rid, "tag_name": ("" if name == "bundle" else name + "/") + "v" + version,
+                "assets": [{"name": f, "state": "uploaded", "size": 123} for f in files], **extra}
+
+    def assert_removed(self, rels, ids):
+        _, remove = cleanup_releases.build_cleanup_plan(rels, self.catalog)
+        self.assertEqual([r["id"] for r in remove], ids)
+
+    def test_bundle_coverage_and_independent_components(self):
+        rels = [self.release(1, "1.0.1"), self.release(2, "1.0.2"),
+                self.release(3, "1.0.2", "xpkm"), self.release(4, "1.0.1", "xpkm-demo"),
+                self.release(5, "1.0.3", "xpkm-suite"), self.release(6, "1.0.10", "xpkm-suite"),
+                self.release(7, "1.0.4", "xpkm-setup")]
+        rels[0]["assets"].pop(3)  # legacy bundle with no standalone setup archive
+        self.assert_removed(rels, [1, 3, 4, 5])
+        self.assert_removed(rels + [self.release(8, "1.0.11")], [1, 2, 3, 4, 5, 6, 7])
+
+    def test_actual_component_versions_take_priority_over_bundle_tag(self):
+        older, newer = self.release(1, "1.0.1"), self.release(2, "2.0.0")
+        newer["assets"][0]["name"] = "xpkm-theme-1.0.0.zip"
+        self.assert_removed([older, newer], [])
+        self.assert_removed([older, newer, self.release(3, "1.0.3", "xpkm")], [1])
+
+    def test_drafts_prereleases_unrelated_and_incomplete_replacements(self):
+        invalid = self.release(2, "1.0.2")
+        invalid["assets"][-1]["state"] = "starter"
+        rels = [self.release(1, "1.0.1"), invalid, self.release(3, "1.0.3", prerelease=True),
+                self.release(4, "1.0.4", draft=True), {"id": 5, "tag_name": "tmp-release", "draft": True},
+                {"id": 6, "tag_name": "custom-notes"}, self.release(7, "1.0.2", "xpkm-engine")]
+        self.assert_removed(rels, [])
+
+    def test_newer_single_release_with_same_version_is_preserved(self):
+        single = self.release(1, "1.0.2", "xpkm-demo", published_at="2026-01-02")
+        bundle = self.release(2, "1.0.2", published_at="2026-01-01")
+        self.assert_removed([single, bundle], [])
+        bundle["published_at"] = "2026-01-03"
+        self.assert_removed([single, bundle], [1])
 
 
 if __name__ == "__main__":

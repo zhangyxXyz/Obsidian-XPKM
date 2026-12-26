@@ -57,10 +57,12 @@ Default branch is **`main`**. Regular pushes and PRs only run `check` mode (zero
 
 | Release Scope | Tag Pattern | Must Match in `versions.ini` | What Gets Built & Published |
 | --- | --- | --- | --- |
-| **Full Combined Bundle** | `v<X.Y.Z>` (e.g. `v1.0.0`) | `[bundle] version` | All registered themes + plugins + engine + assembled `Obsidian-XPKM-demo-v<X.Y.Z>.zip` |
+| **Full Combined Bundle** | `v<X.Y.Z>` | `[bundle] version` | One release containing the five individually versioned archives and a SHA-256 manifest |
 | **Single Theme** | `xpkm/v<X.Y.Z>` | `[xpkm] version` | `themes/xpkm` atomic build & release |
 | **Single Plugin** | `xpkm-suite/v<X.Y.Z>` | `[xpkm-suite] version` | `plugins/xpkm-suite` atomic build & release |
 | **Single Engine** | `xpkm-engine/v<X.Y.Z>` | `[xpkm-engine] version` | `engine/xpkm` atomic build & release |
+| **Setup** | `xpkm-setup/v<X.Y.Z>` | `[xpkm-setup] version` | Standalone installer with private runtime |
+| **Demo** | `xpkm-demo/v<X.Y.Z>` | `[xpkm-demo] version` | Complete assembled vault |
 
 ### Release Checklist
 
@@ -68,17 +70,14 @@ Default branch is **`main`**. Regular pushes and PRs only run `check` mode (zero
 2. Run `python scripts/assemble_demo.py` (automatically stamps `manifest.json` / `package.json` and refreshes `demo/`).
 3. Run `python scripts/validate.py` and all test suites.
 4. Commit and push to `main`.
-5. Push the explicit release tag:
+5. Choose a single workflow dispatch or push the corresponding tag. Use the bumped versions from step 1.
    ```bash
-   # Example: single plugin release
-   git tag -a xpkm-suite/v1.0.1 -m "Release xpkm-suite v1.0.1"
-   git push origin xpkm-suite/v1.0.1
-
-   # Example: full combined release
-   git tag -a v1.0.0 -m "Release Obsidian-XPKM v1.0.0"
-   git push origin v1.0.0
+   # Choose one
+   gh workflow run release.yml --ref main -f mode=publish -f targets=xpkm-suite
+   gh workflow run release.yml --ref main -f mode=publish -f targets=xpkm-suite,xpkm-demo
+   gh workflow run release.yml --ref main -f mode=publish -f targets=all
    ```
-6. Alternatively, trigger arbitrary combinations via GitHub Actions **Release → Run workflow** (`targets`: `all`, single name, or comma-separated list like `xpkm,xpkm-suite`; `mode`: `check` or `publish`).
+6. The same inputs are available under **Actions → Obsidian-XPKM → Run workflow**. Use `mode=check` for a rehearsal. The optional `include_demo` adds `xpkm-demo` to the set. Selecting all five always produces one combined release. For other combinations each selected component gets its own release. Bump Demo whenever shipping a changed vault, even if only an embedded dependency changed.
 
 ### Transactional Draft Safety
 
@@ -86,6 +85,7 @@ Default branch is **`main`**. Regular pushes and PRs only run `check` mode (zero
 2. `drafts` creates temporary annotated build tags and unpublished Draft GitHub Releases.
 3. Selected atomic workflows run in parallel, verifying tests and uploading SHA-256 verified archives to their temporary drafts.
 4. `summary` verifies every selected job succeeded.
-5. For all components plus the demo, `publish` downloads and verifies each archive, uploads the four ZIPs with a combined checksum file, checks them again and publishes only the bundle. Partial selections retain individual releases. Failed runs clean up unpublished drafts.
+5. For all five components, `publish` downloads and verifies each archive, uploads the five ZIPs with a combined checksum file, checks them again and publishes only the bundle. Failed builds clean up their unpublished drafts.
+6. Cleanup retains the newest complete bundle and the newest available archive per component. It removes standalone releases superseded by a bundle. A newer single release leaves the full download intact. Drafts, prereleases, unrelated releases, Git tags and Actions artifacts are preserved.
 
-For an explicitly requested same-version rebuild, dispatch `publish` from `main` with the full previous commit SHA in `republish_from`. The workflow checks that every selected tag points to that commit before updating the tags in one atomic push. Leave this field blank for new versions. For a consolidated release with only a bundle tag, rebuild only the tags already present.
+For an explicitly requested same-version rebuild, dispatch `publish` from `main` with the full previous commit SHA in `republish_from`. The workflow checks that every tag being published points to that commit before updating the tags in one atomic push. Leave this field blank for new versions. A bundle rebuild updates only the bundle tag.

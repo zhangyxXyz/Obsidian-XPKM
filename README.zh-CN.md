@@ -6,7 +6,12 @@
 
 **[下载示例库](https://github.com/zhangyxXyz/Obsidian-XPKM/releases/latest)** · [快速开始](#快速开始) · [全部发布包](https://github.com/zhangyxXyz/Obsidian-XPKM/releases)
 
-## v1.0.1 更新
+## v1.0.2 更新
+
+- **按需安装和升级**。从[发布页](https://github.com/zhangyxXyz/Obsidian-XPKM/releases)下载独立 Setup，选择主题、插件、引擎、配套工具或 Demo，安装器会核对每个包的版本和 SHA-256。
+- **保护已有库**。先预览变更。安装器保留笔记、模板和个人配置，遇到本地改过的程序文件会暂停。Demo 使用独立目录。
+
+## 在示例库里试试
 
 - **离线查找原文**。双击文件夹名打开本级 `@INDEX.md`。目录检索沿链接查找原文，返回文件路径和行号，无需数据库或模型。
 - **在主页整理速记**。筛选带 `#待整理` 的条目，一键转成待办，原始速记仍保留在日记里。
@@ -35,7 +40,7 @@
 | [XPKM 主题](themes/xpkm/) | Obsidian 亮色与暗色主题 | [English](themes/xpkm/README.md) · [简体中文](themes/xpkm/README.zh-CN.md) | `xpkm-theme-*.zip` |
 | [XPKM Suite](plugins/xpkm-suite/) | 12 个可独立开关的模块，另有插图和阅读卡片工具 | [English](plugins/xpkm-suite/README.md) · [简体中文](plugins/xpkm-suite/README.zh-CN.md) | `xpkm-suite-*.zip` |
 | [XPKM Engine](engine/xpkm/) | Python CLI 与 MCP 服务，支持目录检索、SQLite FTS5 全文检索及可选的向量检索和精排 | [English](engine/xpkm/README.md) · [简体中文](engine/xpkm/README.zh-CN.md) | `xpkm-engine-*.zip` |
-| [配套工具](setup/) | 字体、配置、模板、技能、智能体与安装脚本 | [安装与升级](setup/README.md) | 随示例库分发 |
+| [配套工具](setup/) | 字体、配置、模板、技能、智能体与安装脚本 | [安装与升级](setup/README.md) | `xpkm-setup-*.zip` |
 | [示例库](demo/) | 含示例笔记的完整 Obsidian 库 | [示例导览](demo/SHOWCASE-GUIDE.md) | `Obsidian-XPKM-demo-v*.zip` |
 
 ## 架构与设计专题文档
@@ -71,7 +76,7 @@ Obsidian-XPKM/
 
 ### 1. 用 Obsidian 打开示例库
 
-到[发布页](https://github.com/zhangyxXyz/Obsidian-XPKM/releases/latest)下载 `Obsidian-XPKM-demo-v1.0.1.zip` 并解压。在 Obsidian 中选择「打开本地仓库」，选中包含 `Home.md` 和 `.obsidian/` 的 `Obsidian-XPKM-demo/` 文件夹。若插件未启用，在「设置 → 第三方插件」中启用 **XPKM Suite**。
+到[发布页](https://github.com/zhangyxXyz/Obsidian-XPKM/releases)下载最新版 `Obsidian-XPKM-demo-v*.zip` 并解压。在 Obsidian 中选择「打开本地仓库」，选中包含 `Home.md` 和 `.obsidian/` 的 `Obsidian-XPKM-demo/` 文件夹。若插件未启用，在「设置 → 第三方插件」中启用 **XPKM Suite**。
 
 也可以用 Git 克隆仓库，再打开其中的 `demo/` 文件夹。两种方式都已包含编译好的插件、主题、字体和模板。
 
@@ -106,6 +111,16 @@ python -B setup/installers/install_xpkm.py --vault ../MyVault --init --install-o
 
 加上 `--with-examples` 可安装[官方示例](setup/examples/@example/)，以后随升级更新。`--without-examples` 跳过本次更新。官方配图放在 `@example/@attachments/`，个人练习放在 `@example/custom/`。详见[安装与更新](setup/guides/getting-started.md#选择排版与交互示例)。
 
+### 4. 从 GitHub 安装或更新指定组件
+
+解压最新版 `xpkm-setup-*.zip`，在 `xpkm-setup/` 目录运行。下面的命令只预览主题和插件的变更，去掉 `--dry-run` 才会写入。
+
+```bash
+python -B setup/installers/install_xpkm.py --github --components xpkm,xpkm-suite --vault ../MyVault --dry-run
+```
+
+把组件列表换成 `personal` 可更新主题、插件、引擎和配套工具。选 `all` 时还需指定独立的 `--demo-dir ../Demo`。首次接管旧库的方法见[安装与升级](setup/README.md)。
+
 ### 参与开发
 
 克隆仓库后可安装 Git 钩子，在合并或切换分支后自动重新组装 `demo/`。
@@ -127,9 +142,9 @@ python scripts/assemble_demo.py --check   # 校验 demo/ 与最新源码构建�
 
 向 `main` 推送或提交 PR 时，工作流会运行仓库校验、测试和示例库组装检查。根目录的 [`versions.ini`](versions.ini) 分别记录总包和各组件的版本。
 
-- 全量发布（如 `v1.0.1`）将示例库、主题、插件和引擎的四个 ZIP 及一份 SHA-256 校验文件放在同一个发布页。
-- 推送组件标签（如 `xpkm-suite/v1.0.1`），只发布该组件。
-- 在 [GitHub Actions](https://github.com/zhangyxXyz/Obsidian-XPKM/actions/workflows/release.yml) 手动选择多个组件时，`targets` 可填 `all` 或用逗号分隔的组件名，`mode` 可选 `check` 或 `publish`。
+- 全量发布（如 `v1.0.2`）把五个 ZIP 和一份 SHA-256 校验文件放在同一条 Release。
+- 推送组件标签（如 `xpkm-suite/v1.0.3`），只发布该组件。
+- 在 [GitHub Actions](https://github.com/zhangyxXyz/Obsidian-XPKM/actions/workflows/release.yml) 选择 `mode=publish` 和 `targets=xpkm-suite,xpkm-demo`，即可分别发布插件和 Demo。任选五项中的一到四项会分别发布，填 `all` 或选五项会合并发布。默认清理已被新版取代的 Release，保留最新全量包和 Git 标签。
 
 工作流先把产物上传到临时草稿，等所选构建全部通过并核对 SHA-256 后再发布。详见[发布指南](.agents/release-playbook.md)。
 

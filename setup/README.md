@@ -1,5 +1,46 @@
 # XPKM 配套工具
 
+## 用独立 Setup 从 GitHub 安装和更新
+
+从[全部发布](https://github.com/zhangyxXyz/Obsidian-XPKM/releases)下载版本最高的 `xpkm-setup-*.zip`，解压后进入 `xpkm-setup/`。需要 Python 3.10+，不需要克隆仓库。请保留包内的 `engine/`，它是安装器自带的运行环境。以下示例均为预演。先核对路径和冲突，再去掉 `--dry-run` 执行。
+
+```bash
+# 新建个人库，安装四个非 Demo 组件
+python -B setup/installers/install_xpkm.py --github --components personal --vault ../MyVault --init --dry-run
+
+# 只升级插件，或组合升级主题和插件
+python -B setup/installers/install_xpkm.py --github --components xpkm-suite --vault ../MyVault --dry-run
+python -B setup/installers/install_xpkm.py --github --components xpkm,xpkm-suite --vault ../MyVault --dry-run
+
+# 单独安装或更新 Demo
+python -B setup/installers/install_xpkm.py --github --components xpkm-demo --vault ../Demo --dry-run
+
+# 同时更新个人库和独立 Demo
+python -B setup/installers/install_xpkm.py --github --components all --vault ../MyVault --demo-dir ../Demo --dry-run
+```
+
+| 组件 ID | GitHub 模式写入的位置 |
+| --- | --- |
+| `xpkm` | `.obsidian/themes/XPKM/` 的主题文件和封面 |
+| `xpkm-suite` | `.obsidian/plugins/xpkm-suite/` 中的程序文件，保留 `data.json` |
+| `xpkm-engine` | `setup/tools/xpkm/` 下的 CLI、MCP 和核心代码 |
+| `xpkm-setup` | 库内安装器、私有运行环境、指南、技能和角色，补充缺少的模板、字体与 CSS 片段 |
+| `xpkm-demo` | 完整示例库，仅允许空目录或此前由 GitHub 模式安装的 Demo |
+
+用逗号组合任意组件。只选 Demo 时，`--vault` 指向独立示例库。与其他组件一起选时，`--demo-dir` 和 `--vault` 必须互不包含。手工解压的 Demo 没有安装记录，请先选空目录。安装不更改本机默认库、用户级技能或已有 Obsidian 启用列表。首次安装后，在 Obsidian 设置中手动选择主题、启用插件。
+
+PowerShell 可运行 `./setup/installers/install-xpkm.ps1 -GitHub -Components xpkm,xpkm-suite -VaultRoot ../MyVault -DryRun`，指定 Demo 用 `-DemoDir`。Bash 入口 `bash setup/installers/install-xpkm.sh` 接受相同的 Python 参数。更新 Setup 后，后续可以在目标库内运行新版入口，旧库可能使用 `setup/install_xpkm.py`。
+
+### 更新规则与恢复
+
+- Setup 查询正式发布，按每个 ZIP 自己的版本号比较单发包与全量包，拒绝降级。它只下载选中的 ZIP 和校验文件，先核验 SHA-256，再检查目标。匿名 API 限流时会尝试使用标准安装位置已登录的 GitHub CLI 查询列表，未登录可稍后重试。
+- 笔记、现有模板、插件设置、`@config/` 和 `@local/` 中的个人配置保留。遇到被本地改过的受管代码或主题 CSS，整批更新暂停。先对比并另存改动。旧版未登记的工具文件只有在明确指定 `--overwrite-tools` 后才会备份并替换。已有安装记录且已改动的代码仍会阻止写入。
+- `@local/backups/github-components.json` 记录已安装版本，`install-state.json` 记录文件校验值。替换前的副本与恢复清单在 `@local/backups/install-*/`。发生写入错误时安装器会尝试回滚。请保留这些记录并提前备份个人库。
+
+## 从源码或完整 Demo 离线安装
+
+以下使用本地资源。`--install-obsidian` 需要完整仓库或完整 Demo 中的主题与插件。独立 Setup 请使用上面的 `--github` 方式安装前端。
+
 在仓库根目录用 Python 3.10+ 试查 demo。无需安装 Obsidian、建库或启动模型服务。
 
 ```bash

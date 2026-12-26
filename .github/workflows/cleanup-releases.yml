@@ -6,11 +6,10 @@ on:
 
 permissions:
   contents: write
-  actions: write
 
 jobs:
   cleanup:
-    name: Retain current releases and prune stale drafts/artifacts
+    name: Retain the latest bundle and component releases
     if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -21,7 +20,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Delete orphaned temporary drafts and expired Actions artifacts
+      - name: Delete superseded stable releases and preserve tags
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/cleanup_releases.py

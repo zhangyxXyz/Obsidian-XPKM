@@ -42,6 +42,7 @@ def parse_release_tag(tag: str, available: list[str], versions: dict[str, str]) 
             "selected": list(available),
             "mode": "publish",
             "trigger_tag": tag,
+            "bundle": True,
             "include_demo": True,
             "bundle_version": ver,
         }
@@ -61,7 +62,8 @@ def parse_release_tag(tag: str, available: list[str], versions: dict[str, str]) 
             "selected": [comp_name],
             "mode": "publish",
             "trigger_tag": tag,
-            "include_demo": False,
+            "bundle": False,
+            "include_demo": comp_name == "xpkm-demo",
             "bundle_version": versions["bundle"],
         }
 
@@ -88,11 +90,14 @@ def make_plan(
         if resolved_mode not in {"check", "publish"}:
             raise ValueError("Mode must be 'check' or 'publish'")
         selected = parse_selection(selection, available)
+        if include_demo and "xpkm-demo" not in selected:
+            selected += parse_selection("xpkm-demo", available)
         return {
             "selected": selected,
             "mode": resolved_mode,
             "trigger_tag": "",
-            "include_demo": bool(include_demo) if resolved_mode == "publish" else False,
+            "bundle": set(selected) == set(available),
+            "include_demo": "xpkm-demo" in selected,
             "bundle_version": versions["bundle"],
         }
 
@@ -101,7 +106,8 @@ def make_plan(
         "selected": list(available),
         "mode": "check",
         "trigger_tag": "",
-        "include_demo": False,
+        "bundle": False,
+        "include_demo": "xpkm-demo" in available,
         "bundle_version": versions["bundle"],
     }
 

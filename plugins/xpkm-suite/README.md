@@ -152,7 +152,7 @@ Use `reading-capture` for an offline card or explicitly fetch public metadata by
 
 ### From Release / Built Artifacts
 
-1. Download `xpkm-suite-1.0.1.zip` from the [release page](https://github.com/zhangyxXyz/Obsidian-XPKM/releases/latest). Extract the included `xpkm-suite/` folder into your vault's `.obsidian/plugins/` directory. The following folder should directly contain `manifest.json`, `main.js` and `styles.css`.
+1. Download `xpkm-suite-*.zip` from the [release page](https://github.com/zhangyxXyz/Obsidian-XPKM/releases). Extract the included `xpkm-suite/` folder into your vault's `.obsidian/plugins/` directory. The following folder should directly contain `manifest.json`, `main.js` and `styles.css`.
    ```text
    <your-vault>/.obsidian/plugins/xpkm-suite/
    ```

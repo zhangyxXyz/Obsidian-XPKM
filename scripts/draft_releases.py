@@ -27,7 +27,7 @@ def gh_api(endpoint: str, method: str = "GET", payload: dict[str, Any] | None = 
     if payload is not None:
         cmd.extend(["--input", "-"])
         stdin_data = json.dumps(payload)
-    proc = subprocess.run(cmd, input=stdin_data, text=True, capture_output=True, check=True)
+    proc = subprocess.run(cmd, input=stdin_data, encoding="utf-8", capture_output=True, check=True)
     return json.loads(proc.stdout) if proc.stdout.strip() else None
 
 
@@ -35,7 +35,7 @@ def list_releases() -> list[dict[str, Any]]:
     repo = os.environ["GITHUB_REPOSITORY"]
     proc = subprocess.run(
         ["gh", "api", f"repos/{repo}/releases?per_page=100", "--paginate", "--jq", ".[]"],
-        text=True,
+        encoding="utf-8",
         capture_output=True,
         check=True,
     )
@@ -59,15 +59,23 @@ def release_title(name: str, version: str, catalog: dict[str, Any]) -> str:
     return f"{display} v{version}"
 
 
-def prepare(selected: list[str], include_demo: bool) -> None:
+def archive_prefix(name: str) -> str:
+    return {"xpkm-demo": "Obsidian-XPKM-demo-v", "xpkm": "xpkm-theme-"}.get(name, f"{name}-")
+
+
+def prepare(selected: list[str], include_bundle: bool) -> None:
     root = repo_root()
     catalog = load_catalog(root)
     versions = read_versions(root / "versions.ini", catalog)
     existing = {r["tag_name"]: r for r in list_releases()}
     sha = os.environ["GITHUB_SHA"]
 
+    if not selected or set(selected) - catalog.keys() or len(selected) != len(set(selected)):
+        raise ValueError("Invalid release component selection")
+    if include_bundle != (set(selected) == set(catalog)):
+        raise ValueError("Only a full selection can publish a bundle")
     targets = list(selected)
-    if include_demo:
+    if include_bundle:
         targets.append("bundle")
 
     drafts: dict[str, dict[str, Any]] = {}
@@ -92,12 +100,13 @@ def prepare(selected: list[str], include_demo: bool) -> None:
             if not rel.get("draft"):
                 raise RuntimeError(f"Cannot reuse published release {ttag}")
         else:
-            body = (
-                f"Automated release for **{title}**.\n\n"
-                f"- Target: `{name}`\n"
-                f"- Version: `{ver}` (from `versions.ini`)\n"
-                f"- Commit: `{sha}`\n"
+            packages = selected if name == "bundle" else [name]
+            body = "\n".join(
+                f"- {catalog[key]['display_name']} · `{archive_prefix(key)}{versions[key]}.zip`"
+                for key in packages
             )
+            body += (f"\n\n[Setup guide / 安装说明](https://github.com/{os.environ['GITHUB_REPOSITORY']}"
+                     f"/blob/{sha}/setup/README.md) · `{sha}`")
             rel = gh_api(
                 "releases",
                 "POST",
@@ -185,18 +194,23 @@ def verify_draft_assets(item: dict[str, Any], collect: Path | None = None) -> di
     return verified
 
 
+def verify_component(name: str, item: dict[str, Any], collect: Path | None = None) -> tuple[str, str]:
+    verified = verify_draft_assets(item, collect)
+    archive = f"{archive_prefix(name)}{item['version']}.zip"
+    if {f for f in verified if f.endswith(".zip")} != {archive}:
+        raise RuntimeError(f"Expected exactly one archive for {name}: {archive}")
+    return archive, verified[archive]
+
+
 def combine_drafts(drafts: dict[str, dict[str, Any]]) -> None:
     # Keep each component's archive. Raw theme and plugin assets share filenames.
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         expected = {}
         for name, item in drafts.items():
-            verified = verify_draft_assets(item, directory)
-            prefix = {"bundle": "Obsidian-XPKM-demo-v", "xpkm": "xpkm-theme-"}.get(name, f"{name}-")
-            archive = f"{prefix}{item['version']}.zip"
-            if {f for f in verified if f.endswith(".zip")} != {archive}:
-                raise RuntimeError(f"Expected exactly one archive for {name}: {archive}")
-            expected[archive] = verified[archive]
+            if name != "bundle":
+                archive, digest = verify_component(name, item, directory)
+                expected[archive] = digest
         upload("bundle", directory)
         if verify_draft_assets(drafts["bundle"]) != expected:
             raise RuntimeError("Merged release differs from verified component archives")
@@ -217,10 +231,10 @@ def retag_rebuild(drafts: dict[str, dict[str, Any]], previous: str, sha: str) ->
     refs = {f"refs/tags/{item['final_tag']}": item for item in drafts.values()}
     remote = subprocess.check_output(["git", "ls-remote", "--tags", "origin"], text=True)
     objects = {ref: oid for oid, ref in (line.split() for line in remote.splitlines())}
-    # Consolidated releases may have no separate component tags.
-    if "bundle" in drafts and set(drafts) == set(load_catalog()) | {"bundle"}:
+    # Component tags belong to independent releases, even when the versions match.
+    if "bundle" in drafts:
         bundle_ref = "refs/tags/" + drafts["bundle"]["final_tag"]
-        refs = {ref: item for ref, item in refs.items() if ref == bundle_ref or ref in objects}
+        refs = {bundle_ref: drafts["bundle"]}
     leases = []
     for ref in refs:
         if objects.get(ref + "^{}", objects.get(ref)) != previous:
@@ -238,22 +252,39 @@ def retag_rebuild(drafts: dict[str, dict[str, Any]], previous: str, sha: str) ->
 def finalize(drafts: dict[str, dict[str, Any]]) -> None:
     sha = os.environ["GITHUB_SHA"]
     previous = os.environ.get("REPUBLISH_FROM")
-    selected = drafts
     # 1. Verify every draft before publishing any of them (atomic all-or-nothing gate)
     components = {}
-    if "bundle" in drafts and set(drafts) == set(load_catalog()) | {"bundle"}:
+    catalog = set(load_catalog())
+    if not drafts or set(drafts) - (catalog | {"bundle"}):
+        raise ValueError("Unknown or missing release targets")
+    if ("bundle" in drafts) != (set(drafts) >= catalog):
+        raise ValueError("A bundle requires all registered components")
+    if "bundle" in drafts:
         combine_drafts(drafts)
         components = {name: item for name, item in drafts.items() if name != "bundle"}
         drafts = {"bundle": drafts["bundle"]}
     else:
         for name, item in drafts.items():
-            verify_draft_assets(item)
+            verify_component(name, item)
             print(f"Verified checksums for draft {name} ({item['temp_tag']})", flush=True)
 
     # 2. Ensure final tag exists and publish each draft independently
     existing = {r["tag_name"]: r for r in list_releases()}
     if previous:
-        retag_rebuild(selected, previous, sha)
+        retag_rebuild(drafts, previous, sha)
+    else:
+        for item in drafts.values():
+            tag = item["final_tag"]
+            if tag in existing:
+                raise ValueError(f"Release {tag} already exists. Bump the version or request a verified rebuild.")
+            for ref in gh_api(f"git/matching-refs/tags/{tag}") or []:
+                if ref["ref"] != f"refs/tags/{tag}":
+                    continue
+                obj = ref["object"]
+                if obj["type"] == "tag":
+                    obj = gh_api(f"git/tags/{obj['sha']}")["object"]
+                if obj["type"] != "commit" or obj["sha"] != sha:
+                    raise ValueError(f"Existing tag {tag} points to a different commit")
     for name, item in drafts.items():
         ftag = item["final_tag"]
         ttag = item["temp_tag"]
@@ -317,8 +348,8 @@ def main() -> None:
 
     if args.command == "prepare":
         selected = json.loads(os.environ["SELECTED_TARGETS"])
-        include_demo = os.environ.get("INCLUDE_DEMO", "false").lower() == "true"
-        prepare(selected, include_demo=include_demo)
+        include_bundle = os.environ.get("INCLUDE_BUNDLE", "false").lower() == "true"
+        prepare(selected, include_bundle=include_bundle)
     elif args.command == "upload":
         upload(args.target, args.directory)
     elif args.command == "finalize":
