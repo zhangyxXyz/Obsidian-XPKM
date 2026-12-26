@@ -64,7 +64,7 @@ flowchart TD
 | 分列或紧凑条目 | `cssclasses: [kanban]` 把顶层列表排成卡片，避免和 `moc-index` 混用。`cssclasses: [list2table]` 适合短条目 |
 | 连续短段落 | `cssclasses: [two-columns]` 或 `cssclasses: [three-columns]`。长代码和跨栏图表保留单栏 |
 | 查询结果卡片 | `cssclasses: [cards]` 或 `cssclasses: [zettelkasten]` 作用于 Dataview 表格。普通表格保持原样。Dataview 不遵循 XPKM 的 `blocked_paths`，受限内容优先写静态列表 |
-| 时间轴 | `cssclasses: [timeline]` 或 `cssclasses: [thino-timeline]` 配合 `[!thino]` 标时间。日记写入遵循[日记规则](diary.md) |
+| 日记与时间轴 | 每天一篇 `type: diary`，用 `#todo` 和 `#memo` 区分待办与速记，用 `[!summary]` 展示[每日总结](diary.md) |
 
 ## 核对样式和可读性
 
@@ -76,7 +76,7 @@ flowchart TD
 - `@example/03-typography-highlights-and-tables.md` 查高亮、代码和表格。
 - `@example/04-cssclasses-and-layouts.md` 查整页布局与横幅。
 - `@example/05-dataview-queries-and-cards.md` 查封面字段和查询。
-- `@example/06-legacy-diary-and-timeline.md` 查时间轴与日记。
+- `@example/06-diary-and-timeline.md` 查时间轴与日记。
 - `@example/07-drawio.md` 查可编辑插图与主题切换。
 
 交付前通读纯文本，核对步骤顺序、图的文字说明、相对链接和来源。能打开 Obsidian 时检查阅读视图和实时预览，在窄窗、深色与浅色下核对换行、遮挡和对比度。用文字标明状态，避免仅靠颜色、悬停或联网才能理解。说明实际验证过的视图和设备。

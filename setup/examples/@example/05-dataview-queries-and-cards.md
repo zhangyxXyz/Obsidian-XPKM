@@ -50,7 +50,7 @@ LIMIT 6
 
 ## 分区统计
 
-统计六个分区内的 Markdown 文档，包括日记与时间轴，排除目录页。
+统计六个分区内的 Markdown 文档，包括单日日记，排除目录页。
 
 ```dataviewjs
 const sections = ["infra", "study", "work", "life", "shared", "inbox"];

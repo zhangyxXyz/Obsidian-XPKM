@@ -38,10 +38,16 @@ test("timestamps alone never turn ordinary later records into tasks, even with n
     const doc = parse("## 随记\n- 09:00:00 #todo #a\n  - [ ] 一\n  - [ ] 二" + sep + "- 11:00:00\n  - [ ] 三");
     assert.deepEqual(doc.allTasks.map(t => t.cleanText), ["一", "二"]);
   }
-  const legacy = parse("## 💡 MEMO\n- 09:00 #todo\n  - [x] 任务\n- 11:00\n  - [ ] 旧复选框\n## 结束");
-  assert.equal(legacy.allMemos.length, 1);
-  assert.equal(legacy.allTasks.length, 1);
   assert.equal(parse("### 清单\n#todo\n- 任务\n#### 说明\n- 一般清单").allTasks.length, 1);
+});
+
+test("technical checklists under a notes heading stay outside both daily feeds", () => {
+  const notes = "## 笔记\n### API 清单\n- [ ] 参数\n  - [x] 类型\n### 代码检查\n- [ ] 接口";
+  for (const prefix of ["#todo\n- [x] 任务", "#memo\n- 速记", "## 💡 MEMO\n- [ ] 表单"]) {
+    const doc = parse(prefix + "\n" + notes);
+    assert.deepEqual(doc.allTasks.map(t => t.cleanText), prefix.startsWith("#todo") ? ["任务"] : []);
+    assert.deepEqual(doc.allMemos.map(m => m.bodyLines), prefix.startsWith("#memo") ? [["- 速记"]] : []);
+  }
 });
 
 test("memo actions guard stale source, keep notes and line endings and never convert twice", () => {

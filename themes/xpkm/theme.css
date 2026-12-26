@@ -1842,13 +1842,13 @@ body.xpkm-indent-two-em :is(.markdown-rendered > p, .markdown-rendered > div > p
 .markdown-source-view.mod-cm6 .cm-line:is(.HyperMD-header-1, .HyperMD-header-2, .HyperMD-header-3) { clear: both; }
 .markdown-rendered h1:not([data-type="xpkm-home-view"] *, .xpkm-home-root *, .xpkm-home *),
 .HyperMD-header-1,
-.markdown-source-view.cm-s-obsidian.mod-cm6:not(.timeline, .thino-timeline) .cm-header-1 {
+.markdown-source-view.cm-s-obsidian.mod-cm6:not(.timeline) .cm-header-1 {
  font-size: 1.5625em; font-weight: 750; line-height: 1.35; color: var(--xpkm-h1-text, var(--h1-color));
 }
 .markdown-rendered h1:not([data-type="xpkm-home-view"] *, .xpkm-home-root *, .xpkm-home *), .HyperMD-header-1 { margin: 1.15em 0 0.5em 0; }
 /* Default H1 Soft Bottom Left-to-Right Gradient Fade Line (no awkward top border under Properties!) */
-body:is(:not(.css-settings-manager), .xpkm-h1-bottom-fade):not(.xpkm-h1-top-rule) .markdown-rendered h1:not(.timeline *, .thino-timeline *, .hover-popover *, .modal *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *),
-body:is(:not(.css-settings-manager), .xpkm-h1-bottom-fade):not(.xpkm-h1-top-rule) .markdown-source-view.mod-cm6:not(.timeline, .thino-timeline) .cm-line.HyperMD-header-1 {
+body:is(:not(.css-settings-manager), .xpkm-h1-bottom-fade):not(.xpkm-h1-top-rule) .markdown-rendered h1:not(.timeline *, .hover-popover *, .modal *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *),
+body:is(:not(.css-settings-manager), .xpkm-h1-bottom-fade):not(.xpkm-h1-top-rule) .markdown-source-view.mod-cm6:not(.timeline) .cm-line.HyperMD-header-1 {
  --_harrow-top: 5px; --_hbadge-top: 23px;
  position: relative;
  border-top: none;
@@ -1867,14 +1867,14 @@ body:is(:not(.css-settings-manager), .xpkm-h1-bottom-fade):not(.xpkm-h1-top-rule
  }
 }
 body.theme-light:is(:not(.css-settings-manager), .xpkm-h1-bottom-fade):not(.xpkm-h1-top-rule) :is(
- .markdown-rendered h1:not(.timeline *, .thino-timeline *, .hover-popover *, .modal *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *),
- .markdown-source-view.mod-cm6:not(.timeline, .thino-timeline) .cm-line.HyperMD-header-1
+ .markdown-rendered h1:not(.timeline *, .hover-popover *, .modal *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *),
+ .markdown-source-view.mod-cm6:not(.timeline) .cm-line.HyperMD-header-1
 )::after {
  background: linear-gradient(90deg, rgba(35, 128, 71, 0.72) 0%, rgba(22, 124, 224, 0.34) 48%, rgba(22, 124, 224, 0.06) 82%, transparent 100%);
 }
 /* Opt-in MindNotes Blue Topaz H1: full-width top accent rule when explicitly enabled in Style Settings */
-body.xpkm-h1-top-rule .markdown-rendered h1:not(.timeline *, .thino-timeline *, .hover-popover *, .modal *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *),
-body.xpkm-h1-top-rule .markdown-source-view.mod-cm6:not(.timeline, .thino-timeline) .cm-line.HyperMD-header-1 {
+body.xpkm-h1-top-rule .markdown-rendered h1:not(.timeline *, .hover-popover *, .modal *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *),
+body.xpkm-h1-top-rule .markdown-source-view.mod-cm6:not(.timeline) .cm-line.HyperMD-header-1 {
  --_harrow-top: 14px; --_hbadge-top: 33px;
  border-top: 1.5px solid var(--h1-color); padding-top: 14px;
 }
@@ -1932,8 +1932,8 @@ body:is(:not(.css-settings-manager), .xpkm-clutter-free-headings) {
  }
  /* Vertically-stacked colored rounded [H1..H6] outline badge directly below blue ↓ arrow in left gutter (top: 21px > 18px arrow bottom -> 0.00px overlap!) */
  & :is(
-  .markdown-rendered :is(h1, h2, h3, h4, h5, h6):not(.timeline *, .thino-timeline *, .hover-popover *, .modal *, .markdown-embed *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *):hover,
-  .is-live-preview .cm-line.HyperMD-header:not(.cm-active, .timeline *, .thino-timeline *):hover
+  .markdown-rendered :is(h1, h2, h3, h4, h5, h6):not(.timeline *, .hover-popover *, .modal *, .markdown-embed *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *):hover,
+  .is-live-preview .cm-line.HyperMD-header:not(.cm-active, .timeline *):hover
  )::before {
   position: absolute; left: -26px; right: auto; top: var(--_hbadge-top, 21px); transform: none;
   font-family: var(--xpkm-font-sans); font-size: 10.5px; font-weight: 700; line-height: 1.2;
@@ -1941,18 +1941,18 @@ body:is(:not(.css-settings-manager), .xpkm-clutter-free-headings) {
   border: 1.2px solid currentColor; background-color: transparent;
   pointer-events: none; letter-spacing: 0; white-space: nowrap;
  }
- & .is-live-preview .cm-line.HyperMD-header-1:not(.cm-active, .timeline *, .thino-timeline *):hover::before { content: "H1"; color: var(--h1-color) !important; }
- & .is-live-preview .cm-line.HyperMD-header-2:not(.cm-active, .timeline *, .thino-timeline *):hover::before { content: "H2"; color: var(--h2-color); }
- & .is-live-preview .cm-line.HyperMD-header-3:not(.cm-active, .timeline *, .thino-timeline *):hover::before { content: "H3"; color: var(--h3-color); }
- & .is-live-preview .cm-line.HyperMD-header-4:not(.cm-active, .timeline *, .thino-timeline *):hover::before { content: "H4"; color: var(--h4-color); }
- & .is-live-preview .cm-line.HyperMD-header-5:not(.cm-active, .timeline *, .thino-timeline *):hover::before { content: "H5"; color: var(--h5-color); }
- & .is-live-preview .cm-line.HyperMD-header-6:not(.cm-active, .timeline *, .thino-timeline *):hover::before { content: "H6"; color: var(--h6-color); }
- & .markdown-rendered h1:not(.timeline *, .thino-timeline *, .hover-popover *, .modal *, .markdown-embed *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *):hover::before { content: "H1"; color: var(--h1-color) !important; }
- & .markdown-rendered h2:not(.timeline *, .thino-timeline *, .hover-popover *, .modal *, .markdown-embed *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *):hover::before { content: "H2"; }
- & .markdown-rendered h3:not(.timeline *, .thino-timeline *, .hover-popover *, .modal *, .markdown-embed *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *):hover::before { content: "H3"; }
- & .markdown-rendered h4:not(.timeline *, .thino-timeline *, .hover-popover *, .modal *, .markdown-embed *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *):hover::before { content: "H4"; }
- & .markdown-rendered h5:not(.timeline *, .thino-timeline *, .hover-popover *, .modal *, .markdown-embed *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *):hover::before { content: "H5"; }
- & .markdown-rendered h6:not(.timeline *, .thino-timeline *, .hover-popover *, .modal *, .markdown-embed *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *):hover::before { content: "H6"; }
+ & .is-live-preview .cm-line.HyperMD-header-1:not(.cm-active, .timeline *):hover::before { content: "H1"; color: var(--h1-color) !important; }
+ & .is-live-preview .cm-line.HyperMD-header-2:not(.cm-active, .timeline *):hover::before { content: "H2"; color: var(--h2-color); }
+ & .is-live-preview .cm-line.HyperMD-header-3:not(.cm-active, .timeline *):hover::before { content: "H3"; color: var(--h3-color); }
+ & .is-live-preview .cm-line.HyperMD-header-4:not(.cm-active, .timeline *):hover::before { content: "H4"; color: var(--h4-color); }
+ & .is-live-preview .cm-line.HyperMD-header-5:not(.cm-active, .timeline *):hover::before { content: "H5"; color: var(--h5-color); }
+ & .is-live-preview .cm-line.HyperMD-header-6:not(.cm-active, .timeline *):hover::before { content: "H6"; color: var(--h6-color); }
+ & .markdown-rendered h1:not(.timeline *, .hover-popover *, .modal *, .markdown-embed *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *):hover::before { content: "H1"; color: var(--h1-color) !important; }
+ & .markdown-rendered h2:not(.timeline *, .hover-popover *, .modal *, .markdown-embed *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *):hover::before { content: "H2"; }
+ & .markdown-rendered h3:not(.timeline *, .hover-popover *, .modal *, .markdown-embed *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *):hover::before { content: "H3"; }
+ & .markdown-rendered h4:not(.timeline *, .hover-popover *, .modal *, .markdown-embed *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *):hover::before { content: "H4"; }
+ & .markdown-rendered h5:not(.timeline *, .hover-popover *, .modal *, .markdown-embed *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *):hover::before { content: "H5"; }
+ & .markdown-rendered h6:not(.timeline *, .hover-popover *, .modal *, .markdown-embed *, .callout-content *, [data-type="xpkm-home-view"] *, [data-type="xpkm-todo-board"] *, .xpkm-home-root *, .xpkm-home *):hover::before { content: "H6"; }
  /* Inside callout-content / markdown-embed where negative left gutter clips, float [H1..H6] cleanly above heading (Blue Topaz L13967) */
  & .markdown-rendered :is(.markdown-embed, .callout-content) :is(h1, h2, h3, h4, h5, h6):not(.hover-popover *):hover::before {
   position: absolute; left: 0; top: -14px;
@@ -1970,8 +1970,8 @@ body:is(:not(.css-settings-manager), .xpkm-header-anim) .is-live-preview .cm-lin
  transition: padding-left 180ms ease;
  &.cm-active { padding-left: 4px; }
 }
-body.xpkm-h1-underline .markdown-rendered h1:not(.timeline *, .thino-timeline *, [data-type="xpkm-home-view"] *)::after,
-body.xpkm-h1-underline .markdown-source-view.is-live-preview:not(.timeline, .thino-timeline) .cm-line.HyperMD-header-1::after {
+body.xpkm-h1-underline .markdown-rendered h1:not(.timeline *, [data-type="xpkm-home-view"] *)::after,
+body.xpkm-h1-underline .markdown-source-view.is-live-preview:not(.timeline) .cm-line.HyperMD-header-1::after {
  content: ""; display: block; width: 5.8rem; max-width: 55%; height: 3px;
  margin-top: 0.24em; border-radius: var(--xpkm-radius-pill); pointer-events: none;
  background: linear-gradient(90deg,
@@ -2167,7 +2167,7 @@ body:is(:not(.css-settings-manager), .xpkm-rainbow-tags) {
   & .cm-hashtag.cm-tag-todo, & .cm-hashtag-begin:has(+ .cm-tag-todo) { background-color: var(--xpkm-tag-todo) !important; color: var(--xpkm-tag-todo-fg) !important; }
   & .cm-hashtag[data-xpkm-tag="工作日志"] { background-color: var(--xpkm-tag-worklog) !important; color: var(--xpkm-tag-worklog-fg) !important; }
  }
- & .timeline .cm-hashtag.cm-tag-, & .timeline .cm-hashtag-begin:has(+ .cm-tag-), & .thino-timeline .cm-hashtag.cm-tag-, & .thino-timeline .cm-hashtag-begin:has(+ .cm-tag-) {
+ & .timeline .cm-hashtag.cm-tag-, & .timeline .cm-hashtag-begin:has(+ .cm-tag-) {
   background-color: var(--xpkm-tag-worklog) !important; color: var(--xpkm-tag-worklog-fg) !important;
  }
  &.xpkm-tag-outline :is(a.tag, .cm-s-obsidian span.cm-hashtag) { background-color: transparent !important; }
@@ -2659,7 +2659,7 @@ body:is(:not(.css-settings-manager), .xpkm-connected-indent-hover) {
  }
 
  /* 2. Live Preview Multi-Step Rounded ╰── Staircase across Depths 1..7 on BOTH :hover AND active cursor .cm-active (0bb817f9.jpg 1:1) */
- & .markdown-source-view.cm-s-obsidian.mod-cm6.is-live-preview:not(.kanban, .timeline, .thino-timeline) {
+ & .markdown-source-view.cm-s-obsidian.mod-cm6.is-live-preview:not(.kanban, .timeline) {
   & .HyperMD-list-line:not(.HyperMD-codeblock) { position: relative; }
   /* A. Mouse :hover staircase */
   & .HyperMD-list-line-1:not(:has(~ .HyperMD-list-line-1 ~ .HyperMD-list-line:hover)):has(~ :is(.HyperMD-list-line-2, .HyperMD-list-line-3, .HyperMD-list-line-4, .HyperMD-list-line-5, .HyperMD-list-line-6, .HyperMD-list-line-7, .HyperMD-list-line-8):hover)::after,
@@ -2876,9 +2876,9 @@ body.css-settings-manager:not(.xpkm-checked-strike) :is(li.task-list-item[data-t
 
 /* --- 9. Daily Timestamped Timeline (.timeline + [!timeline]) & Daily Summary ([!summary]) — Continuous Rendered Spine (#132.6, #158) --- */
 .workspace-leaf-content > .view-content, .workspace-leaf-content .internal-embed.markdown-embed { container: xpkm-note / inline-size; }
-.markdown-preview-view:is(.timeline, .thino-timeline) .el-h1 { position: relative; }
-.markdown-preview-view:is(.timeline, .thino-timeline) h1,
-.markdown-source-view:is(.timeline, .thino-timeline) :is(.HyperMD-header-1, .HyperMD-header-1 .cm-header-1) {
+.markdown-preview-view:is(.timeline) .el-h1 { position: relative; }
+.markdown-preview-view:is(.timeline) h1,
+.markdown-source-view:is(.timeline) :is(.HyperMD-header-1, .HyperMD-header-1 .cm-header-1) {
  position: relative; color: var(--xpkm-date-h1-fg) !important;
  font-family: var(--xpkm-font-sans); font-size: 1.44rem; font-weight: 750;
  letter-spacing: -0.01em; background: transparent !important; border: none !important;
@@ -2900,12 +2900,12 @@ body.css-settings-manager:not(.xpkm-checked-strike) :is(li.task-list-item[data-t
  background-color: transparent !important; box-shadow: none !important;
  padding: 2px 4px; transition: box-shadow 120ms ease, background-color 120ms ease;
 }
-.markdown-source-view.mod-cm6:not(.timeline, .thino-timeline) .cm-embed-block.cm-callout:hover {
+.markdown-source-view.mod-cm6:not(.timeline) .cm-embed-block.cm-callout:hover {
  border: none !important;
  background-color: rgba(148, 175, 209, 0.035) !important;
  box-shadow: inset 0 0 0 1px rgba(148, 175, 209, 0.34) !important;
 }
-body.theme-light .markdown-source-view.mod-cm6:not(.timeline, .thino-timeline) .cm-embed-block.cm-callout:hover {
+body.theme-light .markdown-source-view.mod-cm6:not(.timeline) .cm-embed-block.cm-callout:hover {
  border: none !important;
  background-color: rgba(22, 124, 224, 0.035) !important;
  box-shadow: inset 0 0 0 1px rgba(22, 124, 224, 0.28) !important;
@@ -2915,8 +2915,7 @@ body:is(:not(.css-settings-manager), .xpkm-timeline) {
  --_tl-spine-c: color-mix(in srgb, var(--xpkm-timeline-accent) 62%, var(--xpkm-bg-canvas));
 
  & :is(
-  :is(.markdown-preview-view, .markdown-source-view):is(.timeline, .thino-timeline) .callout:is([data-callout~="timeline"], [data-callout~="thino"]),
-  .callout[data-callout~="thino"]
+  :is(.markdown-preview-view, .markdown-source-view):is(.timeline) .callout:is([data-callout~="timeline"])
  ) {
   --callout-color: var(--xpkm-accent-rgb); --callout-icon: lucide-clock-3;
   display: grid; grid-template-columns: var(--xpkm-timeline-col-width) minmax(0, 1fr);
@@ -2950,17 +2949,16 @@ body:is(:not(.css-settings-manager), .xpkm-timeline) {
   }
  }
  &.theme-light :is(
-  :is(.markdown-preview-view, .markdown-source-view):is(.timeline, .thino-timeline) .callout:is([data-callout~="timeline"], [data-callout~="thino"]),
-  .callout[data-callout~="thino"]
+  :is(.markdown-preview-view, .markdown-source-view):is(.timeline) .callout:is([data-callout~="timeline"])
  ) > .callout-content {
   background-color: rgba(var(--xpkm-accent-rgb), 0.04) !important;
  }
  /* Place [!summary] 1.15rem to the right of the continuous 3px soft-blue timeline spine with its own left label, circular ✨ node, and vertical spine (works standalone & chained!) */
  & :is(
-  .markdown-preview-view:is(.timeline, .thino-timeline) > .markdown-preview-sizer > div > .callout[data-callout="summary"],
-  .markdown-preview-view:is(.timeline, .thino-timeline) > .markdown-preview-sizer > .callout[data-callout="summary"],
-  .markdown-source-view:is(.timeline, .thino-timeline) .cm-content > .cm-embed-block.cm-callout > .markdown-rendered > .callout[data-callout="summary"],
-  .markdown-source-view:is(.timeline, .thino-timeline) .cm-content > .cm-embed-block.cm-callout > .callout[data-callout="summary"]
+  .markdown-preview-view:is(.timeline) > .markdown-preview-sizer > div > .callout[data-callout="summary"],
+  .markdown-preview-view:is(.timeline) > .markdown-preview-sizer > .callout[data-callout="summary"],
+  .markdown-source-view:is(.timeline) .cm-content > .cm-embed-block.cm-callout > .markdown-rendered > .callout[data-callout="summary"],
+  .markdown-source-view:is(.timeline) .cm-content > .cm-embed-block.cm-callout > .callout[data-callout="summary"]
  ) {
   margin-inline-start: var(--_tl-sum-ml, calc(var(--_tl-spine-x) + 1.15rem)) !important;
   &::before {
@@ -2988,14 +2986,14 @@ body:is(:not(.css-settings-manager), .xpkm-timeline) {
  }
 
  /* Connect adjacent timeline entries only. A normal callout or paragraph ends the run. */
- & .markdown-preview-view:is(.timeline, .thino-timeline) > .markdown-preview-sizer {
-  & > :is(.el-callout, .el-div):has(> .callout:is([data-callout~="timeline"], [data-callout~="thino"], [data-callout="summary"])) {
+ & .markdown-preview-view:is(.timeline) > .markdown-preview-sizer {
+  & > :is(.el-callout, .el-div):has(> .callout:is([data-callout~="timeline"], [data-callout="summary"])) {
    position: relative; overflow: visible;
   }
-  & > :is(.el-callout, .el-div):has(> .callout:is([data-callout~="timeline"], [data-callout~="thino"], [data-callout="summary"])),
-  & > .callout:is([data-callout~="timeline"], [data-callout~="thino"], [data-callout="summary"]) {
-   & + :is(.el-callout, .el-div):has(> .callout:is([data-callout~="timeline"], [data-callout~="thino"], [data-callout="summary"]))::before,
-   & + .callout:is([data-callout~="timeline"], [data-callout~="thino"])::before {
+  & > :is(.el-callout, .el-div):has(> .callout:is([data-callout~="timeline"], [data-callout="summary"])),
+  & > .callout:is([data-callout~="timeline"], [data-callout="summary"]) {
+   & + :is(.el-callout, .el-div):has(> .callout:is([data-callout~="timeline"], [data-callout="summary"]))::before,
+   & + .callout:is([data-callout~="timeline"])::before {
     content: ""; position: absolute; left: var(--_tl-spine-x); top: -1.45rem; height: 1.55rem;
     width: 3px; background-color: var(--_tl-spine-c); pointer-events: none; z-index: 1;
    }
@@ -3003,8 +3001,8 @@ body:is(:not(.css-settings-manager), .xpkm-timeline) {
    & + :is(.el-callout, .el-div):has(> .callout[data-callout="summary"])::before {
     top: -1.45rem; bottom: -1.2rem; height: auto;
    }
-   & + .el-h1:has(+ :is(.el-callout, .el-div) > .callout:is([data-callout~="timeline"], [data-callout~="thino"], [data-callout="summary"]))::after,
-   & + .el-h1:has(+ .callout:is([data-callout~="timeline"], [data-callout~="thino"], [data-callout="summary"]))::after {
+   & + .el-h1:has(+ :is(.el-callout, .el-div) > .callout:is([data-callout~="timeline"], [data-callout="summary"]))::after,
+   & + .el-h1:has(+ .callout:is([data-callout~="timeline"], [data-callout="summary"]))::after {
     content: ""; position: absolute; left: var(--_tl-spine-x); top: -1.45rem; bottom: -1.65rem;
     width: 3px; background-color: var(--_tl-spine-c); pointer-events: none; z-index: 1;
    }
@@ -3013,8 +3011,8 @@ body:is(:not(.css-settings-manager), .xpkm-timeline) {
 
  /* 2. Live Preview Continuous Spine across rendered .cm-embed-block.cm-callout ONLY — auto-cancelled on raw-editing .HyperMD-quote!
     Uses ::before on .cm-line so .HyperMD-header-1::after keeps its blue H1 underline (#165.1.1)! */
- & .markdown-source-view.mod-cm6.is-live-preview:is(.timeline, .thino-timeline) .cm-content {
-  & > .cm-embed-block.cm-callout:has(.callout:is([data-callout~="timeline"], [data-callout~="thino"], [data-callout="summary"])) {
+ & .markdown-source-view.mod-cm6.is-live-preview:is(.timeline) .cm-content {
+  & > .cm-embed-block.cm-callout:has(.callout:is([data-callout~="timeline"], [data-callout="summary"])) {
    display: flow-root; position: relative; padding: 0 !important; margin: 0 !important;
    border: none !important; overflow: visible !important;
   }
@@ -3035,8 +3033,8 @@ body:is(:not(.css-settings-manager), .xpkm-timeline) {
   }
   /* CodeMirror represents empty lines with a single BR. Never draw across prose,
      code, ordinary callouts or the introductory section of a mixed diary page. */
-  & > .cm-embed-block.cm-callout:has(.callout:is([data-callout~="timeline"], [data-callout~="thino"], [data-callout="summary"]))
-    ~ .cm-line:not(.HyperMD-quote, .HyperMD-callout, .HyperMD-codeblock):has(~ .cm-embed-block.cm-callout .callout:is([data-callout~="timeline"], [data-callout~="thino"], [data-callout="summary"])) {
+  & > .cm-embed-block.cm-callout:has(.callout:is([data-callout~="timeline"], [data-callout="summary"]))
+    ~ .cm-line:not(.HyperMD-quote, .HyperMD-callout, .HyperMD-codeblock):has(~ .cm-embed-block.cm-callout .callout:is([data-callout~="timeline"], [data-callout="summary"])) {
    &:empty, &:has(> br:only-child), &.HyperMD-header-1 {
     position: relative;
     &::before {
@@ -3053,7 +3051,7 @@ body:is(:not(.css-settings-manager), .xpkm-timeline) {
   & :is(.el-callout, .el-div, .callout, .el-h1)::before,
   & :is(.el-callout, .el-div, .callout, .el-h1)::after { display: none !important; }
   & .callout[data-callout="summary"] > .callout-title > .callout-icon { position: static !important; transform: none !important; margin-right: 0.35rem; }
-  & :is(:is(.timeline, .thino-timeline) .callout:is([data-callout~="timeline"], [data-callout~="thino"]), .callout[data-callout~="thino"]) {
+  & :is(:is(.timeline) .callout:is([data-callout~="timeline"])) {
    grid-template-columns: minmax(0, 1fr); row-gap: 0.25rem;
    & > .callout-title {
     grid-column: 1; justify-content: flex-start; text-align: left; padding: 0.25rem 0 0 0.75rem !important;
@@ -3064,9 +3062,8 @@ body:is(:not(.css-settings-manager), .xpkm-timeline) {
  }
 }
 body:is(:not(.css-settings-manager), .xpkm-timeline-meta-mute) :is(
- .markdown-source-view.is-live-preview:is(.timeline, .thino-timeline) .cm-line.HyperMD-quote:not(.cm-active) span.cm-comment,
- .markdown-source-view.is-live-preview .cm-line:not(.cm-active) [data-xpkm-timeline-meta],
- .markdown-source-view.is-live-preview .cm-line:not(.cm-active) [data-xpkm-thino-meta]
+ .markdown-source-view.is-live-preview:is(.timeline) .cm-line.HyperMD-quote:not(.cm-active) span.cm-comment,
+ .markdown-source-view.is-live-preview .cm-line:not(.cm-active) [data-xpkm-timeline-meta]
 ) { opacity: 0.34; }
 
 @media (max-width: 719.98px) {
@@ -3075,16 +3072,15 @@ body:is(:not(.css-settings-manager), .xpkm-timeline-meta-mute) :is(
  .markdown-preview-view, .markdown-source-view.mod-cm6 .cm-scroller { padding-inline: 14px !important; }
  body:is(:not(.css-settings-manager), .xpkm-timeline) {
   --_tl-sum-ml: 0.4rem;
-  & .markdown-preview-view:is(.timeline, .thino-timeline) > .markdown-preview-sizer > *::before,
-  & .markdown-preview-view:is(.timeline, .thino-timeline) > .markdown-preview-sizer > *::after,
-  & .markdown-source-view:is(.timeline, .thino-timeline) .cm-content > *::before,
-  & .markdown-source-view:is(.timeline, .thino-timeline) .cm-content > *::after,
+  & .markdown-preview-view:is(.timeline) > .markdown-preview-sizer > *::before,
+  & .markdown-preview-view:is(.timeline) > .markdown-preview-sizer > *::after,
+  & .markdown-source-view:is(.timeline) .cm-content > *::before,
+  & .markdown-source-view:is(.timeline) .cm-content > *::after,
   & .callout[data-callout="summary"]::before,
   & .callout[data-callout="summary"]::after { display: none !important; }
   & .callout[data-callout="summary"] > .callout-title > .callout-icon { position: static !important; transform: none !important; margin-right: 0.35rem; }
   & :is(
-   :is(.markdown-preview-view, .markdown-source-view):is(.timeline, .thino-timeline) .callout:is([data-callout~="timeline"], [data-callout~="thino"]),
-   .callout[data-callout~="thino"]
+   :is(.markdown-preview-view, .markdown-source-view):is(.timeline) .callout:is([data-callout~="timeline"])
   ) {
    grid-template-columns: minmax(0, 1fr); row-gap: 0.25rem;
    & > .callout-title {
@@ -3097,17 +3093,16 @@ body:is(:not(.css-settings-manager), .xpkm-timeline-meta-mute) :is(
 }
 @container xpkm-note (max-width: 719.98px) {
  body:is(:not(.css-settings-manager), .xpkm-timeline) {
-  & :is(.markdown-preview-view, .markdown-source-view):is(.timeline, .thino-timeline) { --_tl-sum-ml: 0.4rem; }
-  & .markdown-preview-view:is(.timeline, .thino-timeline) > .markdown-preview-sizer > *::before,
-  & .markdown-preview-view:is(.timeline, .thino-timeline) > .markdown-preview-sizer > *::after,
-  & .markdown-source-view:is(.timeline, .thino-timeline) .cm-content > *::before,
-  & .markdown-source-view:is(.timeline, .thino-timeline) .cm-content > *::after,
+  & :is(.markdown-preview-view, .markdown-source-view):is(.timeline) { --_tl-sum-ml: 0.4rem; }
+  & .markdown-preview-view:is(.timeline) > .markdown-preview-sizer > *::before,
+  & .markdown-preview-view:is(.timeline) > .markdown-preview-sizer > *::after,
+  & .markdown-source-view:is(.timeline) .cm-content > *::before,
+  & .markdown-source-view:is(.timeline) .cm-content > *::after,
   & .callout[data-callout="summary"]::before,
   & .callout[data-callout="summary"]::after { display: none !important; }
   & .callout[data-callout="summary"] > .callout-title > .callout-icon { position: static !important; transform: none !important; margin-right: 0.35rem; }
   & :is(
-   :is(.markdown-preview-view, .markdown-source-view):is(.timeline, .thino-timeline) .callout:is([data-callout~="timeline"], [data-callout~="thino"]),
-   .callout[data-callout~="thino"]
+   :is(.markdown-preview-view, .markdown-source-view):is(.timeline) .callout:is([data-callout~="timeline"])
   ) {
    grid-template-columns: minmax(0, 1fr); row-gap: 0.25rem;
    & > .callout-title {
@@ -3223,7 +3218,7 @@ body.theme-light .xpkm-ad-flex {
 
 /* Cornell Note / Historical 2-Column [!timeline] / [!cornell] (0 implicit empty rows, ::before divider, #158.1) */
 .callout[data-callout~="cornell"],
-.callout[data-callout~="timeline"]:has(> .callout-content > blockquote):not(.timeline *, .thino-timeline *) {
+.callout[data-callout~="timeline"]:has(> .callout-content > blockquote):not(.timeline *) {
  --callout-color: var(--xpkm-timeline-accent-rgb); --callout-icon: lucide-git-commit-vertical;
  --_cornell-col: clamp(124px, 27%, 190px);
  background-color: var(--xpkm-surface-1) !important;
@@ -3518,7 +3513,7 @@ body.theme-light .xpkm-ad-flex {
   float: none !important; width: 100% !important; margin-inline: 0 !important;
  }
  .callout[data-callout~="cornell"] > .callout-content,
- .callout[data-callout~="timeline"]:has(> .callout-content > blockquote):not(.timeline *, .thino-timeline *) > .callout-content {
+ .callout[data-callout~="timeline"]:has(> .callout-content > blockquote):not(.timeline *) > .callout-content {
   grid-template-columns: minmax(0, 1fr);
   &::before, & > :is(hr, .el-hr) { display: none !important; }
   & > blockquote, & > :not(blockquote, hr, .el-hr) { grid-column: 1; }

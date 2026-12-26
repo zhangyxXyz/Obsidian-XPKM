@@ -1,21 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import {
   TimelineStoreService,
   applyQuickAddTask,
-  applyRolloverUnfinished,
   applyTaskStatusTransition,
   applyTaskTextEdit,
   applyUpsertDailySummary,
-  buildMergedArchiveContent,
+  mergeAndSortTimelineDocuments,
   buildWeeklyReportDraft,
   parseTimelineDocument,
-  planYearlyArchive,
-  pruneVerifiedArchivedSections,
   renderDiaryTemplateVariables,
   resolveTrackScanPaths,
-  verifyPersistedArchiveSections,
 } from "../src/services/timeline-store.ts";
 import { assertVaultRealpathBoundary, clearRealpathBoundaryCache } from "../src/services/font-loader.ts";
 import {
@@ -23,36 +18,31 @@ import {
   insertComposerTimestampSnippet,
   matchesSelectedTags,
 } from "../src/utils/module-logic.ts";
-import { normalizeTodoTracks } from "../src/types.ts";
 
-const SAMPLE_TIMELINE = [
+const DAY_PATH = "work/diary/2026-12/2026-12-22.md";
+const SAMPLE_DIARY = [
   "---",
-  "type: timeline",
-  "cssclasses: thino-timeline",
+  "type: diary",
   "---",
   "",
   "# 2026-12-22",
-  "> [!thino] 2026/12/22 10:20:00 %% [id::aaaa1111bbbb2222] [thinoType::TODO] %%",
-  "> #todo #工作日志",
-  "> - [ ] 父任务：重构渲染管线",
-  ">\t- [ ] 子任务 A：提取材质缓存",
-  ">\t- [x] 子任务 B：清理旧 Shader ✅ 2026-12-22",
-  "> - [x] 已完成独立任务 ✅ 2026-12-22",
   "",
-  "# 2025-11-18",
-  "> [!thino] 2025/11/18 17:20:44 %% [id::8b796d3d80cd7e01] [thinoType::JOURNAL] %%",
-  "> #todo #工作日志",
-  "> - [x] 声纹优化显示优化",
-  "> \t- [x] 同时显示的声纹数量限制",
-  "> \t- [x] 暴露到视野或者被音叉扫描的不需要显示声纹",
+  "## 📋 待办清单",
+  "",
+  "#todo",
+  "",
+  "2026-12-22 10:20:00 #工作日志",
+  "- [ ] 父任务：重构渲染管线",
+  "\t- [ ] 子任务 A：提取材质缓存",
+  "\t- [x] 子任务 B：清理旧 Shader ✅ 2026-12-22",
+  "- [x] 已完成独立任务 ✅ 2026-12-22",
   "",
 ].join("\r\n");
 
 test("parseTimelineDocument builds indented subtask tree and preserves CRLF", () => {
-  const doc = parseTimelineDocument(SAMPLE_TIMELINE, "work/todo-timeline.md");
+  const doc = parseTimelineDocument(SAMPLE_DIARY, DAY_PATH);
   assert.equal(doc.eol, "\r\n");
-  assert.equal(doc.hasTimelineType, true);
-  assert.equal(doc.days.length, 2);
+  assert.equal(doc.days.length, 1);
 
   const day1 = doc.days[0];
   assert.equal(day1.date, "2026-12-22");
@@ -64,19 +54,19 @@ test("parseTimelineDocument builds indented subtask tree and preserves CRLF", ()
   assert.deepEqual(day1.rootTasks[0].tags, ["#todo", "#工作日志"]);
 });
 
-test("applyTaskStatusTransition relocates shifted lines via blockId + fingerprint and carries subtasks", () => {
-  const initialDoc = parseTimelineDocument(SAMPLE_TIMELINE, "work/todo-timeline.md");
+test("shifted task lines relocate by timestamp, ancestor chain and fingerprint", () => {
+  const initialDoc = parseTimelineDocument(SAMPLE_DIARY, DAY_PATH);
   const parentTask = initialDoc.days[0].rootTasks[0];
 
   // Simulate external concurrent edit inserting 3 new lines right above the block!
-  const shiftedContent = SAMPLE_TIMELINE.replace(
+  const shiftedContent = SAMPLE_DIARY.replace(
     "# 2026-12-22\r\n",
     "# 2026-12-22\r\n> [!summary] 临时插入行 1\r\n> 临时插入行 2\r\n\r\n",
   );
 
   const res = applyTaskStatusTransition(
     shiftedContent,
-    "work/todo-timeline.md",
+    DAY_PATH,
     parentTask.locator,
     "x",
     "2026-12-23",
@@ -85,7 +75,7 @@ test("applyTaskStatusTransition relocates shifted lines via blockId + fingerprin
   assert.equal(res.mutated, true);
   assert.ok(res.content.includes("\r\n"), "Must preserve original CRLF line endings");
 
-  const afterDoc = parseTimelineDocument(res.content, "work/todo-timeline.md");
+  const afterDoc = parseTimelineDocument(res.content, DAY_PATH);
   const updatedParent = afterDoc.days[0].rootTasks[0];
   assert.equal(updatedParent.status, "done");
   assert.equal(updatedParent.completedDate, "2026-12-23");
@@ -96,13 +86,13 @@ test("applyTaskStatusTransition relocates shifted lines via blockId + fingerprin
 });
 
 test("applyTaskStatusTransition aborts safely on ambiguous or modified task fingerprint", () => {
-  const initialDoc = parseTimelineDocument(SAMPLE_TIMELINE, "work/todo-timeline.md");
+  const initialDoc = parseTimelineDocument(SAMPLE_DIARY, DAY_PATH);
   const parentTask = initialDoc.days[0].rootTasks[0];
 
-  const externallyRenamed = SAMPLE_TIMELINE.replace("父任务：重构渲染管线", "父任务：已被别人改名");
+  const externallyRenamed = SAMPLE_DIARY.replace("父任务：重构渲染管线", "父任务：已被别人改名");
   const res = applyTaskStatusTransition(
     externallyRenamed,
-    "work/todo-timeline.md",
+    DAY_PATH,
     parentTask.locator,
     "x",
     "2026-12-23",
@@ -112,47 +102,24 @@ test("applyTaskStatusTransition aborts safely on ambiguous or modified task fing
   assert.equal(res.content, externallyRenamed);
 });
 
-test("applyRolloverUnfinished carries parent + indented subtask hierarchy together into today", () => {
-  const res = applyRolloverUnfinished(
-    SAMPLE_TIMELINE,
-    "work/todo-timeline.md",
-    "2026-12-23",
-  );
-  assert.equal(res.mutated, true);
-  assert.equal(res.movedCount, 1);
-  assert.match(res.content, /> \[!timeline\] \d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2} %% \[id::[0-9a-f]{16}\] \[type::TODO\] %%/);
-
-  const afterDoc = parseTimelineDocument(res.content, "work/todo-timeline.md");
-  const today = afterDoc.days.find((d) => d.date === "2026-12-23");
-  assert.ok(today, "Today section created");
-  assert.equal(today.rootTasks.length, 1);
-  assert.equal(today.rootTasks[0].cleanText, "父任务：重构渲染管线");
-  assert.equal(today.rootTasks[0].children.length, 2, "Indented child subtasks carried intact");
-
-  const prevDay = afterDoc.days.find((d) => d.date === "2026-12-22");
-  assert.ok(prevDay);
-  assert.equal(prevDay.rootTasks.length, 1);
-  assert.equal(prevDay.rootTasks[0].cleanText, "已完成独立任务");
-});
-
-test("applyQuickAddTask, applyTaskTextEdit, applyUpsertDailySummary, and planYearlyArchive work end-to-end", () => {
+test("daily entries support quick add, editing and a guarded summary update", () => {
   const added = applyQuickAddTask(
-    SAMPLE_TIMELINE,
+    "",
     "2026-12-23",
     "新任务：验证精排引擎\n\t子任务：检查 d3-nano criteria",
     { marker: "/" },
   );
   assert.equal(added.mutated, true);
-  assert.match(added.content, /> \[!timeline\] \d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2} %% \[id::[0-9a-f]{16}\] \[type::TODO\] %%/);
-
-  const doc1 = parseTimelineDocument(added.content, "work/todo-timeline.md");
+  assert.match(added.content, /## 📋 待办清单\n\n#todo/);
+  const nextDay = "work/diary/2026-12/2026-12-23.md";
+  const doc1 = parseTimelineDocument(added.content, nextDay);
   const addedRoot = doc1.days[0].rootTasks[0];
   assert.equal(addedRoot.status, "doing");
   assert.equal(addedRoot.children.length, 1);
 
   const edited = applyTaskTextEdit(
     added.content,
-    "work/todo-timeline.md",
+    nextDay,
     addedRoot.locator,
     "新任务：验证混合精排引擎 (已更新)",
   );
@@ -165,122 +132,83 @@ test("applyQuickAddTask, applyTaskTextEdit, applyUpsertDailySummary, and planYea
     ["**今日完成**：完成核心单测", "**明日计划**：联调 UI"],
   );
   assert.equal(withSummary.mutated, true);
-  const docWithSummary = parseTimelineDocument(withSummary.content, "work/todo-timeline.md");
+  const docWithSummary = parseTimelineDocument(withSummary.content, nextDay);
   assert.equal(docWithSummary.days[0].summaries.length, 1);
-
-  // Yearly archive: move 2025 out of active 2026 timeline
-  const plan = planYearlyArchive(withSummary.content, "work/todo-timeline.md", 2026);
-  assert.equal(plan.movedSectionCount, 1);
-  assert.equal(plan.archives.length, 1);
-  assert.equal(plan.archives[0].year, 2025);
-  assert.equal(plan.archives[0].archivePath, "work/archive/todo-2025.md");
-  assert.ok(!plan.remainingActiveContent.includes("# 2025-11-18"));
-
-  const mergedArchive = buildMergedArchiveContent(null, plan.archives[0], "2026-12-23", "\r\n");
-  assert.ok(mergedArchive.includes("type: timeline"));
-  assert.ok(mergedArchive.includes("cssclasses: [timeline]"));
-  assert.ok(mergedArchive.includes("# 2025-11-18"));
+  const stale = applyUpsertDailySummary(withSummary.content, "2026-12-23", ["覆盖"], nextDay, "旧的预期总结文本");
+  assert.equal(stale.mutated, false);
+  assert.equal(stale.content, withSummary.content);
+  assert.equal(stale.reason, "fingerprint-mismatch");
+  assert.equal(applyQuickAddTask(SAMPLE_DIARY, "2026-12-23", "错日", { filePath: DAY_PATH }).mutated, false);
+  assert.equal(applyUpsertDailySummary("原文", "2026-12-23", ["错写"], "work/guide.md").mutated, false);
 });
 
-function checkLegacyTimeline(raw: string) {
-  const doc = parseTimelineDocument(raw, "Diary/timeline.thino.md");
-
-  assert.equal(doc.days.length, 22, "Should parse all 22 date sections");
-  const totalThinoBlocks = doc.days.reduce((acc, d) => acc + d.thinoBlocks.length, 0);
-  assert.equal(totalThinoBlocks, 25, "Should parse all 25 [!thino] JOURNAL blocks");
-  const indentedSubtasks = doc.allTasks.filter((task) => task.depth > 0);
-  assert.equal(indentedSubtasks.length, 4, "Should parse all 4 Tab-indented subtasks");
-  return doc;
-}
-
-// Synthetic entries preserve the legacy layout without requiring a private vault.
-test("legacy Thino journals retain dates, block boundaries and tab-indented child tasks", () => {
-  const sample = fs.readFileSync(new URL("./fixtures/legacy-timeline.thino.md", import.meta.url), "utf8");
-  for (const eol of ["\n", "\r\n"]) {
-    const doc = checkLegacyTimeline(sample.replace(/\r?\n/g, eol));
-    assert.equal(doc.eol, eol);
-    const blocks = doc.days.flatMap(day => day.thinoBlocks);
-    assert.ok(blocks.every(b => b.calloutType === "thino" && b.thinoType === "JOURNAL"));
-    assert.equal(new Set(blocks.map(b => b.blockId)).size, 25);
-    assert.deepEqual(doc.days.filter(d => d.thinoBlocks.length === 2).map(d => d.date),
-      ["2024-12-21", "2024-12-12", "2024-12-01"]);
-    assert.equal(doc.allRootTasks.length, 25);
-    assert.deepEqual(doc.days[0].rootTasks[0].children.map(task => task.status), ["done", "todo"]);
-    assert.deepEqual(doc.days.at(-1)?.rootTasks.map(task => task.children.length), [0, 2]);
-  }
+test("weekly draft uses ISO week years across two daily files", () => {
+  const doc = mergeAndSortTimelineDocuments([
+    parseTimelineDocument("#todo\n- [ ] 2026-W01 跨年周任务", "work/diary/2025-12/2025-12-31.md"),
+    parseTimelineDocument("#todo\n- [ ] 去年第1周任务", "work/diary/2025-01/2025-01-01.md"),
+  ], "work/diary");
+  const weekDraft = buildWeeklyReportDraft(doc, 2026, 1);
+  assert.ok(weekDraft.includes("2026-W01 跨年周任务"));
+  assert.ok(!weekDraft.includes("去年第1周任务"));
 });
 
-const legacyPath = process.env.XPKM_LEGACY_TIMELINE_PATH;
-if (legacyPath) {
-  test("additional legacy timeline supplied by the test runner", () => {
-    checkLegacyTimeline(fs.readFileSync(legacyPath, "utf8"));
-  });
-}
-
-test("pruneVerifiedArchivedSections & buildMergedArchiveContent protect concurrent edits and existing archive metadata", () => {
-  const snapshot = [
-    "---",
-    "type: timeline",
-    "---",
-    "",
-    "# 2025-12-20",
-    "> [!thino] 2025/12/20 10:00:00 %% [id::1111222233334444] %%",
-    "> - [x] 旧任务 A",
-    "",
-    "# 2025-11-10",
-    "> [!thino] 2025/11/10 09:00:00 %% [id::5555666677778888] %%",
-    "> - [x] 旧任务 B",
-    "",
+test("daily file date is authoritative and quoted summary markdown cannot create tasks", () => {
+  const raw = [
+    "# 2026-12-21",
+    "#todo",
+    "2026-12-21 15:20:00 #计划",
+    "- [ ] 继续排查",
+    "## 每日总结",
+    "> [!summary] 每日总结",
+    "> ### 小结 #todo",
+    "> - [ ] 引用过的示例",
   ].join("\n");
-
-  const plan = planYearlyArchive(snapshot, "work/todo-timeline.md", 2026);
-  const persistedMap = new Map<string, Set<string>>();
-  for (const sec of plan.archives[0].sections) {
-    persistedMap.set(sec.date, new Set([sec.exactText]));
-  }
-
-  // Simulate concurrent task added to 2025-12-20 BEFORE prune runs!
-  const liveModified = snapshot.replace("> - [x] 旧任务 A", "> - [x] 旧任务 A\n> - [ ] 并发新增任务");
-  const pruned = pruneVerifiedArchivedSections(liveModified, "work/todo-timeline.md", persistedMap);
-  assert.equal(pruned.prunedCount, 1, "Only unchanged 2025-11-10 pruned");
-  assert.ok(pruned.content.includes("并发新增任务"), "Concurrently modified 2025-12-20 preserved!");
-  assert.ok(!pruned.content.includes("旧任务 B"), "Verified 2025-11-10 pruned");
-
-  // Existing archive custom frontmatter + preamble + same-date block preserved on merge
-  const existingArchive = [
-    "---",
-    "type: timeline",
-    "owner: custom-meta",
-    "---",
-    "",
-    "> 归档前言说明",
-    "",
-    "# 2025-12-20",
-    "> [!thino] 2025/12/20 08:00:00 %% [id::99990000aaaabbbb] %%",
-    "> - [x] 早间记录",
-    "",
-  ].join("\n");
-  const merged = buildMergedArchiveContent(existingArchive, plan.archives[0], "2026-12-23", "\n");
-  assert.ok(merged.includes("owner: custom-meta"));
-  assert.ok(merged.includes("> 归档前言说明"));
-  assert.ok(merged.includes("早间记录"));
-  assert.ok(merged.includes("旧任务 A"));
+  const doc = parseTimelineDocument(raw, DAY_PATH);
+  assert.deepEqual(doc.days.map(d => d.date), ["2026-12-22"]);
+  assert.deepEqual(doc.allTasks.map(task => task.cleanText), ["继续排查"]);
+  assert.deepEqual(doc.days[0].summaries[0].bodyLines, ["### 小结 #todo", "- [ ] 引用过的示例"]);
+  assert.equal(parseTimelineDocument("12:00:00\n- [ ] 自由记录", "work/notes.md").allTasks.length, 0);
 });
 
-test("swapped identical parent trees abort safely, code fences stay untouched, and continuation lines rollover intact", () => {
+test("rollover never prunes the source on a failed destination write or a concurrent source edit", async () => {
+  const nextDay = "work/diary/2026-12/2026-12-23.md";
+  const files = new Map([[DAY_PATH, SAMPLE_DIARY], [nextDay, "# 2026-12-23\n#todo\n"]]);
+  const file = (path: string) => ({ path, extension: "md" });
+  let fail = true;
+  const store = new TimelineStoreService({ vault: {
+    getMarkdownFiles: () => [...files.keys()].map(file),
+    getAbstractFileByPath: (p: string) => files.has(p) ? file(p) : null,
+    read: async (f: {path: string}) => files.get(f.path),
+    async process(f: {path: string}, edit: (raw: string) => string) {
+      if (f.path === nextDay) {
+        if (fail) throw new Error("write failed");
+        files.set(DAY_PATH, SAMPLE_DIARY + "并发修改");
+      }
+      files.set(f.path, edit(files.get(f.path)!));
+    },
+  } } as never, () => false);
+  await assert.rejects(store.rolloverUnfinished("work", "2026-12-23"), /write failed/);
+  assert.equal(files.get(DAY_PATH), SAMPLE_DIARY);
+  fail = false;
+  assert.equal(await store.rolloverUnfinished("work", "2026-12-23"), 1);
+  assert.equal(files.get(DAY_PATH), SAMPLE_DIARY + "并发修改");
+  assert.equal(parseTimelineDocument(files.get(nextDay)!, nextDay).allRootTasks[0].children.length, 2);
+});
+
+test("swapped identical parent trees abort safely, fenced checkboxes stay untouched", () => {
   const docText = [
     "# 2026-12-22",
-    "> [!thino] 2026/12/22 10:00:00 %% [id::abcd1234abcd1234] %%",
-    "> - [ ] 同名父任务",
-    ">\t- [ ] 子项 1",
-    "> - [ ] 同名父任务",
-    ">\t- [ ] 子项 2",
+    "#todo",
+    "- [ ] 同名父任务",
+    "\t- [ ] 子项 1",
+    "- [ ] 同名父任务",
+    "\t- [ ] 子项 2",
   ].join("\n");
-  const parsed = parseTimelineDocument(docText, "work/todo-timeline.md");
+  const parsed = parseTimelineDocument(docText, DAY_PATH);
   // Ambiguous duplicate parent tasks with subtrees must abort rather than risking toggling a swapped tree
   const res = applyTaskStatusTransition(
     docText,
-    "work/todo-timeline.md",
+    DAY_PATH,
     parsed.days[0].rootTasks[0].locator,
     "x",
     "2026-12-23",
@@ -291,18 +219,18 @@ test("swapped identical parent trees abort safely, code fences stay untouched, a
   // Continuation line rollover & fenced code block checkbox preservation
   const withFenceAndContinuation = [
     "# 2026-12-22",
-    "> [!thino] 2026/12/22 11:00:00 %% [id::ffff0000ffff0000] %%",
-    "> - [ ] 带续行与代码块的父任务",
-    ">   补充说明第二行续行",
-    ">   ```markdown",
-    ">   - [ ] 代码块内的示例复选框绝不能被改写",
-    ">   ```",
-    ">\t- [ ] 真实子任务",
+    "#todo",
+    "- [ ] 带续行与代码块的父任务",
+    "  补充说明第二行续行",
+    "  ```markdown",
+    "  - [ ] 代码块内的示例复选框绝不能被改写",
+    "  ```",
+    "\t- [ ] 真实子任务",
   ].join("\n");
-  const p2 = parseTimelineDocument(withFenceAndContinuation, "work/todo-timeline.md");
+  const p2 = parseTimelineDocument(withFenceAndContinuation, DAY_PATH);
   const toggled = applyTaskStatusTransition(
     withFenceAndContinuation,
-    "work/todo-timeline.md",
+    DAY_PATH,
     p2.days[0].rootTasks[0].locator,
     "x",
     "2026-12-23",
@@ -310,187 +238,34 @@ test("swapped identical parent trees abort safely, code fences stay untouched, a
   );
   assert.equal(toggled.mutated, true);
   assert.ok(
-    toggled.content.includes(">   - [ ] 代码块内的示例复选框绝不能被改写"),
+    toggled.content.includes("  - [ ] 代码块内的示例复选框绝不能被改写"),
     "Checkbox inside fenced code block untouched!",
   );
 
-  const rolled = applyRolloverUnfinished(
-    withFenceAndContinuation,
-    "work/todo-timeline.md",
-    "2026-12-23",
-  );
-  assert.equal(rolled.mutated, true);
-  assert.ok(rolled.content.includes("补充说明第二行续行"), "Continuation line carried to today!");
+  assert.ok(toggled.content.includes("补充说明第二行续行"));
 
   // Shifted duplicate leaf tasks in same block must abort safely instead of mutating wrong sibling
   const beforeShift = [
     "# 2026-12-22",
-    "> [!thino] 2026/12/22 12:00:00 %% [id::1111222233334444] %%",
-    "> - [ ] 说明行 A",
-    "> - [ ] 同名叶任务",
-    "> - [ ] 同名叶任务",
+    "#todo",
+    "- [ ] 说明行 A",
+    "- [ ] 同名叶任务",
+    "- [ ] 同名叶任务",
   ].join("\n");
-  const parsedBefore = parseTimelineDocument(beforeShift, "work/todo-timeline.md");
+  const parsedBefore = parseTimelineDocument(beforeShift, DAY_PATH);
   const firstDupLocator = parsedBefore.days[0].rootTasks[1].locator;
   // External edit deletes "说明行 A" so second duplicate shifts up onto firstDupLocator.lineNumber!
   const afterShift = [
     "# 2026-12-22",
-    "> [!thino] 2026/12/22 12:00:00 %% [id::1111222233334444] %%",
-    "> - [ ] 同名叶任务",
-    "> - [ ] 同名叶任务",
+    "#todo",
+    "- [ ] 同名叶任务",
+    "- [ ] 同名叶任务",
   ].join("\n");
-  const dupRes = applyTaskStatusTransition(afterShift, "work/todo-timeline.md", firstDupLocator, "x", "2026-12-23");
+  const dupRes = applyTaskStatusTransition(afterShift, DAY_PATH, firstDupLocator, "x", "2026-12-23");
   assert.equal(dupRes.mutated, false, "Ambiguous shifted duplicate leaf tasks must abort safely");
 });
 
-test("yearly archive losslessly preserves empty date headings and 4-space indented code blocks", () => {
-  const source = [
-    "---",
-    "type: timeline",
-    "---",
-    "",
-    "# 2026-12-22",
-    "> - [ ] 今年保留项",
-    "",
-    "# 2024-06-01",
-    "",
-    "# 2024-05-15",
-    "    const indentedCode = 42;",
-    "    console.log(indentedCode);",
-    "",
-  ].join("\n");
-
-  const plan = planYearlyArchive(source, "work/todo-timeline.md", 2026);
-  assert.equal(plan.archives.length, 1);
-  const merged = buildMergedArchiveContent(null, plan.archives[0], "2026-12-23", "\n");
-
-  assert.ok(merged.includes("# 2024-06-01"), "Empty date heading preserved in archive");
-  assert.ok(merged.includes("    const indentedCode = 42;"), "4-space leading indentation preserved verbatim");
-
-  const verified = verifyPersistedArchiveSections(merged, plan.archives[0].archivePath, plan.archives[0].sections);
-  assert.equal(verified.size, 2, "Both empty heading section and 4-space code section verified on disk");
-
-  // Yesterday-only default rollover + summary fingerprint conflict check + ISO week-year separation
-  const multiDay = [
-    "# 2026-12-22",
-    "> - [ ] 昨日未完成任务",
-    "> [!summary] 每日总结 · 2026-12-22",
-    "> 原始总结版本",
-    "# 2026-12-10",
-    "> - [ ] 更早历史未完成任务",
-    "# 2025-01-02",
-    "> - [x] 去年第1周任务 ✅ 2025-01-02",
-    "# 2025-12-29",
-    "> - [x] 2026-W01 跨年周任务 ✅ 2025-12-29",
-  ].join("\n");
-
-  const rolledYesterdayOnly = applyRolloverUnfinished(multiDay, "work/todo-timeline.md", "2026-12-23");
-  assert.equal(rolledYesterdayOnly.movedCount, 1, "Only yesterday 2026-12-22 rolled over by default");
-  const afterRollDoc = parseTimelineDocument(rolledYesterdayOnly.content, "work/todo-timeline.md");
-  assert.equal(
-    afterRollDoc.days.find((d) => d.date === "2026-12-10")?.rootTasks.length,
-    1,
-    "Older 2026-12-10 task untouched by yesterday rollover",
-  );
-
-  const staleSummaryEdit = applyUpsertDailySummary(
-    multiDay,
-    "2026-12-22",
-    ["被过期快照覆盖"],
-    "work/todo-timeline.md",
-    "旧的预期总结文本",
-  );
-  assert.equal(staleSummaryEdit.mutated, false);
-  assert.equal(staleSummaryEdit.reason, "fingerprint-mismatch");
-
-  const weekDraft = buildWeeklyReportDraft(parseTimelineDocument(multiDay, "work/todo-timeline.md"), 2026, 1);
-  assert.ok(weekDraft.includes("2026-W01 跨年周任务"));
-  assert.ok(!weekDraft.includes("去年第1周任务"), "2025-W01 excluded from 2026-W01 report");
-});
-
-test("TimelineStoreService never leaks private life track writes into legacy Diary/timeline.thino.md", async () => {
-  const files = new Map<string, string>([
-    ["Diary/timeline.thino.md", "---\ntype: timeline\n---\n\n# 2026-12-22\n> - [ ] Legacy work item\n"],
-  ]);
-  const folders = new Set<string>(["Diary"]);
-
-  const makeTFile = (p: string) => ({ path: p, extension: "md" });
-  const mockApp = {
-    vault: {
-      getAbstractFileByPath(p: string) {
-        if (files.has(p)) return makeTFile(p);
-        if (folders.has(p)) return { path: p };
-        return null;
-      },
-      async createFolder(p: string) {
-        folders.add(p);
-      },
-      async create(p: string, content: string) {
-        files.set(p, content);
-        return makeTFile(p);
-      },
-      async cachedRead(file: { path: string }) {
-        return files.get(file.path) ?? "";
-      },
-      async read(file: { path: string }) {
-        return files.get(file.path) ?? "";
-      },
-      async process(file: { path: string }, fn: (raw: string) => string) {
-        const next = fn(files.get(file.path) ?? "");
-        files.set(file.path, next);
-        return next;
-      },
-    },
-  };
-
-  const store = new TimelineStoreService(
-    mockApp as never,
-    () => false,
-    undefined,
-    (norm) => norm.toLowerCase() === "work/todo-timeline.md",
-  );
-
-  // 1. Private life track does NOT exist yet while Diary/timeline.thino.md exists:
-  //    quickAddTask MUST create life/todo-timeline.md and NEVER touch Diary/timeline.thino.md!
-  const beforeLegacy = files.get("Diary/timeline.thino.md");
-  const addedLife = await store.quickAddTask("life/todo-timeline.md", "私密个人体检预约", {
-    dateISO: "2026-12-23",
-  });
-  assert.equal(addedLife, true);
-  assert.equal(files.get("Diary/timeline.thino.md"), beforeLegacy);
-  assert.ok(files.has("life/todo-timeline.md"));
-  assert.match(files.get("life/todo-timeline.md") ?? "", /私密个人体检预约/);
-
-  // 2. Custom private track path (e.g. personal/todos.md) also creates personal/todos.md without leaking!
-  const addedCustomLife = await store.quickAddTask("personal/todos.md", "家庭财务账单", {
-    dateISO: "2026-12-23",
-  });
-  assert.equal(addedCustomLife, true);
-  assert.equal(files.get("Diary/timeline.thino.md"), beforeLegacy);
-  assert.match(files.get("personal/todos.md") ?? "", /家庭财务账单/);
-
-  // 3. Work track still falls back cleanly to legacy Diary/timeline.thino.md when work/todo-timeline.md is absent
-  const addedWork = await store.quickAddTask("work/todo-timeline.md", "发布 XPKM v1.0", {
-    dateISO: "2026-12-23",
-  });
-  assert.equal(addedWork, true);
-  assert.equal(files.has("work/todo-timeline.md"), false);
-  assert.match(files.get("Diary/timeline.thino.md") ?? "", /发布 XPKM v1\.0/);
-});
-
 test("dynamic todoTracks, #todo plain-list extraction, folder-bound track scanning, and dynamic priority sorting", async () => {
-  // 1. Legacy migration & custom multi-track normalization
-  const migrated = normalizeTodoTracks({
-    workTimelinePath: "eng/todos.md",
-    lifeTimelinePath: "private/life.md",
-    todoTracks: [],
-  });
-  assert.deepEqual(migrated, [
-    { id: "work", label: "工作", path: "eng/todos.md", paths: ["eng/todos.md"] },
-    { id: "life", label: "私人", path: "private/life.md", paths: ["private/life.md"] },
-  ]);
-
-  // 2. Plain bullet / ordered list extraction under #todo heading & paragraph + status transition
   const studyNote = [
     "---",
     "title: LLM KV Cache 显存优化",
@@ -578,13 +353,14 @@ test("dynamic todoTracks, #todo plain-list extraction, folder-bound track scanni
   assert.equal(ok, true);
   assert.match(files.get("study/ai/llm-kv-cache.md") ?? "", /- \[\/\] 对比 PagedAttention/);
 
-  // Submitting new composer task on folder-bound track writes to study/todo-timeline.md when diaryShards disabled
+  // Adding to a track always creates a dated note, regardless of extra scan sources.
   const added = await store.quickAddTask("study", "整理 FlashInfer 论文笔记", {
     dateISO: "2026-12-23",
   });
   assert.equal(added, true);
-  assert.ok(files.has("study/todo-timeline.md"));
-  assert.match(files.get("study/todo-timeline.md") ?? "", /整理 FlashInfer 论文笔记/);
+  assert.match(files.get("study/diary/2026-12/2026-12-23.md") ?? "", /整理 FlashInfer 论文笔记/);
+  assert.equal(await store.quickAddTask("study/secret", "拒绝写入", {dateISO: "2026-12-23"}), false);
+  assert.equal(files.has("study/secret/diary/2026-12/2026-12-23.md"), false);
 });
 
 test("diary/<period>/YYYY-MM-DD.md sharding preserves freeform diary prose, keeps summary at end, sorts by second-level timestamps, and auto-reorganizes on period switch", async () => {
@@ -599,23 +375,11 @@ test("diary/<period>/YYYY-MM-DD.md sharding preserves freeform diary prose, keep
     stat: { mtime: ++clock, size: (files.get(p) ?? "").length },
   });
 
-  // Seed legacy work/todo-timeline.md to verify automatic split into diary/2026-12/YYYY-MM-DD.md
-  files.set(
-    "work/todo-timeline.md",
-    [
-      "---",
-      "type: timeline",
-      "---",
-      "",
-      "# 2026-12-22",
-      "> [!timeline] 2026/12/22 10:00:00 %% [id::1111222233334444] [type::TODO] %%",
-      "> #todo #工作日志",
-      "> - [ ] 昨日遗留未完成任务",
-      "> \t- [ ] 子项跟进",
-      "> - [x] 昨日已完成任务 ✅ 2026-12-22",
-      "",
-    ].join("\n"),
-  );
+  const archiveDay = "work/diary/archive/2026-12-22.md";
+  const previous = "# 2026-12-22\n\n## 📋 待办清单\n\n#todo #工作日志\n\n- [ ] 昨日遗留未完成任务\n\t- [ ] 子项跟进\n- [x] 昨日已完成任务 ✅ 2026-12-22\n";
+  files.set(archiveDay, previous);
+  const excluded = ["work/diary/notes.md", "work/diary/2026-12/template.md", "work/diary/@INDEX.md"];
+  for (const path of excluded) files.set(path, "#todo\n- [ ] 不应重新计入的任务");
 
   // Seed two study notes updated on the SAME day with different second-level timestamps
   files.set(
@@ -667,10 +431,12 @@ test("diary/<period>/YYYY-MM-DD.md sharding preserves freeform diary prose, keep
         return makeTFile(p);
       },
       async delete(af: { path: string }) {
+        assert.ok(!files.has(af.path), "Never delete a note during a period change");
         files.delete(af.path);
         folders.delete(af.path);
       },
       async cachedRead(f: { path: string }) {
+        assert.ok(!excluded.includes(f.path));
         return files.get(f.path) ?? "";
       },
       async read(f: { path: string }) {
@@ -695,26 +461,25 @@ test("diary/<period>/YYYY-MM-DD.md sharding preserves freeform diary prose, keep
     mockApp as never,
     () => false,
     undefined,
-    undefined,
-    () => ({ enabled: true, splitPeriod: activePeriod }),
+    () => ({ splitPeriod: activePeriod }),
   );
 
-  // 1. Reorganize legacy work/todo-timeline.md into work/diary/2026-12/2026-12-22.md
-  const mig = await store.reorganizeTimelineToDiary("work", "month");
-  assert.equal(mig.splitDays, 1);
-  assert.equal(files.has("work/todo-timeline.md"), false, "Legacy static todo-timeline.md removed after split");
-  assert.equal(files.has("work/diary/2026-12/2026-12-22.md"), true);
+  assert.equal((await store.readDocument("work"))?.allRootTasks.length, 2);
+  assert.equal(store.resolveDiaryWritePath("work", "2026-12-22"), archiveDay);
+  const mig = await store.reorganizeDiaryFiles("work", "month");
+  assert.equal(mig.movedFiles, 1);
+  assert.equal(files.get(DAY_PATH), previous);
+  for (const path of excluded) assert.equal(files.get(path), "#todo\n- [ ] 不应重新计入的任务");
 
   // 2. Write freeform diary prose + non-todo bullets into 2026-12-23.md, then upsert summary & quick-add task
   files.set(
     "work/diary/2026-12/2026-12-23.md",
     [
       "---",
-      "type: timeline",
+      "type: diary",
       "created: 2026-12-23 08:30:00",
       "updated: 2026-12-23 08:35:00",
       "tags:",
-      "  - timeline",
       "  - diary",
       "---",
       "",
@@ -745,6 +510,8 @@ test("diary/<period>/YYYY-MM-DD.md sharding preserves freeform diary prose, keep
   // 3. Cross-file rollover moves unfinished task from 2026-12-22.md into 2026-12-23.md
   const rolled = await store.rolloverUnfinished("work", "2026-12-23");
   assert.equal(rolled, 1);
+  assert.match(files.get(DAY_PATH) ?? "", /昨日已完成任务/);
+  assert.doesNotMatch(files.get(DAY_PATH) ?? "", /昨日遗留未完成任务/);
 
   const workDoc = await store.readDocument("work");
   assert.ok(workDoc);
@@ -757,7 +524,7 @@ test("diary/<period>/YYYY-MM-DD.md sharding preserves freeform diary prose, keep
     "Only #todo-anchored tasks are extracted; non-todo diary bullets are ignored",
   );
 
-  // A root under a legacy timestamp remains a root after rollover into an existing list.
+  // An indented root under a timestamp remains a root after rollover.
   const prev = "work/diary/2026-12/2026-12-22.md";
   files.set(prev, files.get(prev) + "\n## MEMO\n- 09:20 #todo\n\t- [ ] 跨日事项\n\t\t- [ ] 子项\n");
   store.invalidateCache(prev);
@@ -771,11 +538,15 @@ test("diary/<period>/YYYY-MM-DD.md sharding preserves freeform diary prose, keep
 
   // 4. Switch splitPeriod from 'month' -> 'quarter' -> auto-reorganizes existing diary files!
   activePeriod = "quarter";
-  const reorgQ = await store.reorganizeTimelineToDiary("work", "quarter");
+  const reorgQ = await store.reorganizeDiaryFiles("work", "quarter");
   assert.equal(reorgQ.movedFiles, 2);
   assert.equal(files.has("work/diary/2026-q4/2026-12-23.md"), true);
   assert.equal(files.has("work/diary/2026-q4/2026-12-22.md"), true);
   assert.equal(files.has("work/diary/2026-12/2026-12-23.md"), false);
+  files.set(DAY_PATH, "同一日期下的另一份文档");
+  assert.equal((await store.reorganizeDiaryFiles("work", "quarter")).movedFiles, 0);
+  assert.equal(files.get(DAY_PATH), "同一日期下的另一份文档");
+  assert.notEqual(files.get("work/diary/2026-q4/2026-12-22.md"), files.get(DAY_PATH));
 
   // 5. Second-level YAML `updated` sorting on folder-bound track (`21:45:58` floats above `09:15:05`)
   const studyDoc = await store.readDocument("study");
@@ -877,8 +648,8 @@ test("onlyDiary restricts primary directory to diary/ while exempting additional
     strictDoc?.allRootTasks.map((t) => t.cleanText),
     ["日记目录中的正式待办"],
   );
-  const timelineDoc = await store.readDocument(["work/todo-timeline.md"]);
-  assert.deepEqual(timelineDoc?.allRootTasks.map(t => t.cleanText), ["日记目录中的正式待办"]);
+  const extras = await store.readDocument(["work/diary", "work/architecture/ignored-subnote.md", "work/architecture"]);
+  assert.equal(extras?.allRootTasks.length, 2, "Explicit files and directories never count the same task twice");
 
   // With appended exempted folder `work/project-aurora`: aggregates diary + exempted folder, still ignores `work/architecture`
   const exemptedDoc = await store.readDocument(
@@ -898,10 +669,7 @@ test("onlyDiary restricts primary directory to diary/ while exempting additional
 });
 
 const diaryListPath = "study/diary/2025-04/2025-04-05.md";
-const parseDiaryList = (raw: string) => parseTimelineDocument(raw, diaryListPath, {
-  strictTodoAnchor: true,
-  allowPlainTodoLists: true,
-});
+const parseDiaryList = (raw: string) => parseTimelineDocument(raw, diaryListPath);
 
 test("diary metadata bullets alone never create tasks", () => {
   for (const raw of ["- #todo", "- 02:13 #todo", "- 02:19:17 #todo #学习", "#todo\n- 02:23:35"]) {
@@ -911,10 +679,10 @@ test("diary metadata bullets alone never create tasks", () => {
   }
 });
 
-test("a later time resets local tags; explicit legacy re-anchoring preserves the original task", () => {
-  const legacy = "- 02:19:17 #todo\r\n- 02:23:35\r\n\t- [x] 核对示例";
-  assert.equal(parseDiaryList(legacy).allTasks.length, 0);
-  const raw = legacy.replace("02:23:35", "02:23:35 #todo");
+test("a later time resets local tags; re-anchoring explicitly restores task scope", () => {
+  const untitled = "- 02:19:17 #todo\r\n- 02:23:35\r\n\t- [x] 核对示例";
+  assert.equal(parseDiaryList(untitled).allTasks.length, 0);
+  const raw = untitled.replace("02:23:35", "02:23:35 #todo");
   const doc = parseDiaryList(raw);
   assert.equal(doc.allTasks.length, 1);
   assert.equal(doc.allRootTasks.length, 1);
@@ -1013,11 +781,7 @@ test("multi-timestamp diary blocks append to last block without timestamp, creat
   ].join("\n");
 
   // Empty template cursor placeholder `- [ ] ` must NOT emit a ghost blank TodoTask!
-  const emptyCheckDoc = parseTimelineDocument(content, diaryPath, {
-    strictTodoAnchor: true,
-    allowPlainTodoLists: true,
-    defaultDate: "2026-12-23",
-  });
+  const emptyCheckDoc = parseTimelineDocument(content, diaryPath);
   assert.equal(emptyCheckDoc.allRootTasks.length, 0, "Empty template `- [ ] ` placeholder is ignored");
 
   const r1 = applyQuickAddTask(content, "2026-12-23", "#todo #工作日志\n2026-12-23 00:21:01\n- [ ] 打通日历时间轴的创建逻辑", {
@@ -1046,11 +810,7 @@ test("multi-timestamp diary blocks append to last block without timestamp, creat
   });
   content = r3.content;
 
-  const parsed = parseTimelineDocument(content, diaryPath, {
-    strictTodoAnchor: true,
-    allowPlainTodoLists: true,
-    defaultDate: "2026-12-23",
-  });
+  const parsed = parseTimelineDocument(content, diaryPath);
   const mergedSingle = TimelineStoreService;
   assert.ok(mergedSingle);
   assert.equal(parsed.days.length, 1);

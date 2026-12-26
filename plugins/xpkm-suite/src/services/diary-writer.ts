@@ -120,7 +120,7 @@ function namedSection(title: string): Kind | undefined {
 }
 
 /** Only a heading or a standalone type declaration can designate a destination.
- * A legacy MEMO containing "- 10:00 #todo" must never become the task inbox. */
+ * A timestamp's local tags only describe the corresponding entry. */
 function findDestination(lines: string[], date: string, kind: Kind) {
   const fmEnd = lines[0].trim() === "---"
     ? lines.findIndex((s, i) => i > 0 && /^(---|\.\.\.)$/.test(s.trim()))

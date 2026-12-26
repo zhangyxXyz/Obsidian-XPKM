@@ -203,7 +203,7 @@ def run_init(vault_path: Path, *, force: bool = False) -> dict[str, Any]:
         "- 知识页路径为 `brain/domain/[topic]/slug.md`，专题目录可省略。目录名采用英文 `lower-kebab-case`。\n"
         "- 根目录、Brain、Domain、Topic 和日记月份目录都使用 `@INDEX.md`。每页仅列直属文档和直接子目录的 `@INDEX.md`。\n"
         "- 目录由本机按文件夹名和正文 H1 生成。上级链接 `- [rendering](rendering/@INDEX.md)`，专题内链接 `- [光照模型](lighting.md)`。\n"
-        "- 每篇日记在当月目录登记。常规检索跳过导航页、日记与时间轴，查阅日志使用 `--type timeline`。\n"
+        "- 每天一篇日记，按月生成目录。常规检索跳过导航页与日记，查阅日志使用 `--type diary`。\n"
         "- 新建普通笔记默认使用 `type: note` 与 `status: current`，补充摘要、别名、标签和来源。目录层级由路径推导。\n"
         "- 独立页与叶子页允许中英混合 slug，跨页统一采用标准相对 `.md` 链接。\n"
         "- 同步时排除 `@local/`、各级 `@INDEX.md` 和根 `Home.md`。导读与其他重要说明存入正文。\n",

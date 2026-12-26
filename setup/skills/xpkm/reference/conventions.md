@@ -55,7 +55,7 @@ M8 的 `autoMaintainIndexes` 默认开启。单击文件夹展开或折叠，双
 
 ```yaml
 ---
-type: sop                 # note | sop | experience | decision | checklist | architecture | concept | timeline | diary
+type: sop                 # note | sop | experience | decision | checklist | architecture | concept | diary
 summary: 一句话概括页面核心职责与检索命中要点
 updated: 2026-12-23       # 推荐：YYYY-MM-DD
 status: current           # 可选（缺省默认 current）：current | draft | stale | deprecated | archived
@@ -67,5 +67,5 @@ review_after: 2027-06-23  # 按需：时效性强的内容设复查提醒日
 ---
 ```
 
-- `type: diary`、`type: timeline` 和 `status: archived` 的页面保留历史日期。体检、阅读和检索不按 `updated` 的年龄提醒这些记录。显式设置的 `review_after` 到期后体检仍会提醒。已归档的笔记仍可检索，结果中会提示归档状态。
-- **Obsidian 行内杂讯剥离契约**：切块与建库自动剥离正文外的 `%% ... %%` 行内注释（如 `%% [id::...] [timelineType::TODO] %%`）及 `[timelineN::timeline]` 年度进度标记，防止随机 hex ID 污染检索词表。
+- `type: diary` 和 `status: archived` 的页面保留历史日期。体检、阅读和检索不按 `updated` 的年龄提醒这些记录。显式设置的 `review_after` 到期后体检仍会提醒。已归档的笔记仍可检索，结果中会提示归档状态。
+- 建库时忽略代码块外的 `%% ... %%` 注释及 `[timelineN::timeline]` 年度进度标记。

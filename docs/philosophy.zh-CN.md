@@ -65,5 +65,5 @@ XPKM 采用《设计数据密集型应用（DDIA）》中区分源数据与派�
 XPKM 的写作与数据契约同时服务于人类大脑与大模型 Agent，不让任何一方迁就另一方：
 
 - **高信噪比 Frontmatter（`type`、`status`、`summary`、`tags`、`aliases`、`updated`）**：既支撑看板与导航，又在切块阶段零 LLM 成本注入检索上下文抬头。
-- **时间轴与知识沉淀天然分轨**：日常待办与流水账（`type: timeline` / `type: diary`）默认不进入常规技术检索窗口，防止零碎待办淹没架构/SOP 文档；需要回忆工作日志时只需显式切轨或加 `--type timeline`。
+- **单日日记**使用 `type: diary`。常规查询跳过每日记录，便于查阅架构和操作手册。查待办、速记或每日总结时加 `--type diary`。
 - **低阻力生命周期（`draft` → `current` → `stale` → `deprecated`）**：灵感先零负担落入 `inbox/`，经验证后再晋升为结构化正式知识页。

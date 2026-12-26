@@ -29,7 +29,7 @@ Every module can be enabled or disabled independently in **Settings → XPKM Sui
 | Module | ID | Platform | Key Capabilities |
 | :-: | --- | :-: | --- |
 | **M1** | `home-dashboard` | All | Native `XPKM Home` dashboard (`ItemView`) with KPI bar, quick search, multi-track 3-column task Kanban, inline Today Summary (`> [!summary]`), zero-hardcode dynamic Brain grid, and recent notes |
-| **M2** | `todo-timeline` | All | Collapsible calendar (`Wxx` weeks, activity markers, 14-day trend), task and memo composer, multiple diary tracks (`month`/`quarter`/`year`/`flat`), paginated timeline, memo list and counts, three-state checkboxes (`[ ]` → `[/]` → `[x]`), rollover, daily summaries and yearly archives (`archive/todo-YYYY.md`) |
+| **M2** | `todo-timeline` | All | Collapsible calendar (`Wxx` weeks, activity markers, 14-day trend), task and memo composer, daily notes by track (`month`/`quarter`/`year`/`flat`), paginated timeline, memo list and counts, three-state checkboxes (`[ ]` → `[/]` → `[x]`), rollover and daily summaries |
 | **M3** | `editing-toolbar` | All | Selection-preserving 5-section frosted popover (`statusbar-brush`, `floating-aa`, `top-docked`, or `bottom-docked`) with heading/block/inline formatting, 5 text colors, and 5 highlight brushes |
 | **M4** | `workspace-plus` | All | Status-bar workspace manager with in-place rename, per-workspace `locked` vs `live` persistence mode, archive/reset snapshot commands, and dynamic `Workspace: Load <name>` commands |
 | **M5** | `floating-toc` | All | Edge-docked (left/right) frosted-glass Floating TOC with `H1–H6` badges, `Alt+F` heading search, scroll-spy active chapter highlight, dual-view jump, pin/copy-as-links/collapse bar, and auto-hide on timeline pages |
@@ -60,7 +60,9 @@ Home, Timeline and the calendar sidebar adapt to their own pane widths. Timeline
 
 ### Tasks, memos and daily summaries (M2)
 
-For daily diary tracks the sidebar and timeline share one Markdown file per day. Put `#todo` and `#memo` on separate lines under their respective headings. Write timestamps on their own lines without a bullet.
+The sidebar and timeline read the same daily note. The default tracks use `work/diary/`, `life/diary/` and `study/diary/`. Each track stores one file per day, grouped by month by default. You can also use quarterly or yearly folders, or keep files directly in the track directory.
+
+Put `#todo` and `#memo` on separate lines under their respective headings. Write timestamps on their own lines without a bullet.
 
 ```markdown
 ## 📋 待办清单
@@ -83,7 +85,7 @@ For daily diary tracks the sidebar and timeline share one Markdown file per day.
 ## 每日总结
 ```
 
-This example produces one task and one memo flagged for review. All lines under one memo timestamp belong to the same entry. A new timestamp keeps section tags and clears local tags such as `#idea`. Blank lines simply separate paragraphs. Legacy timestamps such as `- 09:15 #todo` still work. A timestamp, tags or an empty checkbox alone never produces a task.
+This example produces one task and one memo flagged for review. All lines under one memo timestamp belong to the same entry. A new timestamp keeps section tags and clears local tags such as `#idea`. Blank lines simply separate paragraphs. A timestamp, tags or an empty checkbox alone never produces a task.
 
 - For **quick entry**, choose 待办 (task) or 速记 (memo) to insert a timestamp and the corresponding mode tag. Use `#` to add categories, then press `Ctrl+Enter`. The plugin appends to the appropriate section, creating it if missing, and omits tags already declared there. The tag chips below the composer only filter the list.
 - For **untimed submissions**, the composer compares category tags with the last group in the target section. Matching tags, including two empty sets, continue that group. A mismatch starts a new group using the selected diary date and current time. An empty section can start with an untimed list.
@@ -121,8 +123,7 @@ When vectors are unavailable, the engine can use the `@INDEX.md` hierarchy to ra
 2. **Zero-Install Vault Font Loader (`VaultFontLoader`)**: Dynamically resolves `.obsidian/fonts/*.woff2` on first frame via `adapter.getResourcePath()` (`local(...)` priority + `woff2` fallback) with desktop symlink realpath boundary checks.
 3. **Local privacy policy (`LocalConfigService`)** applies the current vault’s rules to the file explorer, dashboard, task lists, recent files, quick search, link copying and CLI bridge. Malformed YAML blocks access through XPKM until corrected.
 4. **Machine-Local Volatile State (`LocalStateService`)**: Writes high-churn UI state (cursor/scroll offsets, active track, calendar collapse, TOC pin, recent file list) to `@local/obsidian-state.json` instead of `.obsidian/plugins/xpkm-suite/data.json`, preventing multi-device sync conflicts.
-5. **Unified Timeline Store (`TimelineStoreService`)**: Supports both single-file timelines and sharded daily diary trees (`work/diary/YYYY-MM/YYYY-MM-DD.md`), indented subtask fingerprint writebacks, and yearly archive rollups.
-   Diary parsing respects section tags and local timestamp tags. Plain bullets with text still count as tasks under `#todo`.
+5. **Timeline store (`TimelineStoreService`)** reads daily notes such as `work/diary/YYYY-MM/YYYY-MM-DD.md` and saves changes to the corresponding note, including edits to nested tasks. The timeline groups tasks and memos by date, section and timestamp.
 6. **Directory maintenance** uses `directory-index.ts` to update links in `@INDEX.md`. `IndexRefresh` coordinates the directory and desktop search updates.
 7. **Diary entries** use `diary-scope.ts` and `diary-writer.ts` to separate task and memo sections and preserve timestamp groups.
 
@@ -180,7 +181,7 @@ To install the theme, plugin, fonts, templates and search tools together, follow
 ## Selected Command Palette Actions
 
 - **Dashboard & Navigation**: Open Home Dashboard (`open-home-dashboard`), Open Recent Files (`open-recent-files`), Open XPKM Search (`open-search`), Open XPKM Hybrid Search (`query`)
-- **Timeline & Diary**: Open Todo Calendar Sidebar (`open-todo-calendar-sidebar`), Open Dynamic Timeline Page (`open-dynamic-timeline-page`), Rollover Unfinished Todos (`rollover-unfinished-todos`), Generate Today Summary (`generate-today-summary`), Archive Past Years (`archive-past-years-todos`)
+- **Timeline & Diary** · Open Todo Calendar Sidebar (`open-todo-calendar-sidebar`), Open Dynamic Timeline Page (`open-dynamic-timeline-page`), Rollover Unfinished Todos (`rollover-unfinished-todos`), Generate Today Summary (`generate-today-summary`)
 - **Editing & Workspace**: Toggle Editing Toolbar (`toggle-editing-toolbar`), Open Workspace Plus (`open-workspace-plus`), Archive / Reset Current Workspace (`archive-current-workspace` / `reset-current-workspace`), Search Floating TOC (`search-floating-toc`), Insert Standard Timestamp (`insert-standard-timestamp`), Copy Relative Markdown Link (`copy-relative-markdown-link`)
 - **Banners, Code View & Privacy**: Choose / Remove Note Banner (`choose-note-banner` / `remove-note-banner`), Toggle Code View Read/Edit Mode (`toggle-code-view-read-edit`), Toggle Hidden Explorer Dirs (`toggle-hidden-explorer-dirs`), Reload `@local/config.yaml` Privacy Config (`reload-privacy-config`)
 - **XPKM Engine Bridge (Desktop)**: `xpkm-lint`, `xpkm-doctor`, `xpkm-index-incremental`
@@ -217,6 +218,6 @@ plugins/xpkm-suite/
 │   ├── workspace-tools*.ts    # Canvas, CSV export and Copilot commands
 │   ├── services/              # Diary, timeline, directory indexes, templates, fonts and local state
 │   ├── modules/               # 12 toggleable modules, code view and image gallery
-│   └── utils/                 # markdown, module-logic, thino-composer, ui
+│   └── utils/                 # markdown, module-logic, ui
 └── tests/                     # Node native node:test unit test suites
 ```

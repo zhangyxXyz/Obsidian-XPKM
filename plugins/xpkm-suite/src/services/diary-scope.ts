@@ -52,14 +52,13 @@ export class DiaryScope {
     return [...new Set([...inherited, ...this.local])];
   }
 
-  heading(level: number, title: string, tags: string[]) {
+  heading(level: number, tags: string[]) {
     this.reset();
-    // A standalone declaration ends at the next heading (legacy diary
-    // convention). A type written on the heading also covers child headings.
+    // A standalone declaration ends at the next heading. A type written
+    // on the heading also covers child headings.
     if (this.sections.at(-1)?.declaration) this.sections.pop();
     while (this.sections.length && this.sections.at(-1)!.level >= level) this.sections.pop();
-    const legacyMemo = /^(?:💡\s*)?MEMO(?:\s|$)/i.test(title.trim());
-    this.sections.push({ level, tags, kind: diaryKind(tags) ?? (legacyMemo ? "memo" : undefined) });
+    this.sections.push({ level, tags, kind: diaryKind(tags) });
   }
 
   reset() {

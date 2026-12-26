@@ -10,7 +10,6 @@ tags:
 
 # work
 
-- [archive](archive/@INDEX.md)
 - [diary](diary/@INDEX.md)
 - [engineering-sop](engineering-sop/@INDEX.md)
 - [project-aurora](project-aurora/@INDEX.md)

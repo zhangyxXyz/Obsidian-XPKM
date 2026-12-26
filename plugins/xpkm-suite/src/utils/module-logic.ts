@@ -571,7 +571,7 @@ export function createComposerEditorOwner(app: unknown, id?: string): EmbeddedEd
     onMarkdownScroll: noop,
     getMode: () => "source" as const,
     getViewType: () => "xpkm-todo-board",
-    id: id ?? `xpkm-thino-${Math.random().toString(36).slice(2, 8)}`,
+    id: id ?? `xpkm-diary-${Math.random().toString(36).slice(2, 8)}`,
     scroll: 0,
     editMode: null,
     editor: null,
@@ -1049,7 +1049,7 @@ export function buildMarkdownOutline(items: TocItem[], asLinks: boolean): string
 
 export function isTimelineFrontmatter(frontmatter?: Record<string, unknown> | null): boolean {
   if (!frontmatter || typeof frontmatter !== "object") return false;
-  if (String(frontmatter.type ?? "").trim().toLowerCase() === "timeline") return true;
+  if (["diary", "timeline"].includes(String(frontmatter.type ?? "").trim().toLowerCase())) return true;
 
   const rawCss = frontmatter.cssclasses ?? frontmatter.cssclass;
   const tokens: string[] = [];
@@ -1060,10 +1060,7 @@ export function isTimelineFrontmatter(frontmatter?: Record<string, unknown> | nu
   } else if (typeof rawCss === "string") {
     tokens.push(...rawCss.split(/[\s,]+/));
   }
-  return tokens.some((t) => {
-    const low = t.trim().toLowerCase();
-    return low === "timeline" || low === "thino-timeline";
-  });
+  return tokens.some(t => t.toLowerCase() === "timeline");
 }
 
 // ============================================================================

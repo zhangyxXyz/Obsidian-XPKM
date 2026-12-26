@@ -23,7 +23,8 @@ import {
   shouldHandleEditorQolFileOpen,
   type DeclaredNoteViewMode,
 } from "../utils/module-logic.ts";
-import { div, el, getConfiguredTracks, halt, mkSvg, off, on, qsa, setTip, span, toast } from "../utils/ui.ts";
+import { isDiaryDailyFilePath } from "../services/timeline-store.ts";
+import { div, el, halt, mkSvg, off, on, qsa, setTip, span, toast } from "../utils/ui.ts";
 
 const KINSOKU_MARK = Decoration.mark({ class: "xpkm-kinsoku-glue" });
 
@@ -298,7 +299,7 @@ function mountRibbonBrandCrest(): (() => void) | null {
   };
 }
 
-const PROTECTED_FOCUS_SELECTOR = ".xpkm-thino-composer, .xpkm-todo-sidebar, .modal-container";
+const PROTECTED_FOCUS_SELECTOR = ".xpkm-diary-composer, .xpkm-todo-sidebar, .modal-container";
 
 function isFocusInsideProtectedUi(): boolean {
   if (typeof document === "undefined") return false;
@@ -630,7 +631,7 @@ function revealInFileExplorer(host: XpkmSuiteHost, file: TFile): void {
     }
     if (
       prevFocus?.isConnected &&
-      prevFocus.closest?.(".cm-editor, .xpkm-thino-composer, textarea, input") &&
+      prevFocus.closest?.(".cm-editor, .xpkm-diary-composer, textarea, input") &&
       document.activeElement !== prevFocus
     ) {
       prevFocus.focus({ preventScroll: true });
@@ -1017,18 +1018,8 @@ export class EditorQolModule implements XpkmModule {
       }
     };
 
-    const isTimelineNote = (file: TFile): boolean => {
-      const p = normalizeVaultPath(file.path).toLowerCase();
-      if (
-        p === "diary/timeline.thino.md" ||
-        getConfiguredTracks(host).some(
-          (t) => normalizeVaultPath(host.tl.resolveWriteTargetPath(t.path)).toLowerCase() === p,
-        )
-      ) {
-        return true;
-      }
-      return isTimelineFrontmatter(host.mc(file)?.frontmatter);
-    };
+    const isTimelineNote = (file: TFile): boolean =>
+      Boolean(isDiaryDailyFilePath(file.path)) || isTimelineFrontmatter(host.mc(file)?.frontmatter);
 
     const findOwningMarkdownView = (el: HTMLElement): MarkdownView | null => {
       const leaves = ws.getLeavesOfType?.("markdown") ?? [];
@@ -1070,8 +1061,8 @@ export class EditorQolModule implements XpkmModule {
         ev.stopImmediatePropagation();
       };
 
-      // 1. Embedded Thino Composer Live-Preview CM6
-      const compHost = cb.closest<HTMLElement>(".xpkm-thino-editor-host") as
+      // 1. Embedded Diary Composer Live-Preview CM6
+      const compHost = cb.closest<HTMLElement>(".xpkm-diary-editor-host") as
         | (HTMLElement & {
             __xpkmCycleCheckbox?: (el: HTMLInputElement) => " " | "/" | "x" | null;
           })

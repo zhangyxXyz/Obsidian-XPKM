@@ -81,7 +81,7 @@ python engine/xpkm/xpkm.py --vault demo clip article.md --source-url "https://do
 
 用 `lint --strict --check` 核对本级文档（`unindexed-page`）和子目录入口（`unlinked-index`）。`index --incremental` 更新本机检索库，跳过所有层级的 `@INDEX.md`。用 `--domain infra/home-lab/devices` 限定专题，用 `--type diary --domain work/diary/2025-04` 限定日记月份。
 
-日记（`type: diary`）、时间轴（`type: timeline`）和归档页（`status: archived`）保留原日期。`lint`、`read` 和 `query` 跳过这三类页面的 `updated` 超龄提醒。体检仍会提示已过期的 `review_after`，读取和检索仍会标明归档状态。`hardcoded-path` 将 `/home/git/data/backups` 及其下的文件识别为 GitLab 容器的固定备份路径。
+日记（`type: diary`）和归档页（`status: archived`）保留原日期。`lint`、`read` 和 `query` 跳过这些页面的 `updated` 超龄提醒。体检仍会提示已过期的 `review_after`，读取和检索仍会标明归档状态。`hardcoded-path` 将 `/home/git/data/backups` 及其下的文件识别为 GitLab 容器的固定备份路径。
 
 旧库根目录的 `INDEX.md` 仍可用于定位知识库。两种目录页都排除在正文检索之外，小写 `index.md` 仍是普通笔记。新建库和严格检查统一使用 `@INDEX.md`。迁移到新副本时，引擎更新旧目录页文件名，并保留链接中的标题锚点。
 

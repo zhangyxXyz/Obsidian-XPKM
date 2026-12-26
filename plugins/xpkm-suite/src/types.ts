@@ -1,3 +1,5 @@
+import { computeDiaryRootDir } from "./utils/markdown.ts";
+
 export const VIEW_TYPE_HOME = "xpkm-home-view";
 export const VIEW_TYPE_TODO = "xpkm-todo-board";
 export const VIEW_TYPE_TIMELINE_PAGE = "xpkm-timeline-page";
@@ -48,8 +50,9 @@ export interface TodoTrackConfig {
 }
 
 export const DEFAULT_TODO_TRACKS: TodoTrackConfig[] = [
-  { id: "work", label: "工作", path: "work/todo-timeline.md", paths: ["work/todo-timeline.md"] },
-  { id: "life", label: "私人", path: "life/todo-timeline.md", paths: ["life/todo-timeline.md"] },
+  { id: "work", label: "工作", path: "work/diary", paths: ["work/diary"], onlyDiary: true },
+  { id: "life", label: "私人", path: "life/diary", paths: ["life/diary"], onlyDiary: true },
+  { id: "study", label: "研学", path: "study/diary", paths: ["study/diary"], onlyDiary: true },
 ];
 export type ToolbarPosition = "statusbar-brush" | "floating-aa" | "top-docked" | "bottom-docked";
 export type TocDockSide = "left" | "right";
@@ -91,16 +94,11 @@ export interface XpkmSuiteSettings {
   excludedSystemDirs: string[];
   // M2 Todo Timeline
   todoTracks: TodoTrackConfig[];
-  workTimelinePath: string;
-  lifeTimelinePath: string;
-  timelineUseDiaryShards: boolean;
   timelineSplitPeriod: TimelineSplitPeriod;
   diaryTemplatePath: string;
   confirmBeforeDiaryCreate: boolean;
   timelinePageSize: number;
   todoFeedPageSize: number;
-  archiveThresholdLines: number;
-  includeCurrentYearArchiveInStats: boolean;
   // M3 Editing Toolbar
   toolbarPosition: ToolbarPosition;
   // M4 Workspace Plus
@@ -223,16 +221,11 @@ export const DEFAULT_SETTINGS: XpkmSuiteSettings = {
   homeKanbanPageSize: 8,
   excludedSystemDirs: [...DEFAULT_EXCLUDED_SYSTEM_DIRS],
   todoTracks: DEFAULT_TODO_TRACKS.map((t) => ({ ...t })),
-  workTimelinePath: "work/todo-timeline.md",
-  lifeTimelinePath: "life/todo-timeline.md",
-  timelineUseDiaryShards: true,
   timelineSplitPeriod: "month",
   diaryTemplatePath: "@templates/diary.md",
   confirmBeforeDiaryCreate: true,
   timelinePageSize: 10,
   todoFeedPageSize: 7,
-  archiveThresholdLines: 2000,
-  includeCurrentYearArchiveInStats: false,
   toolbarPosition: "statusbar-brush",
   workspaceDefaultMode: "locked",
   workspaceModes: {},
@@ -288,64 +281,62 @@ export const DEFAULT_SETTINGS: XpkmSuiteSettings = {
   recentUpdateOn: "file-open",
 };
 
-export function normalizeTodoTracks(s?: Partial<XpkmSuiteSettings> | null): TodoTrackConfig[] {
-  const cleanOne = (p: string): string => p.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").trim();
-  const buildPaths = (rawPaths: unknown, rawPrimary: unknown, fallback: string): { path: string; paths: string[] } => {
-    const out: string[] = [];
-    const seen = new Set<string>();
-    const push = (v: unknown) => {
-      if (typeof v !== "string") return;
-      for (const seg of v.split(/[\r\n,;]+/)) {
-        const c = cleanOne(seg);
-        if (c && !seen.has(c.toLowerCase())) {
-          seen.add(c.toLowerCase());
-          out.push(c);
-        }
-      }
-    };
-    if (Array.isArray(rawPaths)) {
-      for (const item of rawPaths) push(item);
+/** Normalize saved preferences once. Discard retired switches without dropping other settings. */
+export function currentDiarySettings(raw: Partial<XpkmSuiteSettings>): Partial<XpkmSuiteSettings> {
+  const tracks = normalizeTodoTracks(raw);
+  if ("timelineUseDiaryShards" in raw || "workTimelinePath" in raw || "lifeTimelinePath" in raw) {
+    // Normalize former built-in scan roots without altering custom tracks or extra sources.
+    for (const tr of tracks) {
+      const preset = DEFAULT_TODO_TRACKS.find(t => t.id === tr.id && t.label === tr.label);
+      if (!preset || (tr.path !== tr.id && tr.path !== preset.path) || !tr.paths?.length) continue;
+      tr.path = tr.paths[0] = preset.path;
+      tr.onlyDiary = true;
     }
-    push(rawPrimary);
-    if (out.length === 0) out.push(cleanOne(fallback) || "todo-timeline.md");
-    const primaryMd = out.find((p) => /\.md$/i.test(p));
-    return { path: primaryMd ?? out[0], paths: out };
-  };
-
-  if (Array.isArray(s?.todoTracks) && s.todoTracks.length > 0) {
-    const seen = new Set<string>();
-    const out: TodoTrackConfig[] = [];
-    s.todoTracks.forEach((raw, idx) => {
-      if (!raw || typeof raw !== "object") return;
-      let id = String(raw.id ?? "").trim() || `track-${idx + 1}`;
-      if (seen.has(id)) id = `${id}-${idx + 1}`;
-      seen.add(id);
-      const label = String(raw.label ?? "").trim() || id;
-      const defPath =
-        id === "work"
-          ? s.workTimelinePath || "work/todo-timeline.md"
-          : id === "life"
-            ? s.lifeTimelinePath || "life/todo-timeline.md"
-            : `${id}/todo-timeline.md`;
-      const resolved = buildPaths((raw as { paths?: unknown }).paths, raw.path, defPath);
-      const onlyDiary = Boolean((raw as { onlyDiary?: unknown }).onlyDiary);
-      const rawTpl = String((raw as { templatePath?: unknown }).templatePath ?? "").trim();
-      const templatePath = rawTpl ? cleanOne(rawTpl) : "";
-      out.push({
-        id,
-        label,
-        path: resolved.path,
-        paths: resolved.paths,
-        ...(onlyDiary ? { onlyDiary: true } : {}),
-        ...(templatePath ? { templatePath } : {}),
-      });
-    });
-    if (out.length > 0) return out;
   }
-  const w = buildPaths(undefined, s?.workTimelinePath, "work/todo-timeline.md");
-  const l = buildPaths(undefined, s?.lifeTimelinePath, "life/todo-timeline.md");
-  return [
-    { id: "work", label: "工作", path: w.path, paths: w.paths },
-    { id: "life", label: "私人", path: l.path, paths: l.paths },
-  ];
+  const saved = { ...raw, todoTracks: normalizeTodoTracks({ todoTracks: tracks }) };
+  for (const key of ["workTimelinePath", "lifeTimelinePath", "timelineUseDiaryShards",
+    "archiveThresholdLines", "includeCurrentYearArchiveInStats"]) {
+    Reflect.deleteProperty(saved, key);
+  }
+  return saved;
+}
+
+export function normalizeTodoTracks(s?: Partial<XpkmSuiteSettings> | null): TodoTrackConfig[] {
+  const clean = (p: string) => p.trim().replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/|\/$/g, "");
+  const tracks = Array.isArray(s?.todoTracks) ? s.todoTracks : [];
+  const seen = new Set<string>();
+  const out: TodoTrackConfig[] = [];
+  for (const raw of tracks) {
+    if (!raw || typeof raw !== "object") continue;
+    const key = String(raw.id ?? "").trim() || "track-" + (out.length + 1);
+    let id = key, n = 2;
+    while (seen.has(id)) id = key + "-" + n++;
+    seen.add(id);
+    const fallback = (/^[^/:\\]+$/.test(id) && !/^[.@]/.test(id) && !/\.md$/i.test(id)
+      ? id : "track-" + (out.length + 1)) + "/diary";
+    const paths: string[] = [];
+    const add = (p: string) => {
+      if (p && !paths.some(q => q.toLowerCase() === p.toLowerCase())) paths.push(p);
+    };
+    // First binding owns writes. Ordinary files stay explicit extra scan sources.
+    // Never widen the scan to the containing folder of an old file binding.
+    const inputs = Array.isArray(raw.paths) && raw.paths.length ? raw.paths : [raw.path];
+    for (const input of inputs) {
+      if (typeof input !== "string") continue;
+      for (const seg of input.split(/[\r\n,;]+/)) {
+        const p = clean(seg);
+        if (!p || /(?:^|\/)\.{1,2}(?:\/|$)|:|\.md\//i.test(p)) continue;
+        add(!paths.length && /\.md$/i.test(p) ? (p.includes("/") ? computeDiaryRootDir(p) : fallback) : p);
+      }
+    }
+    if (!paths.length) add(fallback);
+    const templatePath = clean(String(raw.templatePath ?? ""));
+    out.push({
+      id, label: String(raw.label ?? "").trim() || id,
+      path: paths[0], paths,
+      ...(raw.onlyDiary ? { onlyDiary: true } : {}),
+      ...(templatePath ? { templatePath } : {}),
+    });
+  }
+  return out.length ? out : DEFAULT_TODO_TRACKS.map(t => ({ ...t, paths: [t.path] }));
 }

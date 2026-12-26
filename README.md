@@ -17,6 +17,7 @@
 ## Try it in the demo
 
 - **Find a note offline.** Double-click a folder to open its `@INDEX.md`. Tree search follows these links and returns matching passages with file paths and line numbers, even without a database or model.
+- **Keep one note per track per day.** Work, personal and study diaries live under `work/diary/`, `life/diary/` and `study/diary/`, grouped by month by default. See the [daily note example](setup/examples/@example/06-diary-and-timeline.md).
 - **Review memos on Home.** Filter entries marked `#待整理` and turn a memo into a task while keeping the original entry in your diary.
 - **Work with illustrations and reading cards.** Browse a note's images in a gallery, edit Draw.io diagrams on desktop and track reading and viewing progress. Try the [seven examples](demo/@example/@INDEX.md).
 

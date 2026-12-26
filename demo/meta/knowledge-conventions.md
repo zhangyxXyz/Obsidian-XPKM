@@ -2,7 +2,7 @@
 type: convention
 status: current
 created: 2026-11-20 16:03:11
-updated: 2026-12-27 02:27:04
+updated: 2026-12-27 03:04:23
 summary: XPKM 个人知识库唯一权威维护规范：四层 Brain/Domain/Topic 目录模型、中英混合 slug、标准相对链接与 @local 单目录隔离契约。
 tags:
   - xpkm
@@ -35,7 +35,7 @@ aliases:
 - **全库强制标准相对 Markdown 链接**：跨页引用统一写作 `[显示文本](../domain/target.md)` 或带章节锚点 `[章节说明](../domain/target.md#核心架构)`；禁止在正式页面遗留未转换的 `` `[[wikilink]]` `` 或 `` `![[embed]]` `` 语法。
 - **双向 1-hop 邻域连通**：每个正式知识页除被对应的 `@INDEX.md` 收录外，应在正文中与高相关的上下游知识页建立有意义的相对链接，避免形成孤立节点（`orphan-page`）。
 - **附件统一归口**：架构图与截图统一放入根目录 `@attachments/`，按当前文件深度以标准相对路径引用（例如 `![架构图](../../@attachments/showcase/local-llm-pipeline.svg)`）。
-- 常规检索排除时间轴和单日日记。`--type timeline` 可查两者，`--type diary` 仅查日记。按月归档见[工作日记](../work/diary/@INDEX.md)。
+- 常规检索跳过日记。用 `--type diary` 查待办、速记和每日总结。工作、私人、研学默认使用 `work/diary/`、`life/diary/`、`study/diary/`。每条轨道每天一篇，按月分目录，也可按季度、按年分目录或平铺。参见[工作日记](../work/diary/@INDEX.md)。
 
 ## 三、轻量 Frontmatter 契约
 
@@ -43,7 +43,7 @@ Frontmatter 保持克制可读，`id` 一律由相对路径自动推导，不手
 
 ```yaml
 ---
-type: note  # 也可按用途选择 concept、sop、architecture、experience、decision、timeline、diary 等
+type: note  # 也可按用途选择 concept、sop、architecture、experience、decision、diary 等
 status: current  # draft、stale、deprecated、archived 也可用
 created: 2026-12-01
 updated: 2026-12-23

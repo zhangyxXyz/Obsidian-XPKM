@@ -30,9 +30,9 @@
 | 想要体验的特性 | 推荐打开的展示页面 |
 | --- | --- |
 | **多媒体网页/视频嵌入（`M11`）、图片 `\|left\|100%\|数字` 排版、粘贴确认重命名弹窗（`M9`）、标题微缩 `#tag` 与纯文本代码直开** | `shared/conventions/feature-test-bench.md` |
-| **CSS Grid 双栏 `[!timeline]` + 暖琥珀 `[!summary]` + 缩进子任务** | `work/todo-timeline.md` · `life/todo-timeline.md` |
-| **往年时间轴按年分卷归档 & 行内指纹元数据兼容** | `work/archive/todo-2025.md` |
-| **旧日记 `ad-icon` SVG 日历头、`ad-flex`、`[!infobox]`、`[timeline357::timeline]` 动态年度进度条、`dataview` / `dataviewjs`、4 级多彩高亮 & 5 色彩虹标签** | `work/engineering-sop/sprint-review-2026-w52.md` · `life/personal-reviews/2026-年度个人复盘.md` |
+| **日记中的待办、速记与 `[!summary]` 总结** | [工作日记](work/diary/2026-12/2026-12-23.md) · [私人日记](life/diary/2026-12/2026-12-23.md) · [研学日记](study/diary/2026-12/2026-12-23.md) |
+| **跨月浏览与缩进子任务** | [8 月的计划](work/diary/2025-08/2025-08-14.md) · [11 月的子任务](work/diary/2025-11/2025-11-18.md) · [12 月的提交检查](work/diary/2025-12/2025-12-13.md) · [12 月的项目记录](work/diary/2025-12/2025-12-23.md) |
+| **复盘中的 `ad-icon` SVG 日历头、`ad-flex`、`[!infobox]`、`[timeline357::timeline]` 动态年度进度条、`dataview` / `dataviewjs`、4 级多彩高亮 & 5 色彩虹标签** | `work/engineering-sop/sprint-review-2026-w52.md` · `life/personal-reviews/2026-年度个人复盘.md` |
 | **干净 Callout 读书笔记模板（零豆瓣脚本/零外链图依赖）** | `study/reading/认知觉醒-读书笔记.md` · `study/reading/设计数据密集型应用-读书笔记.md` |
 | **全系列自定义 Callout（`cloze` / `kanban` / `ad-kanban` / `hibox` / `infobox` / `bookinfo` / `stickies` 便签 / `timeline` 康奈尔双栏 / 浮动宽度与 `grid` 画廊）+ 6 层彩虹大纲线** | `shared/conventions/callout-与彩虹大纲样式展示.md` |
 | **专题目录与设备消歧** | [实验室](infra/home-lab/@INDEX.md) → [设备专题](infra/home-lab/devices/@INDEX.md) → [节点职责与启动顺序](infra/home-lab/devices/node-roles.md) |

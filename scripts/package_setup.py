@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 from assemble_demo import BASE_OBSIDIAN_JSONS
 from versions import load_catalog, read_versions, repo_root
 from xpkm_core.example_links import check_example_links
-from xpkm_core.example_paths import is_example_path
+from xpkm_core.example_paths import RENAMED_KIT_NOTES, is_example_path
 from xpkm_core.safety import is_reparse_or_symlink
 
 INSTALLERS = {
@@ -20,6 +20,7 @@ INSTALLERS = {
     "install-obsidian.ps1", "install-obsidian.sh", "github_assets.py", "github_install.py",
 }
 NAVIGATION_ASSETS = {
+    "setup/templates/diary-task.md", "setup/examples/@example/06-diary-and-timeline.md",
     "setup/syncthing.stignore", "setup/guides/knowledge-architecture.md",
     "engine/xpkm/xpkm_core/references.py", "setup/examples/@example/00-guide.md",
 }
@@ -61,7 +62,9 @@ def package_setup_zip(root: Path, output: Path) -> Path:
     tracked = subprocess.check_output(
         ["git", "ls-files", "-z", "--", "LICENSE", "setup", "engine/xpkm"], cwd=root,
     ).decode("utf-8").split("\0")
-    names = {name for name in tracked if public_path(name)}
+    retired = {("setup/examples/" + old if old.startswith("@example/") else "setup/" + old[1:])
+               for old, _ in RENAMED_KIT_NOTES.values()}
+    names = {name for name in tracked if name not in retired and public_path(name)}
     names.update(f"setup/installers/{name}" for name in INSTALLERS)
     names.update(NAVIGATION_ASSETS)
     if missing := REQUIRED - names:

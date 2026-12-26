@@ -85,7 +85,7 @@ Strict vaults use `brain/domain/[topic]/slug.md`. Preview a Topic move including
 
 Use `lint --strict --check` to verify local notes (`unindexed-page`) and child indexes (`unlinked-index`). Run `index --incremental` to update the local search database. It skips `@INDEX.md` at every level. Filter by path with `--domain infra/home-lab/devices` or use `--type diary --domain work/diary/2025-04` for one month.
 
-`lint`, `read` and `query` skip age-based warnings for `type: diary`, `type: timeline` and `status: archived`. Keep their original dates. Lint still flags a past `review_after`, and reads and searches still identify archived pages. The `hardcoded-path` check recognizes `/home/git/data/backups` and its contents as a fixed GitLab container location.
+`lint`, `read` and `query` skip age-based warnings for `type: diary` and `status: archived`. Keep their original dates. Lint still flags a past `review_after`, and reads and searches still identify archived pages. The `hardcoded-path` check recognizes `/home/git/data/backups` and its contents as a fixed GitLab container location.
 
 Older vaults with an exact-case `INDEX.md` remain discoverable. Both navigation filenames stay out of search. Lowercase `index.md` remains a normal note. New vaults and strict navigation checks use `@INDEX.md`. When migrating to a new copy, the engine updates legacy index names and preserves existing link fragments.
 

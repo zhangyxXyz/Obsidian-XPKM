@@ -223,7 +223,16 @@ export function formatTimestampCompact(date: Date = new Date()): string {
   return `${y}${m}${d}-${hh}${mm}${ss}`;
 }
 
-export function formatThinoTimestamp(date: Date = new Date()): string {
+/** Resolve a scan folder or a previously saved file binding to its daily-note root. */
+export function computeDiaryRootDir(trackPath: string): string {
+  const path = normalizeVaultPath(trackPath).replace(/^\/+|\/+$/g, "");
+  const parts = path.split("/").filter(Boolean);
+  if (/\.md$/i.test(parts.at(-1) ?? "")) parts.pop();
+  const diary = parts.findIndex(p => p.toLowerCase() === "diary");
+  return diary === -1 ? [...parts, "diary"].join("/") : parts.slice(0, diary + 1).join("/");
+}
+
+export function formatDiaryTimestamp(date: Date = new Date()): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
   const d = String(date.getDate()).padStart(2, "0");

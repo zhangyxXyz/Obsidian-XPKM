@@ -36,7 +36,7 @@ Top-level business directories ("Brains") are discovered dynamically by both `XP
 | Brain | Scope & Typical Domains | Privacy Profile |
 | --- | --- | --- |
 | `inbox/` | Unverified captures (`status: draft`) awaiting triage | Shared |
-| `work/` | Engineering SOPs, project architecture, work diaries (`work/diary/YYYY-MM/`), yearly archives | Work / Shared |
+| `work/` | Engineering SOPs, project architecture, work diaries (`work/diary/YYYY-MM/`) | Work / Shared |
 | `study/` | Deep technical notes (AI, graphics, systems), reading notes, study logs | Shared |
 | `infra/` | Local AI services, dev tools, setup guides, lab topology (`infra/home-lab/`) | Partially isolatable |
 | `life/` | Health baselines, personal reviews, personal diaries (`life/diary/YYYY-MM/`) | Private (blocked on work PCs) |
@@ -74,7 +74,7 @@ Follow `devices/@INDEX.md` to see the device notes in the [Topic index](../setup
 - [NSC-Compute · KVM 物理计算与虚拟化宿主机](nsc-compute.md)
 ```
 
-Diary indexes list months and days in reverse chronological order. Follow `- [2025-04](2025-04/@INDEX.md)` from `work/diary/@INDEX.md` to open April's daily notes.
+Each track has one Markdown file per day. The default roots are `work/diary/`, `life/diary/` and `study/diary/`. Month folders are the default. Quarter folders, year folders and flat storage are optional. Diary indexes list periods and dates in descending order. Follow `- [2025-04](2025-04/@INDEX.md)` from `work/diary/@INDEX.md` to open April's daily notes.
 
 Click a folder to expand or collapse it. Double-click the name to open its `@INDEX.md` or create it if missing. XPKM Suite enables `autoMaintainIndexes` by default. M8 updates affected folders automatically. The command palette entry “刷新知识库目录 @INDEX.md” rebuilds all visible indexes.
 
@@ -88,7 +88,7 @@ Run `lint --strict --check` to check each note's local listing (`unindexed-page`
 
 | Field | Use |
 | --- | --- |
-| `type` | Start with `note` or choose a specific type such as `sop`, `concept`, `architecture`, `experience`, `decision` or `checklist`. Use `timeline` and `diary` for logs. |
+| `type` | Start with `note` or choose a specific type such as `sop`, `concept`, `architecture`, `experience`, `decision` or `checklist`. Use `diary` for daily notes. |
 | `status` | Ranking multipliers are `current` (default, 1.0), `draft` (0.9), `stale` (0.8), `deprecated` (0.65) and `archived` (0.6). |
 | `summary`, `aliases` | Write one sentence with the conclusion and add common names or abbreviations. Both fields feed full-text retrieval and chunk headers. |
 | `tags` | Cross-directory labels for exact tag filtering. |
@@ -148,7 +148,7 @@ Before indexing or embedding, `xpkm_core/chunker.py` transforms each Markdown pa
    - The engine checks the top raw decision before applying `status` weights. By default it flags `low_confidence` when both `noul < 0.15` and `score < 0.80`.
 3. **Explicit links** get priority. For confident hits, `neighbors_1hop` lists direct incoming and outgoing Markdown links. Both link and semantic results respect `blocked_paths` and active query filters. `read --neighbors` follows explicit links only.
 4. **Related pages** use any remaining slots in `retrieval.neighbors_limit` (default 8). The engine returns up to three additional pages in `related_pages`, preferring the same Brain, Domain and Topic, then other notes in the same Brain and Domain. It skips hits and explicit neighbors. Each page's best query-to-chunk cosine must reach `max(0.38, 0.75 × best query cosine)`. Within each group, the engine ranks by cosine times the status multiplier. `relation` is `topic` or `domain`, `via` identifies the originating hit and `similarity` is the raw cosine. This reuses query scores without another model call.
-5. Low-confidence results, raw clips, timeline and diary searches, and searches without vectors return an empty `related_pages` list. Read the source note before citing a suggestion.
+5. Low-confidence results, raw clips, diary searches, and searches without vectors return an empty `related_pages` list. Read the source note before citing a suggestion.
 
 ### 2.4 Query scope
 
@@ -157,7 +157,7 @@ python engine/xpkm/xpkm.py --vault demo query "NAS" --domain infra/home-lab/devi
 ```
 
 - `--brain infra --domain home-lab` selects a Domain. Pass its vault-relative Topic path to `--domain` to narrow the scope further. `--tag`, `--type` and `--status` can be combined. `--top-k` limits hit chunks (default 6).
-- Normal queries omit timelines and diaries. `--type timeline` includes both. `--type diary --domain work/diary/2025-04` selects only that month's work diaries. `--raw-only` searches untrusted material under `@raw/` separately.
+- Normal queries skip daily notes. Use `--type diary` for tasks, memos and summaries. Add `--domain work/diary/2026-12` to limit results to December’s work diaries. `--raw-only` searches untrusted material under `@raw/` separately.
 - All modes enforce `blocked_paths`. Exit code 3 signals an access refusal. Stay within the permitted scope and use `read` to verify a note.
 
 ### 2.5 Choosing a mode and checking evidence

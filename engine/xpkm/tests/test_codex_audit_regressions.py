@@ -147,12 +147,12 @@ class TestCodexAuditRegressions(unittest.TestCase):
         s3 = st.slug("Foo 1")
         self.assertEqual([s1, s2, s3], ["foo", "foo-1", "foo-1-1"])
 
-        # 2. Inline code `` `[timeline95::timeline]` `` and `` `%%keep%%` `` must NOT be stripped!
-        doc = "---\nsummary: Test %%strip_meta%% [timeline1::timeline]\n---\n# Title\nInline `[timeline95::timeline]` and `` `%%keep%%` `` vs real [timeline95::timeline] %%gone%%.\n"
+        # 2. Inline code `` `%%marker95%%` `` and `` `%%keep%%` `` must NOT be stripped!
+        doc = "---\nsummary: Test %%strip_meta%% %%marker1%%\n---\n# Title\nInline `%%marker95%%` and `` `%%keep%%` `` vs real %%marker95%% %%gone%%.\n"
         parsed = parse_markdown_page("study/test.md", doc)
         self.assertEqual(parsed.summary, "Test")
         body_line = parsed.cleaned_lines[-1]
-        self.assertIn("`[timeline95::timeline]`", body_line)
+        self.assertIn("`%%marker95%%`", body_line)
         self.assertIn("`` `%%keep%%` ``", body_line)
         self.assertNotIn("gone", body_line)
 
@@ -249,22 +249,22 @@ class TestCodexAuditRegressions(unittest.TestCase):
                     pass
 
     def test_round2_strict_bool_multiline_backticks_raw_isolation_and_migrate_junctions(self) -> None:
-        # 1. Multi-line inline backtick span protects `[timeline95::timeline]` inside a paragraph,
+        # 1. Multi-line inline backtick span protects `%%marker95%%` inside a paragraph,
         #    but NEVER crosses an ATX heading block boundary!
         ml_doc = (
             "# Multi\n"
-            "Start `[timeline95::timeline]\n"
+            "Start `%%marker95%%\n"
             "%%keep_multiline%%` end %%strip_me%%.\n\n"
             "Unclosed `backtick in para\n"
-            "## Heading [timeline7::timeline] %%strip_heading%%\n"
+            "## Heading %%marker7%% %%strip_heading%%\n"
             "Next para `closed`\n"
         )
         parsed_ml = parse_markdown_page("study/ml.md", ml_doc)
         joined_clean = "\n".join(parsed_ml.cleaned_lines)
-        self.assertIn("[timeline95::timeline]", joined_clean)
+        self.assertIn("%%marker95%%", joined_clean)
         self.assertIn("%%keep_multiline%%", joined_clean)
         self.assertNotIn("strip_me", joined_clean)
-        self.assertNotIn("[timeline7::timeline]", joined_clean)
+        self.assertNotIn("%%marker7%%", joined_clean)
         self.assertNotIn("strip_heading", joined_clean)
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -570,31 +570,31 @@ class TestCodexAuditRegressions(unittest.TestCase):
         self.assertEqual(load_yaml(dump_yaml(str_obj, force_builtin=False), force_builtin=True), str_obj)
         self.assertEqual(load_yaml(dump_yaml(str_obj, force_builtin=True), force_builtin=False), str_obj)
 
-        # Item 4a: 4-space & Tab indented codeblocks + unclosed blockquote fence vs indented Thino subtasks
+        # Item 4a: 4-space & Tab indented codeblocks + unclosed blockquote fence vs indented Markdown subtasks
         md_code_and_bq = (
             "# Section One\n\n"
             "Intro paragraph:\n\n"
             "    # 4-space indented codeblock\n"
-            '    keep_a = "%% [id::keep_4space] %% [timeline95::timeline]"\n'
+            '    keep_a = "%% [id::keep_4space] %% %%marker95%%"\n'
             '\tkeep_tab = "%% [id::keep_tab] %%"\n\n'
             "- [ ] Parent task %% [id::strip_parent] %%\n"
-            "    - [x] Nested subtask %% [id::strip_nested] [thinoType::TODO] %%\n\n"
+            "    - [x] Nested subtask %% [id::strip_nested] [private::draft] %%\n\n"
             "> [!note] Quote with unclosed fence\n"
             "> ```python\n"
             '> q = "%% [id::keep_in_bq_fence] %%"\n\n'
-            "Prose after blockquote %% [id::strip_after_bq] %% [timeline77::timeline]\n"
+            "Prose after blockquote %% [id::strip_after_bq] %% %%marker77%%\n"
             "## Heading After Unclosed Quote Fence\n"
         )
         parsed = parse_markdown_page("study/indented.md", md_code_and_bq)
         cleaned_txt = "\n".join(parsed.cleaned_lines)
         self.assertIn("keep_4space", cleaned_txt)
-        self.assertIn("[timeline95::timeline]", cleaned_txt)
+        self.assertIn("%%marker95%%", cleaned_txt)
         self.assertIn("keep_tab", cleaned_txt)
         self.assertIn("keep_in_bq_fence", cleaned_txt)
         self.assertNotIn("strip_parent", cleaned_txt)
         self.assertNotIn("strip_nested", cleaned_txt)
         self.assertNotIn("strip_after_bq", cleaned_txt)
-        self.assertNotIn("[timeline77::timeline]", cleaned_txt)
+        self.assertNotIn("%%marker77%%", cleaned_txt)
         self.assertIn("heading-after-unclosed-quote-fence", parsed.anchor_set)
 
         # Item 4b: Chunker overlap `start_line` reflects exact first line of carried `overlap_chars` tail (< prev.end_line)

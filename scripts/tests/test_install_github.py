@@ -82,6 +82,29 @@ class GitHubInstallerTest(unittest.TestCase):
         path.write_bytes(data)
         return path
 
+    def test_renamed_note_backup_rollback_and_custom_copy(self):
+        new, (old, _) = next(iter(kit.RENAMED_KIT_NOTES.items()))
+        rule = {new: (old, kit.digest(b'official\n'))}
+        previous = self.write(old, b'official\r\n')
+        current = self.vault / new
+        with patch.dict(kit.RENAMED_KIT_NOTES, rule):
+            plan = kit.Plan(self.vault, False, False)
+            plan.add(current, b'new', kind='example')
+            self.assertTrue(previous.exists())
+            self.assertEqual(plan.changes[previous], (b'official\r\n', None))
+            plan.apply(False)
+            self.assertFalse(previous.exists())
+            self.assertEqual(current.read_bytes(), b'new')
+            backup = next(plan.base.glob('install-*/*-' + previous.name))
+            self.assertEqual(backup.read_bytes(), b'official\r\n')
+            plan.rollback(plan.changes)
+            self.assertEqual(previous.read_bytes(), b'official\r\n')
+            self.assertFalse(current.exists())
+            previous.write_bytes(b'my changes')
+            plan = kit.Plan(self.vault, True, False)
+            plan.add(current, b'new', kind='example')
+            self.assertNotIn(previous, plan.changes)
+
     def test_selected_only_preview_idempotence_and_safe_update(self):
         self.install("xpkm-suite", "--dry-run")
         self.assertFalse(self.vault.exists())

@@ -11,8 +11,7 @@
 | `architecture` | **理解系统全局拓扑与分工** | 分层架构图（优先 Mermaid，禁正文 ASCII 框图）、核心组件职责表、端口/域名/数据流转链路、上下游关联入口 |
 | `concept` | **理解领域知识、设备档案或原理** | 核心定义/设备角色摘要、关键状态或原理拆解、对比表格、复查依据与适用边界 |
 | `note` | **普通笔记与专题综述** | 结论、来源、边界及相关正文链接。本级 `@INDEX.md` 负责导航 |
-| `diary` | **单日日记** | 按月归档，独立 `#todo`、`#memo` 与每日总结，见[日记规则](diary.md) |
-| `timeline` | **每日 Todo 时间轴与工作总结** | `# YYYY-MM-DD` 日期节、`> [!timeline]` 待办树（支持缩进子任务）、`> [!summary]` 每日总结日志 |
+| `diary` | **单日日记** | 每条轨道每天一篇。用独立的 `#todo`、`#memo` 和时间戳记录待办与速记，另写每日总结。见[日记规则](diary.md) |
 
 ## 选模板
 
@@ -22,9 +21,3 @@
 - [核对清单](../templates/checklist.md) · [系统架构](../templates/architecture.md) · [决策](../templates/decision.md)
 - 目录由代码生成，以下文件仅用于核对输出格式。参见[含子目录的索引](../templates/domain-index.md)和[只有文档的索引](../templates/topic-index.md)。
 - [上下文包](../templates/context-package.md)供交接，默认只返回给调用方。[原始剪藏](../templates/raw-clip.md)由 `clip` 负责归档，不能直接当作正式页。
-
-## `type: timeline` 跨方案特殊契约
-
-- `work/todo-timeline.md`、`life/todo-timeline.md` 及按年归档 `archive/todo-YYYY.md` 必须在 frontmatter 声明 `type: timeline`。
-- 按月归档时，`diary/@INDEX.md` 链接 `YYYY-MM/@INDEX.md`，月索引按日期倒序链接本月日记。时间轴文件也登记在所在目录的 `@INDEX.md`。
-- 常规检索过滤 `timeline` 和 `diary`，`--type timeline` 同时召回两者，`--type diary` 仅召回日记。可用 `--domain work/diary/2025-04` 进一步限定月份。

@@ -29,7 +29,7 @@
 | 模块 | ID | 适用平台 | 核心能力 |
 | :-: | --- | :-: | --- |
 | **M1** | `home-dashboard` | 全平台 | 原生 `XPKM Home` 指挥看板（`ItemView`）：顶部 KPI 指标栏、快捷搜索、多轨道三列任务看板、内嵌今日总结卡（`> [!summary]`）、零硬编码动态 Brain 网格与最近笔记 |
-| **M2** | `todo-timeline` | 全平台 | 可折叠月历（`Wxx` 周数、状态标记、14 天完成趋势）、待办与速记快捷输入、多轨道日记分片（按月/季/年/平铺）、分页时间轴、速记列表与统计、三态复选框（`[ ]` → `[/]` → `[x]`）、未完成顺延、每日总结与按年归档（`archive/todo-YYYY.md`） |
+| **M2** | `todo-timeline` | 全平台 | 可折叠月历（`Wxx` 周数、状态标记、14 天完成趋势）、待办与速记快捷输入、多轨道单日日记（按月/季/年/平铺）、分页时间轴、速记列表与统计、三态复选框（`[ ]` → `[/]` → `[x]`）、未完成顺延与每日总结 |
 | **M3** | `editing-toolbar` | 全平台 | 全程保选区的 5 分区毛玻璃排版工具条（支持状态栏画笔弹窗、悬浮 `Aa`、顶部/底部停靠四种形态），涵盖标题/块级/行内格式、5 色文字色与 5 色荧光高亮 |
 | **M4** | `workspace-plus` | 全平台 | 状态栏工作区快速切换与管理弹窗，支持行内直编改名、按工作区独立设置 `locked`（锁定快照）或 `live`（实时同步）持久化模式、一键归档/重置快照及动态加载命令 |
 | **M5** | `floating-toc` | 全平台 | 贴边停靠（左/右可选）毛玻璃悬浮目录：支持 `H1–H6` 角标、`Alt+F` 目录内检索、滚动追踪当前章节高亮、双视图跳转、固定/复制目录链接/折叠工具栏，时间轴页默认自动隐藏 |
@@ -60,7 +60,9 @@
 
 ### 日记中的待办、速记和总结（M2）
 
-在按日分片的轨道中，侧栏和动态时间轴共用当日 Markdown。把 `#todo` 和 `#memo` 分别写在章节标题下的独立一行。时间戳前无需列表符号。
+侧栏和动态时间轴共用当日日记。工作、私人、研学轨道默认使用 `work/diary/`、`life/diary/`、`study/diary/`。每条轨道每天一篇，默认按月分目录，也可按季度、按年分目录或平铺。
+
+把 `#todo` 和 `#memo` 分别写在章节标题下的独立一行。时间戳独占一行，前面不加列表符号。
 
 ```markdown
 ## 📋 待办清单
@@ -83,7 +85,7 @@
 ## 每日总结
 ```
 
-这篇日记有一项待办和一条待整理速记。一个时间戳下的多行速记合并显示。空行只影响排版。下一时间戳沿用章节标签，清空上一组的 `#idea` 等局部标签。旧版 `- 09:15 #todo` 仍可用作时间分组。单独的时间、标签和空复选框都不会生成任务。
+这篇日记有一项待办和一条待整理速记。一个时间戳下的多行速记合并显示。空行只影响排版。下一时间戳沿用章节标签，清空上一组的 `#idea` 等局部标签。单独的时间、标签和空复选框都不会生成任务。
 
 - **快捷输入**　点击「待办」或「速记」插入带 `#todo` 或 `#memo` 的时间戳，点 `#` 添加分类，按 `Ctrl+Enter` 提交。插件在对应章节末尾追加记录，缺少章节时自动创建。写入时去掉章节已有的重复标签。下方的彩色标签只筛选列表。
 - **省略时间**　输入框只比较目标章节最后一组的分类标签。标签一致（含双方都无分类）就续写，标签不同则自动加上所选日期和当前时间。空章节允许直接写入无时间列表。
@@ -115,8 +117,7 @@
 2. **零安装库内字体加载器（`VaultFontLoader`）**：首帧通过 `adapter.getResourcePath()` 动态加载 `.obsidian/fonts/*.woff2`（`local(...)` 本地优先 + `woff2` 回退），并内置桌面端符号链接越界防护，跨设备开箱即获一致中英混排与连字效果。
 3. **Fail-Closed 隐私隔离服务（`LocalConfigService`）**：解析 `@local/config.yaml` 中的 `blocked_paths`，在主页看板、待办轨道、最近文件、快速搜索、链接复制与 CLI 桥接中全链路隐身屏蔽；当配置文件 YAML 语法损坏时自动触发保守阻断并弹窗提示。
 4. **本机易变状态隔离（`LocalStateService`）**：将光标/滚动位置、当前激活轨道、月历折叠态、TOC 固定态与最近文件记录写入 `@local/obsidian-state.json`，避免日常阅读编辑频繁改写 `.obsidian/plugins/xpkm-suite/data.json` 引发多端同步冲突。
-5. **统一时间轴存储层（`TimelineStoreService`）**：同时兼容单文件时间轴与按日分片目录（`work/diary/YYYY-MM/YYYY-MM-DD.md`）、缩进子任务指纹回写与按年分卷归档。
-   日记按章节和时间段分别解析待办和速记。带正文的普通列表仍可在 `#todo` 范围内作为待办。
+5. **时间轴存储层（`TimelineStoreService`）** 从单日日记（如 `work/diary/YYYY-MM/YYYY-MM-DD.md`）汇总待办与速记，按日期、章节和时间段分组。编辑任务或子任务时写回对应日记。
 6. **目录维护**由 `directory-index.ts` 更新 `@INDEX.md` 中的链接，`IndexRefresh` 协调目录与桌面检索索引的刷新。
 7. **日记写入**通过 `diary-scope.ts` 和 `diary-writer.ts` 区分待办与速记章节，保留时间戳分组。
 
@@ -172,7 +173,7 @@ M9 默认把图片放进 `@attachments/` 下与笔记同路径的目录，去掉
 ## 常用命令面板指令
 
 - **看板与检索**：打开主页（`open-home-dashboard`）、打开最近文件视图（`open-recent-files`）、打开搜索面板（`open-search`）、打开 XPKM 混合精排搜索（`query`）
-- **时间轴与日记**：打开日历时间轴（`open-todo-calendar-sidebar`）、打开动态时间轴聚合页（`open-dynamic-timeline-page`）、顺延昨日未完成任务（`rollover-unfinished-todos`）、生成/刷新今日总结草稿（`generate-today-summary`）、归档往年记录（`archive-past-years-todos`）
+- **时间轴与日记** · 打开日历时间轴（`open-todo-calendar-sidebar`）、打开动态时间轴聚合页（`open-dynamic-timeline-page`）、顺延昨日未完成任务（`rollover-unfinished-todos`）、生成/刷新今日总结草稿（`generate-today-summary`）
 - **排版与工作区**：展开/收起排版工具条（`toggle-editing-toolbar`）、打开工作区管理弹窗（`open-workspace-plus`）、归档/重置当前工作区快照（`archive-current-workspace` / `reset-current-workspace`）、搜索悬浮目录（`search-floating-toc`）、插入秒级标准时间戳（`insert-standard-timestamp`）、复制相对 Markdown 链接（`copy-relative-markdown-link`）
 - **横幅、代码视图与隐私**：选择/移除顶部横幅（`choose-note-banner` / `remove-note-banner`）、切换代码/配置视图阅读与编辑模式（`toggle-code-view-read-edit`）、切换显示/隐藏受控目录（`toggle-hidden-explorer-dirs`）、重载 `@local/config.yaml` 隐私配置（`reload-privacy-config`）
 - **XPKM 引擎桥接（桌面端）**：`xpkm-lint`、`xpkm-doctor`、`xpkm-index-incremental`
@@ -209,6 +210,6 @@ plugins/xpkm-suite/
 │   ├── workspace-tools*.ts    # 白板、CSV 导出与 Copilot 命令
 │   ├── services/              # 日记、时间轴、目录索引、模板、字体和本机状态
 │   ├── modules/               # 12 个可独立开关的模块、代码视图和图片画廊
-│   └── utils/                 # markdown / module-logic / thino-composer / ui
+│   └── utils/                 # markdown / module-logic / ui
 └── tests/                     # Node 原生 node:test 单元测试套件
 ```

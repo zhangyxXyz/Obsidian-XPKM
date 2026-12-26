@@ -42,40 +42,40 @@ class TestParserChunkerAndClients(unittest.TestCase):
         self.assertNotIn(page.links[2].anchor.lower(), page.anchor_set)
         self.assertNotIn("标签-read-write", page.anchor_set)
 
-    def test_cross_plan_contract_b_obsidian_comments_and_timeline_markers_stripped(self) -> None:
+    def test_cross_plan_contract_b_obsidian_comments_stripped(self) -> None:
         md = """---
-type: timeline
-summary: Work timeline
+type: diary
+summary: Work diary
 updated: 2026-12-22
 ---
 
 # 2026-12-22
-[timeline95::timeline]
+%%marker95%%
 
-> [!thino] 09:30
-> - [ ] Ship XPKM engine %% [id::a1b2c3d4e5f60718] [thinoType::TODO] %%
+> [!note] 09:30
+> - [ ] Ship XPKM engine %% [id::a1b2c3d4e5f60718] [private::draft] %%
 >   - [x] Write parser %%
 multiline hidden hex deadbeefcafebabe
 %% visible tail
 
 ```python
-# Inside fenced code %% [id::keep_in_code] %% and [timeline99::timeline] stay intact
+# Inside fenced code %% [id::keep_in_code] %% and %%marker99%% stay intact
 x = "%%not_a_comment%%"
 ```
 """
-        parsed = parse_markdown_page("work/todo-timeline.md", md)
+        parsed = parse_markdown_page("work/diary/2026-12/2026-12-22.md", md)
         self.assertEqual(parsed.line_count, len(md.splitlines()))
         self.assertEqual(len(parsed.cleaned_lines), parsed.line_count)
 
         joined_clean = "\n".join(parsed.cleaned_lines)
         self.assertNotIn("a1b2c3d4e5f60718", joined_clean)
-        self.assertNotIn("thinoType::TODO", joined_clean)
+        self.assertNotIn("private::draft", joined_clean)
         self.assertNotIn("deadbeefcafebabe", joined_clean)
-        self.assertNotIn("[timeline95::timeline]", joined_clean)
+        self.assertNotIn("%%marker95%%", joined_clean)
         self.assertIn("visible tail", joined_clean)
         # Fenced code block contents must NOT be mangled!
         self.assertIn("keep_in_code", joined_clean)
-        self.assertIn("[timeline99::timeline]", joined_clean)
+        self.assertIn("%%marker99%%", joined_clean)
 
         chunks = chunk_parsed_page(parsed, target_chars=400, max_chars=1400)
         self.assertTrue(check_chunks_invariants(chunks, max_chars=1400))

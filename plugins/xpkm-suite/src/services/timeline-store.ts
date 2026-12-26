@@ -5,7 +5,7 @@ import { writeDiaryEntry } from "./diary-writer.ts";
 import {
   formatDateISO,
   formatDateTimeISO,
-  formatThinoTimestamp,
+  computeDiaryRootDir,
   formatTimelinePeriodFolder,
   getISOWeekInfo,
   getYesterdayISO,
@@ -15,7 +15,6 @@ import {
 } from "../utils/markdown.ts";
 
 export interface DiaryShardConfig {
-  enabled: boolean;
   splitPeriod: TimelineSplitPeriod;
 }
 
@@ -25,21 +24,7 @@ export function isDiaryDailyFilePath(filePath: string): string | null {
   return m ? m[1] : null;
 }
 
-export function computeDiaryRootDir(trackPath: string): string {
-  const norm = normalizeVaultPath(trackPath);
-  if (!norm || /^todo-timeline\.md$/i.test(norm)) return "diary";
-  const diarySegMatch = norm.match(/^(.*?)(?:^|\/)diary(?:\/.*)?$/i);
-  if (diarySegMatch) {
-    const prefix = diarySegMatch[1].replace(/\/+$/, "");
-    return prefix ? `${prefix}/diary` : "diary";
-  }
-  if (/\.md$/i.test(norm)) {
-    const slashIdx = norm.lastIndexOf("/");
-    const dir = slashIdx >= 0 ? norm.slice(0, slashIdx) : "";
-    return dir ? `${dir}/diary` : "diary";
-  }
-  return `${norm}/diary`;
-}
+export { computeDiaryRootDir };
 
 export function computeDiaryDailyPath(
   trackPath: string,
@@ -144,7 +129,6 @@ export type TaskMarkerChar = " " | "/" | "x" | "!" | "?" | "*" | "-";
 export interface TaskLocator {
   filePath: string;
   date: string;
-  blockId?: string;
   timestamp?: string;
   lineNumber: number;
   rawLine: string;
@@ -155,12 +139,8 @@ export interface TaskLocator {
 }
 
 export interface ParseTimelineOptions {
-  allowPlainTodoLists?: boolean;
-  requireTodoAnchor?: boolean;
-  strictTodoAnchor?: boolean;
   defaultDate?: string;
   defaultSortTimestampMs?: number;
-  frontmatterHasTodo?: boolean;
 }
 
 export function hasTodoTag(tags: readonly string[]): boolean {
@@ -171,7 +151,6 @@ export interface TodoTask {
   id: string;
   filePath: string;
   date: string;
-  blockId?: string;
   timestamp?: string;
   sortTimestampMs?: number;
   lineNumber: number;
@@ -195,7 +174,6 @@ export interface SummaryBlock {
   bodyLines: string[];
   startLine: number;
   endLine: number;
-  blockId?: string;
 }
 
 export interface MemoEntry {
@@ -259,18 +237,6 @@ export function parseStandaloneTimestampLine(
   return null;
 }
 
-export interface ThinoBlock {
-  date: string;
-  calloutType: "thino" | "timeline";
-  timestamp?: string;
-  blockId?: string;
-  thinoType?: string;
-  tags: string[];
-  startLine: number;
-  endLine: number;
-  rootTasks: TodoTask[];
-}
-
 export interface TimelineEntryGroup {
   id: string;
   date: string;
@@ -291,7 +257,6 @@ export interface TimelineDaySection {
   hasDiaryProse?: boolean;
   headingLine: number;
   endLine: number;
-  thinoBlocks: ThinoBlock[];
   entries: TimelineEntryGroup[];
   memos: MemoEntry[];
   summaries: SummaryBlock[];
@@ -305,33 +270,12 @@ export interface TimelineDocument {
   eol: "\r\n" | "\n";
   hasFrontmatter: boolean;
   frontmatterEndLine: number;
-  hasTimelineType: boolean;
   days: TimelineDaySection[];
   allRootTasks: TodoTask[];
   allMemos: MemoEntry[];
   allTasks: TodoTask[];
   allTags: string[];
   lineCount: number;
-}
-
-export interface ArchivedSectionEntry {
-  date: string;
-  rawLines: string[];
-  exactText: string;
-}
-
-export interface ArchiveFilePlan {
-  year: number;
-  archivePath: string;
-  sectionDates: string[];
-  sections: ArchivedSectionEntry[];
-  sectionsText: string;
-}
-
-export interface YearlyArchivePlan {
-  remainingActiveContent: string;
-  archives: ArchiveFilePlan[];
-  movedSectionCount: number;
 }
 
 export function markerToStatus(marker: string): TaskStatusCategory {
@@ -373,16 +317,6 @@ export function extractInlineTags(text: string): string[] {
     if (!tags.includes(tag)) tags.push(tag);
   }
   return tags;
-}
-
-function generateBlockHexId(): string {
-  const bytes = new Uint8Array(8);
-  if (typeof globalThis.crypto?.getRandomValues === "function") {
-    globalThis.crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < 8; i++) bytes[i] = Math.floor(Math.random() * 256);
-  }
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 function measureIndentColumns(indentStr: string): number {
@@ -449,8 +383,7 @@ function parsePlainListLine(line: string): ParsedTaskLine | null {
   };
 }
 
-// Legacy MEMO entries put metadata on its own list row. Keep this separate
-// from the editor's timestamp widget, which replaces an entire source line.
+// Standalone tags and optional list timestamps must never become tasks.
 export function parseEntryMarker(line: string, date: string) {
   const body = line.trim().replace(/^(?:[-*+]|\d+\.)\s+(?:\[[ xX/!?-]\]\s+)?/, "");
   const tags = body.includes("#") ? extractInlineTags(body) : [];
@@ -465,7 +398,7 @@ export function parseEntryMarker(line: string, date: string) {
 
 export function parseTimelineDocument(
   rawContent: string,
-  filePath = "work/todo-timeline.md",
+  filePath: string,
   options?: ParseTimelineOptions,
 ): TimelineDocument {
   const eol: "\r\n" | "\n" = rawContent.includes("\r\n") ? "\r\n" : "\n";
@@ -474,8 +407,7 @@ export function parseTimelineDocument(
 
   let hasFrontmatter = false;
   let frontmatterEndLine = -1;
-  let hasTimelineType = false;
-  let fmHasTodo = Boolean(options?.frontmatterHasTodo);
+  let fmHasTodo = false;
   let fmInTags = false;
   let fmDateFallback = "";
   let fmSortTimestampMs = 0;
@@ -489,12 +421,6 @@ export function parseTimelineDocument(
         hasFrontmatter = true;
         frontmatterEndLine = i;
         break;
-      }
-      if (/^\s*type\s*:\s*["']?timeline["']?\s*(?:#.*)?$/i.test(fl)) {
-        hasTimelineType = true;
-      }
-      if (/^\s*(?:cssclasses|cssclass)\s*:.*\btimeline\b/i.test(fl)) {
-        hasTimelineType = true;
       }
       const tsFieldMatch = fl.match(/^\s*(updated|created|date)\s*:\s*(.+)$/i);
       if (tsFieldMatch) {
@@ -523,11 +449,8 @@ export function parseTimelineDocument(
     }
   }
   const diaryDate = isDiaryDailyFilePath(filePath);
-  const fallbackDate = options?.defaultDate || diaryDate || fmDateFallback || formatDateISO();
+  const fallbackDate = diaryDate || fmDateFallback || options?.defaultDate || formatDateISO();
   const docSortTimestampMs = fmSortTimestampMs || options?.defaultSortTimestampMs || 0;
-  const allowPlain = options?.allowPlainTodoLists ?? true;
-  const requireTodo =
-    Boolean(diaryDate || options?.strictTodoAnchor) || (Boolean(options?.requireTodoAnchor) && !hasTimelineType);
 
   const days: TimelineDaySection[] = [];
   const allRootTasks: TodoTask[] = [];
@@ -535,8 +458,6 @@ export function parseTimelineDocument(
   const tagSet = new Set<string>();
 
   let currentDay = null as TimelineDaySection | null;
-  let currentThino = null as ThinoBlock | null;
-  let currentThinoEntry = null as TimelineEntryGroup | null;
   let currentPlainEntry = null as TimelineEntryGroup | null;
   let currentSummary = null as SummaryBlock | null;
   let entryOrderSeq = 0;
@@ -553,7 +474,6 @@ export function parseTimelineDocument(
       sourceFilePath: filePath,
       headingLine: lineIdx,
       endLine: lines.length - 1,
-      thinoBlocks: [],
       entries: [],
       memos: [],
       summaries: [],
@@ -566,11 +486,6 @@ export function parseTimelineDocument(
   };
 
   const closeActiveBlocks = (endLineIdx: number) => {
-    if (currentThino) {
-      currentThino.endLine = Math.max(currentThino.startLine, endLineIdx);
-      currentThino = null;
-      currentThinoEntry = null;
-    }
     if (currentSummary) {
       currentSummary.endLine = Math.max(currentSummary.startLine, endLineIdx);
       currentSummary = null;
@@ -607,25 +522,15 @@ export function parseTimelineDocument(
     const unquoted = line.replace(/^[ \t]*> ?/, "");
     const unquotedTrimmed = unquoted.trim();
 
-    if (/^(`{3,}|~{3,})/.test(unquotedTrimmed)) {
-      inCodeFence = !inCodeFence;
-      if (currentSummary && /^\s*>/.test(line)) {
-        currentSummary.endLine = i;
-        currentSummary.bodyLines.push(unquoted);
-      } else if (currentThino && /^\s*>/.test(line)) {
-        currentThino.endLine = i;
-        if (taskStack.length > 0) extendActiveTaskSubtree(i);
-      }
+    // Headings, tasks and fences inside a summary are summary text.
+    if (currentSummary && /^\s*>/.test(line)) {
+      currentSummary.endLine = i;
+      currentSummary.bodyLines.push(unquoted);
       continue;
     }
-    if (inCodeFence) {
-      if (currentSummary && /^\s*>/.test(line)) {
-        currentSummary.endLine = i;
-        currentSummary.bodyLines.push(unquoted);
-      } else if (currentThino && /^\s*>/.test(line)) {
-        currentThino.endLine = i;
-        if (taskStack.length > 0) extendActiveTaskSubtree(i);
-      }
+    const fence = /^(`{3,}|~{3,})/.test(unquotedTrimmed);
+    if (fence || inCodeFence) {
+      if (fence) inCodeFence = !inCodeFence;
       continue;
     }
 
@@ -633,7 +538,7 @@ export function parseTimelineDocument(
     if (dateHeadingMatch && (dateHeadingMatch[1] === "#" || !dateHeadingMatch[3] || hasTodoTag(extractInlineTags(trimmed)))) {
       const hLvl = dateHeadingMatch[1].length;
       const dhTags = extractInlineTags(trimmed);
-      diary?.heading(hLvl, trimmed, dhTags);
+      diary?.heading(hLvl, dhTags);
       if (hasTodoTag(dhTags)) {
         todoHeadingLvl = hLvl;
         todoHeadingTags = dhTags;
@@ -649,7 +554,7 @@ export function parseTimelineDocument(
       pendingPlainTs = null;
       currentPlainEntry = null;
       closeActiveBlocks(i - 1);
-      ensureDay(dateHeadingMatch[2], i);
+      ensureDay(diaryDate ?? dateHeadingMatch[2], i);
       continue;
     }
 
@@ -660,7 +565,7 @@ export function parseTimelineDocument(
       pendingPlainTs = null;
       const hLvl = genericHeading[1].length;
       const hTags = extractInlineTags(genericHeading[2]);
-      diary?.heading(hLvl, genericHeading[2], hTags);
+      diary?.heading(hLvl, hTags);
       if (hasTodoTag(hTags)) {
         todoHeadingLvl = hLvl;
         todoHeadingTags = hTags;
@@ -688,81 +593,30 @@ export function parseTimelineDocument(
       continue;
     }
 
-    const calloutMatch = line.match(
-      /^\s*>\s*\[!(thino|timeline|summary)(?:\|[^\]]*)?\][-+]?\s*(.*)$/i,
-    );
-    if (calloutMatch) {
+    const summary = line.match(/^\s*>\s*\[!summary(?:\|[^\]]*)?\][-+]?\s*(.*)$/i);
+    if (summary && diaryDate) {
       diary?.reset();
       closeActiveBlocks(i - 1);
       currentPlainEntry = null;
       pendingPlainTs = null;
       todoParaActive = false;
       inTodoSection = false;
-      const kind = calloutMatch[1].toLowerCase();
-      const restHeader = calloutMatch[2] ?? "";
-      const idMatch = restHeader.match(/\[id::([^\]]+)\]/i);
-      const blockId = idMatch ? idMatch[1].trim() : undefined;
-
-      const tsDateMatch = restHeader.match(/(\d{4})[/-](\d{2})[/-](\d{2})/);
-      const inferredDate =
-        currentDay?.date ??
-        (tsDateMatch ? `${tsDateMatch[1]}-${tsDateMatch[2]}-${tsDateMatch[3]}` : fallbackDate);
-      const day = ensureDay(inferredDate, currentDay ? currentDay.headingLine : i);
-
-      if (kind === "summary") {
-        currentSummary = {
-          date: day.date,
-          title: stripObsidianNoise(restHeader) || `每日总结 · ${day.date}`,
-          bodyLines: [],
-          startLine: i,
-          endLine: i,
-          blockId,
-        };
-        day.summaries.push(currentSummary);
-      } else {
-        const tsMatch = restHeader.match(/(\d{4}[/-]\d{2}[/-]\d{2}(?:\s+\d{2}:\d{2}(?::\d{2})?)?)/);
-        const typeMatch = restHeader.match(/\[(?:type|thinoType)::([^\]]+)\]/i);
-        const headerTags = extractInlineTags(restHeader);
-        for (const t of headerTags) {
-          tagSet.add(t);
-          if (!day.tags.includes(t)) day.tags.push(t);
-        }
-        const rawTs = tsMatch ? tsMatch[1] : undefined;
-        const parsedThinoTs = rawTs ? parseFlexibleTimestamp(rawTs) : null;
-        const tmPartMatch = rawTs?.match(/(\d{2}:\d{2}(?::\d{2})?)/);
-        currentThino = {
-          date: day.date,
-          calloutType: kind as "thino" | "timeline",
-          timestamp: rawTs,
-          blockId,
-          thinoType: typeMatch ? typeMatch[1].trim() : undefined,
-          tags: [...headerTags],
-          startLine: i,
-          endLine: i,
-          rootTasks: [],
-        };
-        day.thinoBlocks.push(currentThino);
-        currentThinoEntry = {
-          id: `${filePath}:${day.date}:thino:${blockId ?? i}`,
-          date: day.date,
-          sourceFilePath: filePath,
-          lineNumber: i,
-          timestamp: rawTs,
-          timePart: tmPartMatch ? (tmPartMatch[1].length === 5 ? `${tmPartMatch[1]}:00` : tmPartMatch[1]) : undefined,
-          sortTimestampMs: parsedThinoTs?.timeMs ?? docSortTimestampMs,
-          orderIndex: entryOrderSeq++,
-          tags: [...headerTags],
-          rootTasks: [],
-        };
-        day.entries.push(currentThinoEntry);
-      }
+      const day = ensureDay(diaryDate, i);
+      currentSummary = {
+        date: diaryDate,
+        title: stripObsidianNoise(summary[1]) || `每日总结 · ${diaryDate}`,
+        bodyLines: [],
+        startLine: i,
+        endLine: i,
+      };
+      day.summaries.push(currentSummary);
       continue;
     }
 
     if (trimmed === "") {
       closeActiveBlocks(i - 1);
       if (diary) {
-        // A quoted legacy timeline declaration cannot escape its callout.
+        // A quoted declaration cannot escape its callout.
         todoParaActive = false;
         todoParaTags = [];
         continue;
@@ -783,22 +637,12 @@ export function parseTimelineDocument(
     }
 
     const isBlockquoteLine = /^\s*>/.test(line);
-    if (!isBlockquoteLine && (currentThino || currentSummary)) {
+    if (!isBlockquoteLine && currentSummary) {
       closeActiveBlocks(i - 1);
       if (diary) {
         todoParaActive = false;
         todoParaTags = [];
       }
-    }
-
-    if (currentSummary && isBlockquoteLine) {
-      currentSummary.endLine = i;
-      currentSummary.bodyLines.push(unquoted);
-      continue;
-    }
-
-    if (currentThino && isBlockquoteLine) {
-      currentThino.endLine = i;
     }
 
     // Consume metadata before plain-list matching. A newer time replaces an
@@ -838,8 +682,8 @@ export function parseTimelineDocument(
       pendingPlainTs = null;
       continue;
     }
-    const parsedCandidate = parseTaskLine(line) ?? (allowPlain ? parsePlainListLine(line) : null);
-    if (diary && !currentThino && !currentSummary && !isBlockquoteLine) {
+    const parsedCandidate = parseTaskLine(line) ?? parsePlainListLine(line);
+    if (diary && !currentSummary && !isBlockquoteLine) {
       const localTags = extractInlineTags(parsedCandidate?.body ?? trimmed);
       const isChildTask = taskStack.some(t => t.indentColumns < (parsedCandidate?.indentCols ?? 0));
       const kind = diaryKind(localTags) ?? diary.kind;
@@ -871,26 +715,19 @@ export function parseTimelineDocument(
       }
 
       const inlineTags = extractInlineTags(parsedCandidate.body);
-      const thinoTodo = Boolean(currentThino && hasTodoTag(currentThino.tags));
-      const inTodoScope = diary && !currentThino
-        ? diary.kind === "todo" || todoParaActive
-        : fmHasTodo || todoHeadingLvl > 0 || todoParaActive || thinoTodo;
+      const inTodoScope = diary ? diary.kind === "todo" || todoParaActive : fmHasTodo || todoHeadingLvl > 0 || todoParaActive;
       const ancestorTodo = candidateStack.length > 0;
       const selfTodo = hasTodoTag(inlineTags);
-      const shouldAccept = parsedCandidate.isPlain
-        ? inTodoScope || ancestorTodo || selfTodo
-        : !requireTodo || inTodoScope || ancestorTodo || selfTodo;
-
-      if (shouldAccept) {
+      if (inTodoScope || ancestorTodo || selfTodo) {
         if (todoParaActive) todoParaAllowance = 0;
         inTodoSection = true;
         taskStack = candidateStack;
         const day = ensureDay(
-          currentDay?.date ?? pendingPlainTs?.dateISO ?? fallbackDate,
+          diaryDate ?? currentDay?.date ?? pendingPlainTs?.dateISO ?? fallbackDate,
           currentDay ? currentDay.headingLine : pendingPlainTs?.line ?? i,
         );
 
-        if (!currentThino && !currentPlainEntry) {
+        if (!currentPlainEntry) {
           const explicitEntryTags = diary ? diary.tags.filter(t => diaryKind([t]) !== "memo") : [
             ...(todoHeadingLvl > 0 ? todoHeadingTags : []),
             ...(todoParaActive && todoParaExplicitTags ? todoParaTags : []),
@@ -916,7 +753,7 @@ export function parseTimelineDocument(
         const cleanBody = stripObsidianNoise(
           parsedCandidate.body.replace(/\s*✅\s*\d{4}-\d{2}-\d{2}\s*$/u, ""),
         );
-        const scopeTags = diary && !currentThino ? [
+        const scopeTags = diary ? [
           ...diary.tags.filter(t => diaryKind([t]) !== "memo"),
           ...(todoParaActive ? todoParaTags : []),
           ...(taskStack.at(-1)?.tags ?? []),
@@ -927,12 +764,10 @@ export function parseTimelineDocument(
         const inheritedAnchorTag =
           (inTodoScope || ancestorTodo) &&
           !selfTodo &&
-          !scopeTags.some((t) => /^#todo(?:\/|$)/i.test(t)) &&
-          !currentThino?.tags.some((t) => /^#todo(?:\/|$)/i.test(t))
+          !hasTodoTag(scopeTags)
             ? ["#todo"]
             : [];
         const combinedTags = [
-          ...(currentThino ? currentThino.tags : []),
           ...scopeTags,
           ...inheritedAnchorTag,
           ...inlineTags,
@@ -946,14 +781,13 @@ export function parseTimelineDocument(
         const depth = taskStack.length;
         const fingerprint = computeTaskFingerprint(parsedCandidate.body);
         const parentFingerprints = taskStack.map((anc) => anc.locator.textFingerprint);
-        const activeEntry = currentThino ? currentThinoEntry : currentPlainEntry;
-        const entryTimestamp = currentThino?.timestamp ?? activeEntry?.timestamp;
+        const activeEntry = currentPlainEntry;
+        const entryTimestamp = activeEntry.timestamp;
         const effectiveSortTs = activeEntry?.sortTimestampMs || docSortTimestampMs;
         const task: TodoTask = {
-          id: `${filePath}:${day.date}:${currentThino?.blockId ?? activeEntry?.id ?? "plain"}:${i}:${fingerprint.slice(0, 24)}`,
+          id: `${activeEntry.id}:${i}:${fingerprint.slice(0, 24)}`,
           filePath,
           date: day.date,
-          blockId: currentThino?.blockId,
           timestamp: entryTimestamp,
           ...(effectiveSortTs > 0 ? { sortTimestampMs: effectiveSortTs } : {}),
           lineNumber: i,
@@ -971,7 +805,6 @@ export function parseTimelineDocument(
           locator: {
             filePath,
             date: day.date,
-            blockId: currentThino?.blockId,
             timestamp: entryTimestamp,
             lineNumber: i,
             rawLine: line,
@@ -988,7 +821,6 @@ export function parseTimelineDocument(
         } else {
           day.rootTasks.push(task);
           allRootTasks.push(task);
-          if (currentThino) currentThino.rootTasks.push(task);
           if (activeEntry) activeEntry.rootTasks.push(task);
         }
 
@@ -1000,7 +832,7 @@ export function parseTimelineDocument(
       taskStack = [];
       currentPlainEntry = null;
       inTodoSection = false;
-      if (diaryDate && !currentThino && !currentSummary) {
+      if (diaryDate && !currentSummary) {
         sawDiaryProse = true;
       }
     }
@@ -1038,17 +870,8 @@ export function parseTimelineDocument(
         currentPlainEntry = null;
         pendingPlainTs = null;
       }
-      if (diaryDate && !currentThino && !currentSummary && unquotedTrimmed !== "") {
+      if (diaryDate && !currentSummary && unquotedTrimmed !== "") {
         sawDiaryProse = true;
-      }
-    }
-
-    if (currentThino && isBlockquoteLine) {
-      for (const t of lineTags) {
-        tagSet.add(t);
-        if (!currentThino.tags.includes(t)) currentThino.tags.push(t);
-        if (currentThinoEntry && !currentThinoEntry.tags.includes(t)) currentThinoEntry.tags.push(t);
-        if (currentDay && !currentDay.tags.includes(t)) currentDay.tags.push(t);
       }
     }
   }
@@ -1110,7 +933,6 @@ export function parseTimelineDocument(
     eol,
     hasFrontmatter,
     frontmatterEndLine,
-    hasTimelineType,
     days,
     allMemos: days.flatMap(d => d.memos),
     allRootTasks,
@@ -1130,7 +952,7 @@ function sameParentChain(a: string[], b: string[]): boolean {
 
 /**
  * Safely relocate target task inside a freshly parsed `TimelineDocument` verifying:
- * date, blockId and explicit timestamp (when present), text, checkbox and ancestor chain.
+ * date and explicit timestamp (when present), text, checkbox and ancestor chain.
  * Aborts (`null`) whenever duplicate identical siblings make relocation ambiguous.
  */
 export function relocateTaskInDocument(
@@ -1144,9 +966,7 @@ export function relocateTaskInDocument(
     if (t.locator.textFingerprint !== locator.textFingerprint) return false;
     if (locator.timestamp && t.locator.timestamp !== locator.timestamp) return false;
     if (!sameParentChain(t.locator.parentFingerprints, wantParents)) return false;
-    if (locator.blockId ? t.blockId !== locator.blockId : t.date !== locator.date) {
-      return false;
-    }
+    if (t.date !== locator.date || t.filePath !== locator.filePath) return false;
     if (requireMarker && locator.markerChar && t.markerChar !== locator.markerChar) {
       return false;
     }
@@ -1217,7 +1037,6 @@ export function mergeAndSortTimelineDocuments(
       eol: "\n",
       hasFrontmatter: false,
       frontmatterEndLine: -1,
-      hasTimelineType: false,
       days: [],
       allMemos: [],
       allRootTasks: [],
@@ -1240,7 +1059,6 @@ export function mergeAndSortTimelineDocuments(
         dayMap.set(d.date, {
           ...d,
           sourceFilePath: d.sourceFilePath ?? doc.filePath,
-          thinoBlocks: [...d.thinoBlocks],
           entries: [...d.entries],
           memos: [...d.memos],
           summaries: [...d.summaries],
@@ -1255,7 +1073,6 @@ export function mergeAndSortTimelineDocuments(
           existing.sourceFilePath = d.sourceFilePath;
           existing.headingLine = d.headingLine;
         }
-        existing.thinoBlocks.push(...d.thinoBlocks);
         existing.entries.push(...d.entries);
         existing.memos.push(...d.memos);
         existing.summaries.push(...d.summaries);
@@ -1293,7 +1110,6 @@ export function mergeAndSortTimelineDocuments(
     eol: first.eol,
     hasFrontmatter: first.hasFrontmatter,
     frontmatterEndLine: first.frontmatterEndLine,
-    hasTimelineType: docs.some((d) => d.hasTimelineType),
     days,
     allMemos: days.flatMap(d => d.memos),
     allRootTasks,
@@ -1307,7 +1123,6 @@ export interface MutationResult {
   mutated: boolean;
   content: string;
   reason?: string;
-  movedCount?: number;
 }
 
 export type MemoAction = "flag" | "unflag" | "todo";
@@ -1423,21 +1238,6 @@ export function applyTaskTextEdit(
   return { mutated: updated !== rawContent, content: updated };
 }
 
-export function createInitialTimelineSkeleton(
-  todayISO: string = formatDateISO(),
-  eol: "\r\n" | "\n" = "\n",
-): string {
-  return [
-    "---",
-    "type: timeline",
-    "cssclasses: [timeline]",
-    `created: ${todayISO}`,
-    `updated: ${todayISO}`,
-    "---",
-    "",
-  ].join(eol);
-}
-
 export function applyQuickAddTask(
   rawContent: string,
   targetDateISO: string,
@@ -1450,246 +1250,18 @@ export function applyQuickAddTask(
     filePath?: string;
   },
 ): MutationResult {
-  const rawLinesInput = taskInput
-    .split(/\r?\n/)
-    .map((l) => l.replace(/\s+$/, ""))
-    .filter((l) => l.trim().length > 0);
-  if (rawLinesInput.length === 0) {
-    return { mutated: false, content: rawContent, reason: "empty-input" };
-  }
-
-  const targetFilePath = options?.filePath ?? "work/todo-timeline.md";
-  const diaryDate = isDiaryDailyFilePath(targetFilePath);
-  const baseContent =
-    rawContent.trim() === ""
-      ? diaryDate
-        ? createDiaryDailySkeleton(targetDateISO, "\n", options?.now ?? new Date())
-        : createInitialTimelineSkeleton(targetDateISO)
-      : rawContent;
-
-  if (diaryDate) {
-    const result = writeDiaryEntry(baseContent, targetDateISO, taskInput, { ...options, filePath: targetFilePath });
-    return result.mutated ? result : { ...result, content: rawContent };
-  }
-  if (options?.kind === "memo" || rawLinesInput.some(line =>
-    diaryKind(parseEntryMarker(line, targetDateISO)?.tags ?? []) === "memo")) {
+  const filePath = options?.filePath ?? computeDiaryDailyPath("work", targetDateISO);
+  if (isDiaryDailyFilePath(filePath) !== targetDateISO) {
     return { mutated: false, content: rawContent, reason: "diary-required" };
   }
-  const doc = parseTimelineDocument(baseContent, targetFilePath);
-  const lines = baseContent.split(/\r?\n/);
-  const marker = options?.marker ?? " ";
-  const now = options?.now ?? new Date();
-
-  interface QuickAddSegment {
-    timestamp?: string;
-    explicitTags: string[];
-    taskLines: string[];
-  }
-
-  const formatOneTask = (rawItem: string, taskIdxInSeg: number, quotePrefix: string): string => {
-    const indentMatch = rawItem.match(/^([ \t]*)(.*)$/);
-    let indent = indentMatch ? indentMatch[1] : "";
-    let text = indentMatch ? indentMatch[2].trim() : rawItem.trim();
-    const existingBox = text.match(/^[-*+]\s+\[([ xX/!?\-])\]\s+(.*)$/);
-    let itemMarker: TaskMarkerChar = taskIdxInSeg === 0 ? marker : " ";
-    if (existingBox) {
-      itemMarker = normalizeMarkerChar(existingBox[1]);
-      text = existingBox[2];
-    } else if (/^[-*+]\s+/.test(text)) {
-      text = text.replace(/^[-*+]\s+/, "");
-    }
-    if (taskIdxInSeg > 0 && indent === "" && !existingBox) indent = "\t";
-    return `${quotePrefix}${indent}- [${itemMarker}] ${text}`;
-  };
-
-  const segments: QuickAddSegment[] = [];
-  let curSeg: QuickAddSegment = { explicitTags: [], taskLines: [] };
-  const quotePfx = "> ";
-
-  for (const rawItem of rawLinesInput) {
-    const header = parseEntryMarker(rawItem, targetDateISO);
-    if (header) {
-      if (curSeg.taskLines.length) {
-        segments.push(curSeg);
-        curSeg = { explicitTags: [], taskLines: [] };
-      }
-      if (header.stamp) curSeg.timestamp = header.stamp.normalizedStamp;
-      for (const tg of header.tags) {
-        if (!curSeg.explicitTags.includes(tg)) curSeg.explicitTags.push(tg);
-      }
-      continue;
-    }
-    curSeg.taskLines.push(formatOneTask(rawItem, curSeg.taskLines.length, quotePfx));
-  }
-  if (curSeg.taskLines.length > 0) {
-    segments.push(curSeg);
-  }
-  if (segments.length === 0) {
-    return { mutated: false, content: rawContent, reason: "empty-input" };
-  }
-
-  // Legacy single-file `todo-timeline.md` (`> [!timeline]`) mode
-  const existingDay = doc.days.find((d) => d.date === targetDateISO);
-  if (existingDay && existingDay.thinoBlocks.length > 0 && segments.length === 1 && !segments[0].timestamp) {
-    const lastBlock = existingDay.thinoBlocks[existingDay.thinoBlocks.length - 1];
-    lines.splice(lastBlock.endLine + 1, 0, ...segments[0].taskLines);
-  } else {
-    const defaultTags = options?.tags ?? ["#todo"];
-    const allBlocks: string[] = [];
-    for (const seg of segments) {
-      const ts = seg.timestamp ? seg.timestamp.replace(/-/g, "/") : formatThinoTimestamp(now);
-      const hexId = generateBlockHexId();
-      const blkTags = seg.explicitTags.length > 0
-        ? (hasTodoTag(seg.explicitTags) ? seg.explicitTags : ["#todo", ...seg.explicitTags])
-        : defaultTags;
-      if (allBlocks.length > 0) allBlocks.push("");
-      allBlocks.push(
-        `> [!timeline] ${ts} %% [id::${hexId}] [type::TODO] %%`,
-        ...(blkTags.length > 0 ? [`> ${blkTags.join(" ")}`] : []),
-        ...seg.taskLines,
-      );
-    }
-
-    if (existingDay) {
-      const anchorLine =
-        existingDay.thinoBlocks.length > 0
-          ? existingDay.thinoBlocks[existingDay.thinoBlocks.length - 1].endLine + 1
-          : existingDay.headingLine + 1;
-      lines.splice(anchorLine, 0, ...(existingDay.thinoBlocks.length > 0 ? [""] : []), ...allBlocks, "");
-    } else {
-      const insertAt = doc.hasFrontmatter ? doc.frontmatterEndLine + 1 : 0;
-      const prefixBlank = insertAt < lines.length && lines[insertAt]?.trim() === "" ? [] : [""];
-      lines.splice(insertAt, 0, ...prefixBlank, `# ${targetDateISO}`, ...allBlocks, "");
-    }
-  }
-
-  return { mutated: true, content: lines.join(doc.eol) };
+  const base = rawContent.trim() ? rawContent : createDiaryDailySkeleton(targetDateISO, "\n", options?.now);
+  const result = writeDiaryEntry(base, targetDateISO, taskInput, { ...options, filePath });
+  return result.mutated ? result : { ...result, content: rawContent };
 }
 
 function subtreeHasUnfinished(task: TodoTask): boolean {
   if (task.status === "todo" || task.status === "doing") return true;
   return task.children.some((c) => subtreeHasUnfinished(c));
-}
-
-export function applyRolloverUnfinished(
-  rawContent: string,
-  filePath: string,
-  todayISO: string = formatDateISO(),
-  options?: {
-    sourceDateISO?: string;
-    allPriorDates?: boolean;
-    now?: Date;
-    defaultTags?: string[];
-  },
-): MutationResult {
-  if (!rawContent.trim()) {
-    return { mutated: false, content: rawContent, movedCount: 0 };
-  }
-
-  const doc = parseTimelineDocument(rawContent, filePath);
-  const targetSourceDate = options?.sourceDateISO ?? getYesterdayISO(todayISO);
-  const candidateDays = doc.days.filter((d) =>
-    options?.allPriorDates && !options?.sourceDateISO
-      ? d.date < todayISO
-      : d.date === targetSourceDate,
-  );
-
-  const lineRangesToRemove: { start: number; end: number }[] = [];
-  const carriedLines: string[] = [];
-  let movedRootCount = 0;
-
-  for (const day of candidateDays) {
-    for (const rootTask of day.rootTasks) {
-      if (!subtreeHasUnfinished(rootTask)) continue;
-      movedRootCount++;
-      lineRangesToRemove.push({
-        start: rootTask.lineNumber,
-        end: rootTask.subtreeEndLine,
-      });
-    }
-  }
-
-  if (movedRootCount === 0) {
-    return { mutated: false, content: rawContent, movedCount: 0 };
-  }
-
-  const lines = rawContent.split(/\r?\n/);
-
-  for (const range of lineRangesToRemove) {
-    for (let idx = range.start; idx <= range.end; idx++) {
-      const rawLine = lines[idx];
-      carriedLines.push(/^\s*>/.test(rawLine) ? rawLine : `> ${rawLine}`);
-    }
-  }
-
-  const removedSet = new Set<number>();
-  for (const r of lineRangesToRemove) {
-    for (let idx = r.start; idx <= r.end; idx++) removedSet.add(idx);
-  }
-
-  for (const day of candidateDays) {
-    for (const block of day.thinoBlocks) {
-      let hasRemainingContent = false;
-      for (let idx = block.startLine + 1; idx <= block.endLine; idx++) {
-        if (removedSet.has(idx)) continue;
-        const body = lines[idx].replace(/^\s*>\s*/, "").trim();
-        const withoutTags = body.replace(/#[\p{L}\p{N}_\-/]+/gu, "").trim();
-        if (withoutTags.length > 0) {
-          hasRemainingContent = true;
-          break;
-        }
-      }
-      if (!hasRemainingContent) {
-        for (let idx = block.startLine; idx <= block.endLine; idx++) removedSet.add(idx);
-      }
-    }
-  }
-
-  for (const day of candidateDays) {
-    let hasRemainingInDay = false;
-    for (let idx = day.headingLine + 1; idx <= day.endLine; idx++) {
-      if (!removedSet.has(idx) && lines[idx].trim() !== "") {
-        hasRemainingInDay = true;
-        break;
-      }
-    }
-    if (!hasRemainingInDay && lines[day.headingLine]?.trim().startsWith("# ")) {
-      removedSet.add(day.headingLine);
-    }
-  }
-
-  const survivingLines = lines.filter((_l, idx) => !removedSet.has(idx));
-  const intermediateContent = survivingLines.join(doc.eol);
-  const intermediateDoc = parseTimelineDocument(intermediateContent, filePath);
-  const nextLines = intermediateContent.split(/\r?\n/);
-
-  const todaySection = intermediateDoc.days.find((d) => d.date === todayISO);
-  if (todaySection && todaySection.thinoBlocks.length > 0) {
-    nextLines.splice(todaySection.thinoBlocks[0].endLine + 1, 0, ...carriedLines);
-  } else {
-    const ts = formatThinoTimestamp(options?.now ?? new Date());
-    const hexId = generateBlockHexId();
-    const tags = options?.defaultTags ?? ["#todo"];
-    const newBlock = [
-      `> [!timeline] ${ts} %% [id::${hexId}] [type::TODO] %%`,
-      ...(tags.length > 0 ? [`> ${tags.join(" ")}`] : []),
-      ...carriedLines,
-    ];
-    if (todaySection) {
-      nextLines.splice(todaySection.headingLine + 1, 0, ...newBlock, "");
-    } else {
-      const insertAt = intermediateDoc.hasFrontmatter
-        ? intermediateDoc.frontmatterEndLine + 1
-        : 0;
-      nextLines.splice(insertAt, 0, "", `# ${todayISO}`, ...newBlock, "");
-    }
-  }
-
-  const cleaned = nextLines
-    .join(doc.eol)
-    .replace(new RegExp(`(${doc.eol}){4,}`, "g"), `${doc.eol}${doc.eol}${doc.eol}`);
-
-  return { mutated: true, content: cleaned, movedCount: movedRootCount };
 }
 
 export function buildDailySummaryDraftLines(
@@ -1777,21 +1349,14 @@ export function applyUpsertDailySummary(
   rawContent: string,
   dateISO: string,
   bodyLines: string[],
-  filePath = "work/todo-timeline.md",
+  filePath = computeDiaryDailyPath("work", dateISO),
   expectedExistingBody?: string,
 ): MutationResult {
-  const diaryDate = isDiaryDailyFilePath(filePath);
-  const baseContent =
-    rawContent.trim() === ""
-      ? diaryDate
-        ? createDiaryDailySkeleton(dateISO)
-        : createInitialTimelineSkeleton(dateISO)
-      : rawContent;
-  const doc = parseTimelineDocument(
-    baseContent,
-    filePath,
-    diaryDate ? { strictTodoAnchor: true, allowPlainTodoLists: true, defaultDate: diaryDate } : undefined,
-  );
+  if (isDiaryDailyFilePath(filePath) !== dateISO) {
+    return { mutated: false, content: rawContent, reason: "diary-required" };
+  }
+  const baseContent = rawContent.trim() ? rawContent : createDiaryDailySkeleton(dateISO);
+  const doc = parseTimelineDocument(baseContent, filePath);
   const lines = baseContent.split(/\r?\n/);
 
   const summaryCalloutLines = [
@@ -1813,14 +1378,12 @@ export function applyUpsertDailySummary(
       existing.endLine - existing.startLine + 1,
       ...summaryCalloutLines,
     );
-    if (diaryDate) {
-      let k = existing.startLine - 1;
-      while (k >= 0 && lines[k]?.trim() === "") k--;
-      if (k < 0 || !/^#{1,6}\s+每日总结\s*$/i.test(lines[k]?.trim() ?? "")) {
-        lines.splice(existing.startLine, 0, "## 每日总结", "");
-      }
+    let k = existing.startLine - 1;
+    while (k >= 0 && lines[k]?.trim() === "") k--;
+    if (k < 0 || !/^#{1,6}\s+每日总结\s*$/i.test(lines[k]?.trim() ?? "")) {
+      lines.splice(existing.startLine, 0, "## 每日总结", "");
     }
-  } else if (diaryDate) {
+  } else {
     while (lines.length > 0 && lines[lines.length - 1]?.trim() === "") lines.pop();
     const lastNonEmpty = lines[lines.length - 1]?.trim() ?? "";
     if (/^#{1,6}\s+每日总结\s*$/i.test(lastNonEmpty)) {
@@ -1828,262 +1391,9 @@ export function applyUpsertDailySummary(
     } else {
       lines.push("", "## 每日总结", "", ...summaryCalloutLines, "");
     }
-  } else if (day) {
-    lines.splice(day.endLine + 1, 0, "", ...summaryCalloutLines);
-  } else {
-    const insertAt = doc.hasFrontmatter ? doc.frontmatterEndLine + 1 : 0;
-    lines.splice(insertAt, 0, "", `# ${dateISO}`, ...summaryCalloutLines, "");
   }
 
   return { mutated: true, content: lines.join(doc.eol) };
-}
-
-export function computeArchivePath(activeFilePath: string, year: number): string {
-  const norm = normalizeVaultPath(activeFilePath);
-  const slashIdx = norm.lastIndexOf("/");
-  const dir = slashIdx >= 0 ? norm.slice(0, slashIdx) : "";
-  return dir ? `${dir}/archive/todo-${year}.md` : `archive/todo-${year}.md`;
-}
-
-export function planYearlyArchive(
-  rawContent: string,
-  activeFilePath: string,
-  currentYear: number,
-): YearlyArchivePlan {
-  const doc = parseTimelineDocument(rawContent, activeFilePath);
-  if (doc.days.length === 0) {
-    return { remainingActiveContent: rawContent, archives: [], movedSectionCount: 0 };
-  }
-
-  const lines = rawContent.split(/\r?\n/);
-  const archiveDaysByYear = new Map<number, ArchivedSectionEntry[]>();
-  const removedLineIndices = new Set<number>();
-  let movedSectionCount = 0;
-
-  for (let dIdx = 0; dIdx < doc.days.length; dIdx++) {
-    const day = doc.days[dIdx];
-    if (!lines[day.headingLine]?.trim().startsWith("# ")) continue;
-    const yearNum = Number(day.date.slice(0, 4));
-    if (!Number.isFinite(yearNum) || yearNum >= currentYear) continue;
-
-    const nextSectionStart =
-      dIdx + 1 < doc.days.length ? doc.days[dIdx + 1].headingLine : lines.length;
-    const trimmedSlice = trimTailEmpty(lines.slice(day.headingLine, nextSectionStart));
-
-    const bucket = archiveDaysByYear.get(yearNum) ?? [];
-    bucket.push({
-      date: day.date,
-      rawLines: trimmedSlice,
-      exactText: trimmedSlice.join("\n"),
-    });
-    archiveDaysByYear.set(yearNum, bucket);
-    movedSectionCount++;
-
-    for (let l = day.headingLine; l < nextSectionStart; l++) {
-      removedLineIndices.add(l);
-    }
-  }
-
-  if (movedSectionCount === 0) {
-    return { remainingActiveContent: rawContent, archives: [], movedSectionCount: 0 };
-  }
-
-  const remainingLines = lines.filter((_l, idx) => !removedLineIndices.has(idx));
-  const archives: ArchiveFilePlan[] = [];
-
-  for (const year of [...archiveDaysByYear.keys()].sort((a, b) => b - a)) {
-    const sections = archiveDaysByYear.get(year) ?? [];
-    sections.sort((a, b) => b.date.localeCompare(a.date));
-    archives.push({
-      year,
-      archivePath: computeArchivePath(activeFilePath, year),
-      sectionDates: sections.map((s) => s.date),
-      sections,
-      sectionsText: sections.map((s) => s.rawLines.join(doc.eol)).join(`${doc.eol}${doc.eol}`),
-    });
-  }
-
-  return {
-    remainingActiveContent: remainingLines.join(doc.eol).trimEnd() + doc.eol,
-    archives,
-    movedSectionCount,
-  };
-}
-
-/**
- * Prune ONLY sections from `liveRawContent` whose live normalized text still matches byte-for-byte
- * one of the `persistedSections` already written to `archive/todo-YYYY.md`.
- * Any section modified concurrently after the archive snapshot stays untouched in the active file!
- */
-export function pruneVerifiedArchivedSections(
-  liveRawContent: string,
-  activeFilePath: string,
-  persistedExactTextsByDate: Map<string, Set<string>>,
-): { content: string; prunedCount: number } {
-  const doc = parseTimelineDocument(liveRawContent, activeFilePath);
-  if (doc.days.length === 0) return { content: liveRawContent, prunedCount: 0 };
-
-  const lines = liveRawContent.split(/\r?\n/);
-  const removed = new Set<number>();
-  let prunedCount = 0;
-
-  for (let dIdx = 0; dIdx < doc.days.length; dIdx++) {
-    const day = doc.days[dIdx];
-    if (!lines[day.headingLine]?.trim().startsWith("# ")) continue;
-    const verifiedSet = persistedExactTextsByDate.get(day.date);
-    if (!verifiedSet) continue;
-
-    const nextStart = dIdx + 1 < doc.days.length ? doc.days[dIdx + 1].headingLine : lines.length;
-    const liveExact = trimTailEmpty(lines.slice(day.headingLine, nextStart)).join("\n");
-    if (verifiedSet.has(liveExact)) {
-      prunedCount++;
-      for (let l = day.headingLine; l < nextStart; l++) removed.add(l);
-    }
-  }
-
-  if (prunedCount === 0) return { content: liveRawContent, prunedCount: 0 };
-  const surviving = lines.filter((_l, idx) => !removed.has(idx));
-  return {
-    content: surviving.join(doc.eol).trimEnd() + doc.eol,
-    prunedCount,
-  };
-}
-
-function trimTailEmpty(arr: string[]): string[] {
-  const copy = [...arr];
-  while (copy.length > 0 && copy[copy.length - 1].trim() === "") copy.pop();
-  return copy;
-}
-
-/**
- * Merge archived sections into `archive/todo-YYYY.md`, preserving existing custom frontmatter,
- * preamble text, leading indentation (such as 4-space code blocks), and empty date headings.
- */
-export function buildMergedArchiveContent(
-  existingArchiveContent: string | null,
-  plan: ArchiveFilePlan,
-  todayISO: string = formatDateISO(),
-  eol: "\r\n" | "\n" = "\n",
-): string {
-  const sectionsByDate = new Map<string, string[]>();
-  let frontmatterBlock = [
-    "---",
-    "type: timeline",
-    "cssclasses: [timeline]",
-    `archive_year: ${plan.year}`,
-    `updated: ${todayISO}`,
-    "---",
-  ].join(eol);
-  let preamble = "";
-
-  const pushDateSection = (date: string, rawSectionLines: string[]) => {
-    const list = sectionsByDate.get(date) ?? [];
-    const bodyLines = trimTailEmpty(rawSectionLines.slice(1));
-    if (bodyLines.length > 0) {
-      const bodyOnly = bodyLines.join(eol);
-      if (!list.includes(bodyOnly)) list.push(bodyOnly);
-    }
-    sectionsByDate.set(date, list);
-  };
-
-  if (existingArchiveContent && existingArchiveContent.trim() !== "") {
-    const existingDoc = parseTimelineDocument(existingArchiveContent, plan.archivePath);
-    const existingLines = existingArchiveContent.replace(/^\uFEFF/, "").split(/\r?\n/);
-
-    if (existingDoc.hasFrontmatter) {
-      const fmLines = existingLines.slice(0, existingDoc.frontmatterEndLine + 1);
-      if (!existingDoc.hasTimelineType) {
-        fmLines.splice(1, 0, "type: timeline");
-      }
-      frontmatterBlock = fmLines.join(eol);
-    }
-
-    const firstHeadingLine =
-      existingDoc.days.length > 0 ? existingDoc.days[0].headingLine : existingLines.length;
-    const preambleStart = existingDoc.hasFrontmatter ? existingDoc.frontmatterEndLine + 1 : 0;
-    if (firstHeadingLine > preambleStart) {
-      preamble = trimTailEmpty(existingLines.slice(preambleStart, firstHeadingLine))
-        .join(eol)
-        .replace(/^(?:[ \t]*\r?\n)+/, "");
-    }
-
-    for (let i = 0; i < existingDoc.days.length; i++) {
-      const d = existingDoc.days[i];
-      if (!existingLines[d.headingLine]?.trim().startsWith("# ")) continue;
-      const nextStart =
-        i + 1 < existingDoc.days.length ? existingDoc.days[i + 1].headingLine : existingLines.length;
-      pushDateSection(d.date, existingLines.slice(d.headingLine, nextStart));
-    }
-  }
-
-  for (const sec of plan.sections) {
-    pushDateSection(sec.date, sec.rawLines);
-  }
-
-  const sortedDates = [...sectionsByDate.keys()].sort((a, b) => b.localeCompare(a));
-  const renderedSections = sortedDates
-    .map((dt) => {
-      const bodies = sectionsByDate.get(dt) ?? [];
-      return bodies.length > 0 ? `# ${dt}${eol}${bodies.join(`${eol}${eol}`)}` : `# ${dt}`;
-    })
-    .join(`${eol}${eol}`);
-
-  const parts = [frontmatterBlock];
-  if (preamble) parts.push(preamble);
-  if (renderedSections) parts.push(renderedSections);
-  return parts.join(`${eol}${eol}`) + eol;
-}
-
-/**
- * Verify against the ACTUAL persisted archive text which planned sections were losslessly stored
- * (matching exact date heading AND exact contiguous non-heading lines including leading spaces).
- */
-export function verifyPersistedArchiveSections(
-  persistedArchiveRaw: string,
-  archivePath: string,
-  plannedSections: ArchiveFilePlan["sections"],
-): Set<string> {
-  const verifiedExactTexts = new Set<string>();
-  const doc = parseTimelineDocument(persistedArchiveRaw, archivePath);
-  const lines = persistedArchiveRaw.replace(/^\uFEFF/, "").split(/\r?\n/);
-
-  const persistedLinesByDate = new Map<string, string[]>();
-  for (let i = 0; i < doc.days.length; i++) {
-    const d = doc.days[i];
-    if (!lines[d.headingLine]?.trim().startsWith("# ")) continue;
-    const nextStart = i + 1 < doc.days.length ? doc.days[i + 1].headingLine : lines.length;
-    persistedLinesByDate.set(d.date, trimTailEmpty(lines.slice(d.headingLine + 1, nextStart)));
-  }
-
-  for (const sec of plannedSections) {
-    const persistedBody = persistedLinesByDate.get(sec.date);
-    if (!persistedBody) continue;
-    const wantBody = trimTailEmpty(sec.rawLines.slice(1));
-
-    if (wantBody.length === 0) {
-      verifiedExactTexts.add(sec.exactText);
-      continue;
-    }
-
-    // Verify exact contiguous line-by-line match (preserving 4-space code indentation verbatim!)
-    let found = false;
-    for (let start = 0; start + wantBody.length <= persistedBody.length; start++) {
-      let allMatch = true;
-      for (let k = 0; k < wantBody.length; k++) {
-        if (persistedBody[start + k] !== wantBody[k]) {
-          allMatch = false;
-          break;
-        }
-      }
-      if (allMatch) {
-        found = true;
-        break;
-      }
-    }
-    if (found) verifiedExactTexts.add(sec.exactText);
-  }
-
-  return verifiedExactTexts;
 }
 
 function enqueueOne<T>(
@@ -2106,79 +1416,7 @@ function enqueueOne<T>(
   return next;
 }
 
-function enqueueAll<T>(
-  queues: Map<string, Promise<unknown>>,
-  paths: string[],
-  fn: () => Promise<T>,
-): Promise<T> {
-  const unique = [...new Set(paths.map((p) => normalizeVaultPath(p).toLowerCase()))].sort();
-  const wrap = (idx: number): Promise<T> =>
-    idx >= unique.length ? fn() : enqueueOne(queues, unique[idx], () => wrap(idx + 1));
-  return wrap(0);
-}
-
-const NO_MUT: MutationResult = { mutated: false, content: "", movedCount: 0 };
-
-function unwrapLegacyTimelineSectionToCleanDiary(sectionLines: string[]): string[] {
-  const out: string[] = [];
-  let inTimelineCallout = false;
-  let pendingTags: string[] = [];
-
-  const flushHeadingIfNeeded = () => {
-    if (pendingTags.length > 0) {
-      if (out.length > 0 && out[out.length - 1]?.trim() !== "") out.push("");
-      out.push("## 今日待办", "", pendingTags.join(" "), "");
-      pendingTags = [];
-    }
-  };
-
-  for (const line of sectionLines) {
-    const calloutM = line.match(/^\s*>\s*\[!(thino|timeline|summary)(?:\|[^\]]*)?\][-+]?\s*(.*)$/i);
-    if (calloutM) {
-      const kind = calloutM[1].toLowerCase();
-      if (kind === "summary") {
-        inTimelineCallout = false;
-        pendingTags = [];
-        if (out.length > 0 && out[out.length - 1]?.trim() !== "") out.push("");
-        const prevLine = [...out].reverse().find((x) => x.trim() !== "") ?? "";
-        if (!/^#{1,6}\s+每日总结\s*$/i.test(prevLine.trim())) {
-          out.push("## 每日总结", "");
-        }
-        out.push(line);
-      } else {
-        inTimelineCallout = true;
-        const hTags = extractInlineTags(calloutM[2] ?? "");
-        pendingTags = hasTodoTag(hTags) ? hTags : ["#todo", ...hTags];
-      }
-      continue;
-    }
-
-    if (inTimelineCallout) {
-      if (/^\s*>/.test(line)) {
-        const unq = line.replace(/^[ \t]*> ?/, "");
-        const trimmed = unq.trim();
-        if (!trimmed) continue;
-        // Pure tag line like `> #todo #工作日志 #xpkm`
-        const lineTags = extractInlineTags(trimmed);
-        const strippedTags = trimmed.replace(/#[\p{L}\p{N}_\-/]+/gu, "").trim();
-        if (lineTags.length > 0 && strippedTags === "") {
-          for (const tg of lineTags) {
-            if (!pendingTags.includes(tg)) pendingTags.push(tg);
-          }
-          continue;
-        }
-        flushHeadingIfNeeded();
-        out.push(unq);
-        continue;
-      }
-      inTimelineCallout = false;
-      pendingTags = [];
-    }
-
-    out.push(line);
-  }
-  return out;
-}
+const NO_MUT: MutationResult = { mutated: false, content: "" };
 
 interface CachedParsedDoc {
   mtime: number;
@@ -2191,12 +1429,7 @@ function extractUnfinishedFromDiaryRaw(
   rawContent: string,
   filePath: string,
 ): { mutated: boolean; remainingContent: string; carriedTaskLines: string[]; movedCount: number } {
-  const diaryDate = isDiaryDailyFilePath(filePath) ?? formatDateISO();
-  const doc = parseTimelineDocument(rawContent, filePath, {
-    strictTodoAnchor: true,
-    allowPlainTodoLists: true,
-    defaultDate: diaryDate,
-  });
+  const doc = parseTimelineDocument(rawContent, filePath);
   const lineRanges: { start: number; end: number }[] = [];
   let movedCount = 0;
   for (const day of doc.days) {
@@ -2222,26 +1455,7 @@ function extractUnfinishedFromDiaryRaw(
       carriedTaskLines.push(body.startsWith(prefix) ? body.slice(prefix.length) : body);
     }
   }
-  for (const day of doc.days) {
-    for (const block of day.thinoBlocks) {
-      let hasRem = false;
-      for (let idx = block.startLine + 1; idx <= block.endLine; idx++) {
-        if (removed.has(idx)) continue;
-        const body = lines[idx].replace(/^\s*>\s*/, "").replace(/#[\p{L}\p{N}_\-/]+/gu, "").trim();
-        if (body.length > 0) {
-          hasRem = true;
-          break;
-        }
-      }
-      if (!hasRem) {
-        for (let idx = block.startLine; idx <= block.endLine; idx++) removed.add(idx);
-      }
-    }
-  }
-  const nextRaw = lines
-    .filter((_l, idx) => !removed.has(idx))
-    .join(doc.eol)
-    .replace(new RegExp(`(${doc.eol}){4,}`, "g"), `${doc.eol}${doc.eol}${doc.eol}`);
+  const nextRaw = rawContent.split("\n").filter((_, idx) => !removed.has(idx)).join("\n");
   return {
     mutated: nextRaw !== rawContent,
     remainingContent: nextRaw,
@@ -2254,7 +1468,6 @@ export class TimelineStoreService {
   #app: App;
   #blk: (relPath: string) => boolean;
   #ntf?: (msg: string) => void;
-  #canLeg: (normPath: string) => boolean;
   #diaryCfg: () => DiaryShardConfig;
   #qs = new Map<string, Promise<unknown>>();
   #parseCache = new Map<string, CachedParsedDoc>();
@@ -2263,15 +1476,12 @@ export class TimelineStoreService {
     app: App,
     isPathBlocked: (relPath: string) => boolean,
     notify?: (msg: string) => void,
-    canFallbackToLegacy?: (normTargetPath: string) => boolean,
     getDiaryConfig?: () => DiaryShardConfig,
   ) {
     this.#app = app;
     this.#blk = isPathBlocked;
     this.#ntf = notify;
-    this.#canLeg =
-      canFallbackToLegacy ?? ((norm) => !/^life(?:\/|$)/i.test(norm));
-    this.#diaryCfg = getDiaryConfig ?? (() => ({ enabled: false, splitPeriod: "month" }));
+    this.#diaryCfg = getDiaryConfig ?? (() => ({ splitPeriod: "month" }));
   }
 
   invalidateCache(relPath?: string): void {
@@ -2287,9 +1497,7 @@ export class TimelineStoreService {
     const key = fp.toLowerCase();
     const mtime = typeof file.stat?.mtime === "number" ? file.stat.mtime : 0;
     const size = typeof file.stat?.size === "number" ? file.stat.size : -1;
-    const optKey = opts
-      ? `${opts.allowPlainTodoLists ?? true}|${opts.requireTodoAnchor ?? false}|${opts.strictTodoAnchor ?? false}|${opts.defaultDate ?? ""}`
-      : "default";
+    const optKey = opts?.defaultDate ?? "";
 
     if (mtime > 0 && size >= 0) {
       const hit = this.#parseCache.get(key);
@@ -2305,26 +1513,6 @@ export class TimelineStoreService {
       this.#parseCache.set(key, { mtime, size, optKey, doc });
     }
     return doc;
-  }
-
-  #leg(targetPath: string, requested = false): boolean {
-    if (!requested) return false;
-    return this.#canLeg(normalizeVaultPath(targetPath));
-  }
-
-  #isDirPath(norm: string): boolean {
-    if (!norm) return false;
-    const af = this.#app.vault.getAbstractFileByPath(norm);
-    return af ? !("extension" in af) : !/\.md$/i.test(norm);
-  }
-
-  isDiaryTarget(preferredPath: string): boolean {
-    if (!this.#diaryCfg().enabled) return false;
-    const norm = normalizeVaultPath(preferredPath);
-    if (!norm) return true;
-    if (isDiaryDailyFilePath(norm)) return true;
-    if (this.#isDirPath(norm)) return true;
-    return /(?:^|\/)todo-timeline\.md$/i.test(norm);
   }
 
   findDiaryFileForDate(trackPath: string, dateISO: string): TFile | null {
@@ -2343,9 +1531,6 @@ export class TimelineStoreService {
       if (low.startsWith(diaryRoot) && low.endsWith(`/${wantName}`) && !this.#blk(fp)) {
         return f;
       }
-      if (low === `${diaryRoot}${wantName}` && !this.#blk(fp)) {
-        return f;
-      }
     }
     return null;
   }
@@ -2356,32 +1541,13 @@ export class TimelineStoreService {
     return computeDiaryDailyPath(trackPath, dateISO, this.#diaryCfg().splitPeriod);
   }
 
-  resolveWriteTargetPath(preferredPath: string): string {
-    const norm = normalizeVaultPath(preferredPath);
-    if (!norm) return "todo-timeline.md";
-    return this.#isDirPath(norm) ? `${norm}/todo-timeline.md` : norm;
-  }
-
-  resolveTimelineFile(preferredPath: string, allowLegacyFallback = false): TFile | null {
-    const norm = this.resolveWriteTargetPath(preferredPath);
-    if (this.#blk(norm)) return null;
-
-    const direct = this.#app.vault.getAbstractFileByPath(norm);
-    if (direct && "extension" in direct) return direct as TFile;
-
-    if (this.#leg(norm, allowLegacyFallback) && !this.#blk("Diary/timeline.thino.md")) {
-      const legacy = this.#app.vault.getAbstractFileByPath("Diary/timeline.thino.md");
-      if (legacy && "extension" in legacy) return legacy as TFile;
-    }
-    return null;
-  }
-
   async #ensureFolderChain(filePath: string): Promise<void> {
     const parts = normalizeVaultPath(filePath).split("/");
     parts.pop();
     let accum = "";
     for (const seg of parts) {
       accum = accum ? `${accum}/${seg}` : seg;
+      if (this.#blk(filePath)) throw new Error("目标日记受 blocked_paths 隐私规则保护");
       if (!this.#app.vault.getAbstractFileByPath(accum)) {
         try {
           await this.#app.vault.createFolder(accum);
@@ -2392,242 +1558,63 @@ export class TimelineStoreService {
     }
   }
 
-  async ensureTimelineFile(targetPath: string, dateISO?: string): Promise<TFile | null> {
-    const norm = this.resolveWriteTargetPath(targetPath);
-    if (this.#blk(norm)) {
-      this.#ntf?.("🔒 目标时间轴受隐私规则保护");
-      return null;
+  /** Read each visible file once, even when an extra source overlaps a track.
+   * Daily notes own the calendar. Other notes only contribute tasks tagged #todo. */
+  async readDocument(preferredPath: string | readonly string[]): Promise<TimelineDocument | null> {
+    const requested = typeof preferredPath === "string" ? [preferredPath] : preferredPath;
+    const paths = requested.map(p => normalizeVaultPath(p)).filter(p => p && !this.#blk(p));
+    if (!paths.length) return null;
+
+    const files = new Map<string, TFile>();
+    const folders = new Set<string>();
+    for (const path of paths) {
+      const file = this.#app.vault.getAbstractFileByPath(path);
+      if (file && "extension" in file) files.set(file.path.toLowerCase(), file as TFile);
+      else if (!/\.md$/i.test(path)) folders.add(path.toLowerCase() + "/");
     }
-
-    const existing = this.#app.vault.getAbstractFileByPath(norm);
-    if (existing && "extension" in existing) return existing as TFile;
-
-    await this.#ensureFolderChain(norm);
-    const diaryDate = isDiaryDailyFilePath(norm);
-    return await this.#app.vault.create(
-      norm,
-      diaryDate ? createDiaryDailySkeleton(dateISO ?? diaryDate) : createInitialTimelineSkeleton(dateISO),
-    );
-  }
-
-  async #collectDiaryDocsForRoot(
-    diaryRootPath: string,
-    seenFilePaths: Set<string>,
-    allDocs: TimelineDocument[],
-  ): Promise<void> {
-    if (typeof this.#app.vault.getMarkdownFiles !== "function") return;
-    const prefix = `${normalizeVaultPath(diaryRootPath).toLowerCase()}/`;
-    for (const f of this.#app.vault.getMarkdownFiles()) {
-      const fp = normalizeVaultPath(f.path);
-      const low = fp.toLowerCase();
-      if (/\/@?INDEX\.md$/.test(fp) || !low.startsWith(prefix) || this.#blk(fp) || low.includes(".sync-conflict")) continue;
-      if (seenFilePaths.has(low)) continue;
-      const rel = low.slice(prefix.length);
-      if (rel.startsWith(".") || rel.includes("/.")) continue;
-      seenFilePaths.add(low);
-      const diaryDate = isDiaryDailyFilePath(fp);
-      const mtimeMs = typeof f.stat?.mtime === "number" && f.stat.mtime > 0 ? f.stat.mtime : 0;
-      const mtimeISO = mtimeMs > 0 ? formatDateISO(new Date(mtimeMs)) : formatDateISO();
-      const doc = await this.#readParsed(
-        f,
-        diaryDate
-          ? {
-              allowPlainTodoLists: true,
-              strictTodoAnchor: true,
-              defaultDate: diaryDate,
-              defaultSortTimestampMs: mtimeMs,
-            }
-          : {
-              allowPlainTodoLists: true,
-              requireTodoAnchor: true,
-              defaultDate: mtimeISO,
-              defaultSortTimestampMs: mtimeMs,
-            },
-      );
-      if (doc.days.length > 0 || doc.allRootTasks.length > 0) {
-        allDocs.push(doc);
-      }
-    }
-  }
-
-  async readDocument(
-    preferredPath: string | readonly string[],
-    options?: { allowLegacyFallback?: boolean; includeCurrentYearArchive?: boolean },
-  ): Promise<TimelineDocument | null> {
-    const rawList = Array.isArray(preferredPath) ? preferredPath : [preferredPath];
-    const normList = [
-      ...new Set(
-        rawList
-          .map((p) => normalizeVaultPath(String(p ?? "")))
-          .filter((p) => Boolean(p) && !this.#blk(p)),
-      ),
-    ];
-    if (normList.length === 0) return null;
-
-    const seenFilePaths = new Set<string>();
-    const allDocs: TimelineDocument[] = [];
-    const curYear = new Date().getFullYear();
-
-    for (let idx = 0; idx < normList.length; idx++) {
-      const norm = normList[idx];
-      if (this.#isDirPath(norm)) {
-        const prefix = `${norm.toLowerCase()}/`;
-        const allMd =
-          typeof this.#app.vault.getMarkdownFiles === "function"
-            ? this.#app.vault.getMarkdownFiles()
-            : [];
-        const candidates = allMd.filter((f) => {
-          const fp = normalizeVaultPath(f.path);
-          const low = fp.toLowerCase();
-          if (/\/@?INDEX\.md$/.test(fp) || !low.startsWith(prefix) || this.#blk(fp) || low.includes(".sync-conflict")) {
-            return false;
-          }
-          if (seenFilePaths.has(low)) return false;
-          const rel = low.slice(prefix.length);
-          if (rel.startsWith(".") || rel.includes("/.")) return false;
-          if (/^(?:.*\/)?archive\/todo-\d{4}\.md$/i.test(rel)) {
-            return Boolean(
-              options?.includeCurrentYearArchive && rel.endsWith(`archive/todo-${curYear}.md`),
-            );
-          }
-          return true;
-        });
-
-        for (const f of candidates) {
-          const fp = normalizeVaultPath(f.path);
-          seenFilePaths.add(fp.toLowerCase());
-          const diaryDate = isDiaryDailyFilePath(fp);
-          const baseLow = fp.split("/").pop()?.toLowerCase() ?? "";
-          const isDedicatedTl =
-            !diaryDate &&
-            (baseLow === "todo-timeline.md" ||
-              baseLow.endsWith(".thino.md") ||
-              /^todo-\d{4}\.md$/.test(baseLow));
-          const mtimeMs = typeof f.stat?.mtime === "number" && f.stat.mtime > 0 ? f.stat.mtime : 0;
-          const mtimeISO = mtimeMs > 0 ? formatDateISO(new Date(mtimeMs)) : formatDateISO();
-          const finalDoc = await this.#readParsed(
-            f,
-            diaryDate
-              ? {
-                  allowPlainTodoLists: true,
-                  strictTodoAnchor: true,
-                  defaultDate: diaryDate,
-                  defaultSortTimestampMs: mtimeMs,
-                }
-              : isDedicatedTl
-                ? undefined
-                : {
-                    allowPlainTodoLists: true,
-                    requireTodoAnchor: true,
-                    defaultDate: mtimeISO,
-                    defaultSortTimestampMs: mtimeMs,
-                  },
-          );
-          if (
-            diaryDate
-              ? finalDoc.days.length > 0 || finalDoc.allRootTasks.length > 0
-              : isDedicatedTl ||
-                finalDoc.hasTimelineType ||
-                finalDoc.allRootTasks.length > 0 ||
-                finalDoc.days.some((d) => d.summaries.length > 0)
-          ) {
-            allDocs.push(finalDoc);
-          }
-        }
-        continue;
-      }
-
-      // If bound to `.../todo-timeline.md`, also aggregate sibling `.../diary/**` daily shards!
-      if (/(?:^|\/)todo-timeline\.md$/i.test(norm)) {
-        await this.#collectDiaryDocsForRoot(computeDiaryRootDir(norm), seenFilePaths, allDocs);
-      }
-
-      const file = this.resolveTimelineFile(norm, idx === 0 && (options?.allowLegacyFallback ?? false));
-      if (!file) continue;
-      const fileLow = normalizeVaultPath(file.path).toLowerCase();
-      if (!seenFilePaths.has(fileLow)) {
-        seenFilePaths.add(fileLow);
-        const fp = normalizeVaultPath(file.path);
-        const diaryDate = isDiaryDailyFilePath(fp);
-        const baseLow = fileLow.split("/").pop() ?? "";
-        const isDedicatedTl =
-          !diaryDate &&
-          (baseLow === "todo-timeline.md" ||
-            baseLow.endsWith(".thino.md") ||
-            /^todo-\d{4}\.md$/.test(baseLow));
-        const mtimeMs = typeof file.stat?.mtime === "number" && file.stat.mtime > 0 ? file.stat.mtime : 0;
-        const mtimeISO = mtimeMs > 0 ? formatDateISO(new Date(mtimeMs)) : formatDateISO();
-        allDocs.push(
-          await this.#readParsed(
-            file,
-            diaryDate
-              ? {
-                  allowPlainTodoLists: true,
-                  strictTodoAnchor: true,
-                  defaultDate: diaryDate,
-                  defaultSortTimestampMs: mtimeMs,
-                }
-              : isDedicatedTl
-                ? undefined
-                : {
-                    allowPlainTodoLists: true,
-                    requireTodoAnchor: false,
-                    defaultDate: mtimeISO,
-                    defaultSortTimestampMs: mtimeMs,
-                  },
-          ),
-        );
-      }
-
-      if (options?.includeCurrentYearArchive) {
-        const archivePath = computeArchivePath(file.path, curYear);
-        const archLow = normalizeVaultPath(archivePath).toLowerCase();
-        if (!this.#blk(archivePath) && !seenFilePaths.has(archLow)) {
-          const archFile = this.#app.vault.getAbstractFileByPath(archivePath);
-          if (archFile && "extension" in archFile) {
-            seenFilePaths.add(archLow);
-            allDocs.push(await this.#readParsed(archFile as TFile));
-          }
-        }
+    if (folders.size) {
+      const roots = [...folders];
+      for (const file of this.#app.vault.getMarkdownFiles()) {
+        const key = file.path.toLowerCase();
+        if (roots.some(root => key.startsWith(root))) files.set(key, file);
       }
     }
 
-    if (
-      allDocs.length === 0 &&
-      normList.length === 1 &&
-      !this.#isDirPath(normList[0]) &&
-      !/(?:^|\/)todo-timeline\.md$/i.test(normList[0])
-    ) {
-      return null;
+    const docs: TimelineDocument[] = [];
+    for (const [key, file] of files) {
+      if (!key.endsWith(".md") || /(?:^|\/)(?:\.|@?index\.md$)|\.sync-conflict|conflicted copy/.test(key)) continue;
+      const date = isDiaryDailyFilePath(key);
+      if (!date && /(?:^|\/)diary\//.test(key)) continue;
+      if (this.#blk(file.path)) continue;
+      const mtime = file.stat?.mtime || 0;
+      const doc = await this.#readParsed(file, {
+        defaultDate: date ?? formatDateISO(mtime ? new Date(mtime) : new Date()),
+        defaultSortTimestampMs: mtime,
+      });
+      if (this.#blk(file.path)) return null;
+      if (date ? doc.days.length : doc.allRootTasks.length) docs.push(doc);
     }
-    if (allDocs.length === 0 && normList.length === 1 && /(?:^|\/)todo-timeline\.md$/i.test(normList[0]) && !this.#diaryCfg().enabled) {
-      return null;
-    }
-    const primaryTarget =
-      this.#diaryCfg().enabled
-        ? computeDiaryRootDir(normList[0])
-        : normList.find((p) => !this.#isDirPath(p)) ?? normList[0];
-    return mergeAndSortTimelineDocuments(allDocs, primaryTarget);
+    if (docs.some(doc => this.#blk(doc.filePath))) return null;
+    return mergeAndSortTimelineDocuments(docs, computeDiaryRootDir(paths[0]));
   }
 
   async #mut(
     targetPath: string,
-    opts: { createIfMissing: boolean; allowLegacy: boolean; mismatchMsg?: string; dateISO?: string },
+    opts: { createIfMissing: boolean; mismatchMsg?: string; dateISO?: string },
     transform: (raw: string, filePath: string) => MutationResult,
   ): Promise<MutationResult> {
-    const normTarget = this.resolveWriteTargetPath(targetPath);
-    const useLegacy = this.#leg(normTarget, opts.allowLegacy);
-    const resolved = this.resolveTimelineFile(normTarget, useLegacy);
-    const queueKey = resolved?.path ?? normTarget;
-
-    return enqueueOne(this.#qs, queueKey, async () => {
-      if (this.#blk(normTarget) || this.#blk(queueKey)) {
+    const normTarget = normalizeVaultPath(targetPath);
+    return enqueueOne(this.#qs, normTarget, async () => {
+      if (this.#blk(normTarget)) {
         this.#ntf?.("🔒 当前时间轴受隐私保护，无法修改");
         return NO_MUT;
       }
-      const file =
-        this.resolveTimelineFile(normTarget, useLegacy) ??
-        (opts.createIfMissing ? await this.ensureTimelineFile(normTarget, opts.dateISO) : null);
+      let file = this.#app.vault.getAbstractFileByPath(normTarget) as TFile | null;
+      if (!file && opts.createIfMissing && opts.dateISO && isDiaryDailyFilePath(normTarget) === opts.dateISO) {
+        await this.#ensureFolderChain(normTarget);
+        if (this.#blk(normTarget)) return NO_MUT;
+        file = await this.#app.vault.create(normTarget, createDiaryDailySkeleton(opts.dateISO));
+      }
       if (!file || !("extension" in file)) return NO_MUT;
       if (this.#blk(file.path)) {
         this.#ntf?.("🔒 当前时间轴受隐私保护，无法修改");
@@ -2636,6 +1623,7 @@ export class TimelineStoreService {
 
       let outcome: MutationResult = NO_MUT;
       await this.#app.vault.process(file, (raw) => {
+        if (this.#blk(file.path) || file.path !== normTarget) return raw;
         outcome = transform(raw, file.path);
         return outcome.content;
       });
@@ -2657,7 +1645,6 @@ export class TimelineStoreService {
         locator.filePath,
         {
           createIfMissing: false,
-          allowLegacy: false,
           mismatchMsg: "↻ 时间轴内容刚发生外部变动，已安全中止防错位改写并自动刷新",
         },
         (raw, fp) =>
@@ -2672,7 +1659,6 @@ export class TimelineStoreService {
         locator.filePath,
         {
           createIfMissing: false,
-          allowLegacy: false,
           mismatchMsg: "↻ 目标任务行已变动，安全中止修改并刷新视图",
         },
         (raw, fp) => applyTaskTextEdit(raw, fp, locator, newCleanText),
@@ -2682,7 +1668,7 @@ export class TimelineStoreService {
 
   async updateMemo(memo: MemoEntry, action: MemoAction): Promise<boolean> {
     return (await this.#mut(memo.sourceFilePath, {
-      createIfMissing: false, allowLegacy: false,
+      createIfMissing: false,
       mismatchMsg: "速记已变化或无法唯一定位，请打开原文确认后重试",
     }, raw => applyMemoAction(raw, memo, action))).mutated;
   }
@@ -2695,22 +1681,17 @@ export class TimelineStoreService {
       tags?: string[];
       marker?: TaskMarkerChar;
       kind?: "todo" | "memo";
-      allowLegacyFallback?: boolean;
     },
   ): Promise<boolean> {
     const targetDate = options?.dateISO ?? formatDateISO();
     if (!taskInput.split(/\r?\n/).some(line => line.trim() && !parseEntryMarker(line, targetDate))) return false;
-    const useDiary = this.isDiaryTarget(targetPath);
-    if (!useDiary && options?.kind === "memo") return false;
-    const effectivePath = useDiary
-      ? this.resolveDiaryWritePath(targetPath, targetDate)
-      : targetPath;
+    if (this.#blk(targetPath)) return false;
+    const effectivePath = this.resolveDiaryWritePath(targetPath, targetDate);
     return (
       await this.#mut(
         effectivePath,
         {
           createIfMissing: true,
-          allowLegacy: useDiary ? false : options?.allowLegacyFallback ?? true,
           dateISO: targetDate,
         },
         (raw, fp) =>
@@ -2729,7 +1710,8 @@ export class TimelineStoreService {
     todayISO: string = formatDateISO(),
     sourceDateISO?: string,
   ): Promise<number> {
-    if (this.isDiaryTarget(targetPath) && typeof this.#app.vault.getMarkdownFiles === "function") {
+    if (this.#blk(targetPath)) return 0;
+    if (typeof this.#app.vault.getMarkdownFiles === "function") {
       const diaryRoot = `${computeDiaryRootDir(targetPath).toLowerCase()}/`;
       const wantSourceDate = sourceDateISO ?? getYesterdayISO(todayISO);
       const diaryFiles = this.#app.vault
@@ -2750,11 +1732,8 @@ export class TimelineStoreService {
         // Pick latest prior diary day that actually has unfinished tasks
         picked = undefined;
         for (const cand of diaryFiles) {
-          const d = await this.#readParsed(cand.f, {
-            strictTodoAnchor: true,
-            allowPlainTodoLists: true,
-            defaultDate: cand.date,
-          });
+          if (this.#blk(cand.f.path)) return 0;
+          const d = await this.#readParsed(cand.f, { defaultDate: cand.date });
           if (d.allRootTasks.some((t) => subtreeHasUnfinished(t))) {
             picked = cand;
             break;
@@ -2766,12 +1745,13 @@ export class TimelineStoreService {
         const dstPath = this.resolveDiaryWritePath(targetPath, todayISO);
         if (this.#blk(dstPath) || dstPath === picked.f.path || this.#blk(picked.f.path)) return 0;
         const source = await this.#app.vault.read(picked.f);
+        if (this.#blk(picked.f.path)) return 0;
         const res = extractUnfinishedFromDiaryRaw(source, picked.f.path);
         if (res.movedCount && res.carriedTaskLines.length) {
           // Persist the destination first. A rejected write must not lose the source.
           const written = await this.quickAddTask(targetPath, res.carriedTaskLines.join("\n"), { dateISO: todayISO });
           if (!written) return 0;
-          const pruned = await this.#mut(picked.f.path, { createIfMissing: false, allowLegacy: false },
+          const pruned = await this.#mut(picked.f.path, { createIfMissing: false },
             raw => raw === source ? { mutated: true, content: res.remainingContent } : { mutated: false, content: raw });
           if (!pruned.mutated) this.#ntf?.("已写入目标日记，原日记有变化，保留原任务供核对。");
           return res.movedCount;
@@ -2779,16 +1759,7 @@ export class TimelineStoreService {
         return 0;
       }
     }
-
-    return (
-      (
-        await this.#mut(
-          targetPath,
-          { createIfMissing: false, allowLegacy: true },
-          (raw, fp) => applyRolloverUnfinished(raw, fp, todayISO, { sourceDateISO }),
-        )
-      ).movedCount ?? 0
-    );
+    return 0;
   }
 
   async upsertDailySummary(
@@ -2797,14 +1768,13 @@ export class TimelineStoreService {
     bodyLines?: string[],
     expectedExistingBody?: string,
   ): Promise<boolean> {
-    const useDiary = this.isDiaryTarget(targetPath);
-    const effectivePath = useDiary ? this.resolveDiaryWritePath(targetPath, dateISO) : targetPath;
+    if (this.#blk(targetPath)) return false;
+    const effectivePath = this.resolveDiaryWritePath(targetPath, dateISO);
     return (
       await this.#mut(
         effectivePath,
         {
           createIfMissing: true,
-          allowLegacy: useDiary ? false : true,
           dateISO,
           mismatchMsg: "↻ 今日总结刚发生外部修改，已安全中止覆盖并自动刷新",
         },
@@ -2820,65 +1790,14 @@ export class TimelineStoreService {
     ).mutated;
   }
 
-  async reorganizeTimelineToDiary(
+  async reorganizeDiaryFiles(
     targetPath: string,
     splitPeriod: TimelineSplitPeriod = this.#diaryCfg().splitPeriod,
-  ): Promise<{ splitDays: number; movedFiles: number; diaryRoot: string }> {
+  ): Promise<{ movedFiles: number; diaryRoot: string }> {
     const diaryRoot = computeDiaryRootDir(targetPath);
     if (this.#blk(diaryRoot)) throw new Error("目标 diary 目录受 blocked_paths 隐私规则保护");
 
-    let splitDays = 0;
     let movedFiles = 0;
-
-    // 1. Split any legacy single-file `todo-timeline.md` sections into `diary/<period>/YYYY-MM-DD.md`
-    const baseDir = diaryRoot === "diary" ? "" : diaryRoot.replace(/\/diary$/i, "");
-    const legacyTlPath = baseDir ? `${baseDir}/todo-timeline.md` : "todo-timeline.md";
-    const legacyAf = !this.#blk(legacyTlPath)
-      ? this.#app.vault.getAbstractFileByPath(legacyTlPath)
-      : null;
-    if (legacyAf && "extension" in legacyAf) {
-      const legacyFile = legacyAf as TFile;
-      const raw = await this.#app.vault.read(legacyFile);
-      const doc = parseTimelineDocument(raw, legacyFile.path);
-      const lines = raw.replace(/^\uFEFF/, "").split(/\r?\n/);
-      const eol: "\r\n" | "\n" = raw.includes("\r\n") ? "\r\n" : "\n";
-
-      for (let i = 0; i < doc.days.length; i++) {
-        const d = doc.days[i];
-        if (!lines[d.headingLine]?.trim().startsWith("# ")) continue;
-        const nextStart = i + 1 < doc.days.length ? doc.days[i + 1].headingLine : lines.length;
-        const rawSlice = trimTailEmpty(lines.slice(d.headingLine + 1, nextStart));
-        const bodyLines = unwrapLegacyTimelineSectionToCleanDiary(rawSlice);
-        const dailyPath = computeDiaryDailyPath(targetPath, d.date, splitPeriod);
-        if (this.#blk(dailyPath)) continue;
-
-        await this.#ensureFolderChain(dailyPath);
-        const existingAf = this.#app.vault.getAbstractFileByPath(dailyPath);
-        if (existingAf && "extension" in existingAf) {
-          await this.#app.vault.process(existingAf as TFile, (cur) => {
-            const addText = bodyLines.join(eol).trim();
-            if (!addText || cur.includes(addText)) return cur;
-            return `${cur.trimEnd()}${eol}${eol}${addText}${eol}`;
-          });
-          this.invalidateCache(dailyPath);
-        } else {
-          const skel = createDiaryDailySkeleton(d.date, eol).trimEnd();
-          const bodyText = bodyLines.join(eol).trim();
-          await this.#app.vault.create(
-            dailyPath,
-            bodyText ? `${skel}${eol}${eol}${bodyText}${eol}` : `${skel}${eol}`,
-          );
-        }
-        splitDays++;
-      }
-
-      if (splitDays > 0 && typeof this.#app.vault.delete === "function") {
-        await this.#app.vault.delete(legacyFile);
-        this.invalidateCache(legacyFile.path);
-      }
-    }
-
-    // 2. Relocate any existing `diary/**/YYYY-MM-DD.md` files whose period folder differs from `splitPeriod`
     if (
       typeof this.#app.vault.getMarkdownFiles === "function" &&
       typeof this.#app.fileManager?.renameFile === "function"
@@ -2898,12 +1817,14 @@ export class TimelineStoreService {
           const oldParent = curNorm.slice(0, curNorm.lastIndexOf("/"));
           if (oldParent && oldParent.toLowerCase() !== diaryRoot.toLowerCase()) oldDirs.add(oldParent);
           await this.#ensureFolderChain(desired);
+          if (this.#blk(curNorm) || this.#blk(desired) || this.#app.vault.getAbstractFileByPath(desired)) continue;
           await this.#app.fileManager.renameFile(f, desired);
           this.invalidateCache(curNorm);
           movedFiles++;
         }
       }
       for (const dirPath of oldDirs) {
+        if (this.#blk(dirPath)) continue;
         const folderAf = this.#app.vault.getAbstractFileByPath(dirPath) as { children?: unknown[] } | null;
         if (folderAf && Array.isArray(folderAf.children) && folderAf.children.length === 0) {
           try {
@@ -2915,99 +1836,7 @@ export class TimelineStoreService {
       }
     }
 
-    return { splitDays, movedFiles, diaryRoot };
-  }
-
-  async archivePastYears(
-    targetPath: string,
-    currentYear: number = new Date().getFullYear(),
-  ): Promise<{ movedSections: number; archivePaths: string[] }> {
-    const file = this.resolveTimelineFile(targetPath, false);
-    if (!file) return { movedSections: 0, archivePaths: [] };
-
-    const prePlan = planYearlyArchive(await this.#app.vault.cachedRead(file), file.path, currentYear);
-    const lockTargets = [file.path, ...prePlan.archives.map((a) => a.archivePath)];
-
-    return enqueueAll(this.#qs, lockTargets, async () => {
-      if (this.#blk(file.path)) throw new Error("Active timeline is protected by blocked_paths");
-
-      const snapshot = await this.#app.vault.read(file);
-      const initialPlan = planYearlyArchive(snapshot, file.path, currentYear);
-      if (initialPlan.movedSectionCount === 0) return { movedSections: 0, archivePaths: [] };
-
-      for (const arch of initialPlan.archives) {
-        if (this.#blk(arch.archivePath)) throw new Error("Archive target protected by blocked_paths");
-      }
-
-      const writtenPaths: string[] = [];
-      const persistedByDate = new Map<string, Set<string>>();
-      const archiveGuards: { file: TFile; mtime: number; size: number }[] = [];
-      const sourceEol: "\r\n" | "\n" = snapshot.includes("\r\n") ? "\r\n" : "\n";
-
-      for (const arch of initialPlan.archives) {
-        if (this.#blk(file.path) || this.#blk(arch.archivePath)) {
-          throw new Error("Privacy policy changed during archive");
-        }
-        const folderPath = arch.archivePath.slice(0, arch.archivePath.lastIndexOf("/"));
-        if (folderPath && !this.#app.vault.getAbstractFileByPath(folderPath)) {
-          try {
-            await this.#app.vault.createFolder(folderPath);
-          } catch {
-            // Ignore existing folder
-          }
-        }
-        if (this.#blk(file.path) || this.#blk(arch.archivePath)) {
-          throw new Error("Privacy policy changed during archive");
-        }
-
-        let archFile: TFile;
-        const existingFile = this.#app.vault.getAbstractFileByPath(arch.archivePath);
-        if (existingFile && "extension" in existingFile) {
-          archFile = existingFile as TFile;
-          await this.#app.vault.process(archFile, (existingRaw) =>
-            buildMergedArchiveContent(
-              existingRaw,
-              arch,
-              formatDateISO(),
-              existingRaw.includes("\r\n") ? "\r\n" : sourceEol,
-            ),
-          );
-        } else {
-          archFile = await this.#app.vault.create(
-            arch.archivePath,
-            buildMergedArchiveContent(null, arch, formatDateISO(), sourceEol),
-          );
-        }
-
-        const persistedRaw = await this.#app.vault.read(archFile);
-        archiveGuards.push({ file: archFile, mtime: archFile.stat.mtime, size: archFile.stat.size });
-        const verified = verifyPersistedArchiveSections(persistedRaw, arch.archivePath, arch.sections);
-        for (const sec of arch.sections) {
-          if (!verified.has(sec.exactText)) continue;
-          const set = persistedByDate.get(sec.date) ?? new Set<string>();
-          set.add(sec.exactText);
-          persistedByDate.set(sec.date, set);
-        }
-        writtenPaths.push(arch.archivePath);
-      }
-
-      let finalMoved = 0;
-      await this.#app.vault.process(file, (liveRaw) => {
-        if (
-          this.#blk(file.path) ||
-          writtenPaths.some((p) => this.#blk(p)) ||
-          archiveGuards.some((g) => g.file.stat.mtime !== g.mtime || g.file.stat.size !== g.size)
-        ) {
-          finalMoved = 0;
-          return liveRaw;
-        }
-        const pruned = pruneVerifiedArchivedSections(liveRaw, file.path, persistedByDate);
-        finalMoved = pruned.prunedCount;
-        return pruned.content;
-      });
-
-      return { movedSections: finalMoved, archivePaths: writtenPaths };
-    });
+    return { movedFiles, diaryRoot };
   }
 
   async openOrCreateDiaryForDate(
@@ -3086,7 +1915,9 @@ export class TimelineStoreService {
       content = createDiaryDailySkeleton(dateISO, "\n", now);
     }
 
+    if (this.#blk(dailyPath)) return null;
     await this.#ensureFolderChain(dailyPath);
+    if (this.#blk(dailyPath)) return null;
     const raceAf = this.#app.vault.getAbstractFileByPath(dailyPath);
     if (raceAf && "extension" in raceAf) {
       return { filePath: normalizeVaultPath(raceAf.path), created: false };

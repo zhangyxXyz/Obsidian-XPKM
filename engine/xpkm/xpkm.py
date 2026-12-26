@@ -112,7 +112,7 @@ def build_parser() -> _CliArgumentParser:
     p_query.add_argument("q", help="Search query string")
     p_query.add_argument("--brain", help="Filter by Brain directory")
     p_query.add_argument("--domain", help="Domain name or path prefix such as study/graphics/rendering")
-    p_query.add_argument("--type", dest="page_type", help="Filter by frontmatter type (pass `--type timeline` for todos)")
+    p_query.add_argument("--type", dest="page_type", help="Filter by exact frontmatter type (use --type diary for daily logs)")
     p_query.add_argument("--status", help="Filter by frontmatter status (current/draft/stale/deprecated)")
     p_query.add_argument("--tag", help="Filter by tag")
     p_query.add_argument("--top-k", type=_positive_int, help="Maximum hits to return (>= 1; default judge.top_k_out = 6)")

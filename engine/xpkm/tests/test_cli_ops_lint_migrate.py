@@ -90,12 +90,12 @@ class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
                 "---\ntype: sop\nupdated: 2026-12-20\n---\n# Deploy SOP\nDeploy pipeline steps for Kubernetes.\n",
                 encoding="utf-8",
             )
-            (vault / "work" / "todo-timeline.md").write_text(
+            (vault / "work" / "project-milestones.md").write_text(
                 "---\ntype: timeline\nupdated: 2026-12-22\n---\n# 2026-12-22\n- [ ] Deploy Kubernetes cluster UNIQUE_TIMELINE_TOKEN\n",
                 encoding="utf-8",
             )
             (vault / "work" / "eng" / "archive").mkdir(parents=True)
-            (vault / "work" / "eng" / "archive" / "todo-2025.md").write_text(
+            (vault / "work" / "eng" / "archive" / "milestones-2025.md").write_text(
                 "---\ntype: timeline\nupdated: 2026-12-22\n---\n# 2025-12-31\n- [x] Archived todo\n",
                 encoding="utf-8",
             )
@@ -110,20 +110,21 @@ class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
             ctx = load_xpkm_context(cli_vault=vault, allow_desktop_fallback=False)
 
             # 1. Tier-0 grep (before `xpkm index`) MUST exclude BOTH `type: timeline` and `type: diary` by default,
-            #    while `--type timeline` recalls both and `ad-icon` decorative SVG noise is stripped!
+            #    explicit types are exact and decorative SVG noise is stripped.
             r_grep = execute_query(ctx, "UNIQUE_TIMELINE_TOKEN", SearchFilters())
             self.assertEqual(r_grep["hits"], [])
             r_grep_diary_hidden = execute_query(ctx, "UNIQUE_DIARY_SHARD_TOKEN", SearchFilters())
             self.assertEqual(r_grep_diary_hidden["hits"], [])
             r_grep_tl = execute_query(ctx, "UNIQUE_TIMELINE_TOKEN", SearchFilters(page_type="timeline"))
             self.assertEqual(len(r_grep_tl["hits"]), 1)
-            r_grep_diary_via_tl = execute_query(ctx, "UNIQUE_DIARY_SHARD_TOKEN", SearchFilters(page_type="timeline"))
-            self.assertEqual(len(r_grep_diary_via_tl["hits"]), 1)
-            self.assertEqual(r_grep_diary_via_tl["hits"][0]["start_line"], 8)
-            r_grep_svg_stripped = execute_query(ctx, "SVG_DECOR_NOISE_999", SearchFilters(page_type="timeline"))
+            self.assertFalse(execute_query(ctx, "UNIQUE_DIARY_SHARD_TOKEN", SearchFilters(page_type="timeline"))["hits"])
+            diary_hits = execute_query(ctx, "UNIQUE_DIARY_SHARD_TOKEN", SearchFilters(page_type="diary"))["hits"]
+            self.assertEqual(len(diary_hits), 1)
+            self.assertEqual(diary_hits[0]["start_line"], 8)
+            r_grep_svg_stripped = execute_query(ctx, "SVG_DECOR_NOISE_999", SearchFilters(page_type="diary"))
             self.assertEqual(r_grep_svg_stripped["hits"], [])
 
-            # 2. After `xpkm index --no-embed`, FTS query excludes `type: timeline` & `type: diary` unless `--type timeline`!
+            # 2. FTS applies the same type filters before ranking.
             WikiStore(ctx).sync_index(incremental=False, compute_embeddings=False)
             r_default = execute_query(ctx, "UNIQUE_TIMELINE_TOKEN", SearchFilters(mode="fts", no_sync=True))
             self.assertEqual(r_default["hits"], [])
@@ -134,9 +135,9 @@ class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
                 ctx, "UNIQUE_TIMELINE_TOKEN", SearchFilters(mode="fts", page_type="timeline", no_sync=True)
             )
             self.assertEqual(len(r_explicit["hits"]), 1)
-            self.assertEqual(r_explicit["hits"][0]["page_id"], "work/todo-timeline.md")
+            self.assertEqual(r_explicit["hits"][0]["page_id"], "work/project-milestones.md")
             r_explicit_diary = execute_query(
-                ctx, "UNIQUE_DIARY_SHARD_TOKEN", SearchFilters(mode="fts", page_type="timeline", no_sync=True)
+                ctx, "UNIQUE_DIARY_SHARD_TOKEN", SearchFilters(mode="fts", page_type="diary", no_sync=True)
             )
             self.assertEqual(len(r_explicit_diary["hits"]), 1)
             self.assertEqual(r_explicit_diary["hits"][0]["page_id"], "work/diary/2026-12/2026-12-23.md")
@@ -147,7 +148,7 @@ class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
             tl_exempt_issues = [
                 i
                 for i in lint_res["issues"]
-                if i["page_id"] in ("work/todo-timeline.md", "work/eng/archive/todo-2025.md")
+                if i["page_id"] in ("work/project-milestones.md", "work/eng/archive/milestones-2025.md")
                 and i["rule"] == "orphan-page"
             ]
             self.assertEqual(tl_exempt_issues, [])
@@ -155,10 +156,10 @@ class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
                 i["page_id"]
                 for i in lint_res["issues"]
                 if i["rule"] == "unindexed-page"
-                and i["page_id"] in ("work/todo-timeline.md", "work/eng/archive/todo-2025.md")
+                and i["page_id"] in ("work/project-milestones.md", "work/eng/archive/milestones-2025.md")
             ]
-            self.assertIn("work/todo-timeline.md", tl_unindexed)
-            self.assertIn("work/eng/archive/todo-2025.md", tl_unindexed)
+            self.assertIn("work/project-milestones.md", tl_unindexed)
+            self.assertIn("work/eng/archive/milestones-2025.md", tl_unindexed)
             self.assertTrue(any(
                 i["rule"] == "unindexed-page" and i["target"] == "work/diary/2026-12/@INDEX.md"
                 for i in lint_res["issues"]
@@ -197,11 +198,11 @@ class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
                 self.assertEqual(any("stale_updated:" in w for w in read["warnings"]), kind == "sop")
                 self.assertEqual(any("page_status_archived" in w for w in read["warnings"]), kind == "note")
             for mode in ("tree", "fts"):
-                for page_type in (None, "timeline"):
+                for page_type in (None, "diary", "timeline"):
                     result = execute_query(
                         ctx, "REVIEW_POLICY_TOKEN", SearchFilters(mode=mode, page_type=page_type, no_sync=True)
                     )
-                    kinds = ("timeline", "diary") if page_type else ("note", "sop")
+                    kinds = (page_type,) if page_type else ("note", "sop")
                     self.assertCountEqual([h["type"] for h in result["hits"]], kinds)
                     ages = [w.split(": ")[0] for w in result["warnings"] if ": updated " in w]
                     self.assertEqual(ages, [] if page_type else ["work/sop.md"])

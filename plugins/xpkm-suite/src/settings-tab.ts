@@ -442,9 +442,9 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
       }
       try {
         await host.cfg.syncSharedDiaryConfig({
-          enabled: s.timelineUseDiaryShards !== false,
+          enabled: true,
           splitPeriod: s.timelineSplitPeriod || "month",
-          templatePath: s.diaryTemplatePath || "setup/obsidian/templates/diary.md",
+          templatePath: s.diaryTemplatePath || "@templates/diary.md",
           diaryRoots,
           onlyDiaryRoots,
           exemptPaths,
@@ -772,13 +772,6 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
       },
     });
 
-    const syncLegacyTracks = () => {
-      const w = s.todoTracks.find((t) => t.id === "work");
-      const l = s.todoTracks.find((t) => t.id === "life");
-      if (w) s.workTimelinePath = w.path;
-      if (l) s.lifeTimelinePath = l.path;
-    };
-
     const resolveEffectiveDiaryTemplatePath = (overrideTpl?: string): string => {
       const explicit = normalizeVaultPath(overrideTpl || s.diaryTemplatePath || "")
         .replace(/^\/+|\/+$/g, "")
@@ -809,7 +802,6 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
       buildBody: (body) => {
         const tracks: TodoTrackConfig[] = normalizeTodoTracks(s);
         s.todoTracks = tracks;
-        const syncLegacy = syncLegacyTracks;
 
         const effectiveDefaultTpl = resolveEffectiveDiaryTemplatePath();
         const defaultTplSet = mkSet(
@@ -859,15 +851,17 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
         span(
           tTitles,
           "xpkm-set-subcard-desc",
-          "每条轨道可绑定一个或多个目录与文件自动去重聚合。首位路径决定速记与每日总结的默认写入目录（自动存入 <主目录>/diary/ 下单日文件）。",
+          "首位目录决定日记的写入位置。待办、速记和总结写入同一天的文件。其他目录和笔记仅用于聚合。",
         );
         mkBtn(tHead, "mod-cta xpkm-track-add-btn", "+ 新增待办轨道", async () => {
           const n = s.todoTracks.length + 1;
+          const id = `track-${Date.now().toString(36)}`;
           s.todoTracks.push({
-            id: `track-${Date.now().toString(36)}`,
+            id,
             label: `轨道 ${n}`,
-            path: "study",
-            paths: ["study"],
+            path: `${id}/diary`,
+            paths: [`${id}/diary`],
+            onlyDiary: true,
           });
           await save("timeline");
           this.#rerenderPreservingScroll();
@@ -878,18 +872,15 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
           const boundPaths = Array.isArray(tr.paths) && tr.paths.length > 0 ? [...tr.paths] : [tr.path];
           tr.paths = boundPaths;
           const commitTrackPaths = async (rawNext: string[]) => {
-            const deduped: string[] = [];
-            const seen = new Set<string>();
-            for (const r of rawNext) {
-              const clean = normalizeVaultPath(r).replace(/^\/+|\/+$/g, "").trim();
-              if (!clean || seen.has(clean.toLowerCase())) continue;
-              seen.add(clean.toLowerCase());
-              deduped.push(clean);
+            const next = rawNext.map(p => normalizeVaultPath(p).trim()).filter(Boolean);
+            if (!next.length || /\.md$/i.test(next[0]) || this.app.vault.getAbstractFileByPath(next[0]) instanceof TFile) {
+              toast("首位路径须为目录。请把单篇笔记添加到后续聚合路径。");
+              this.#rerenderPreservingScroll();
+              return;
             }
-            if (deduped.length === 0) deduped.push(`${tr.id}/todo-timeline.md`);
-            tr.paths = deduped;
-            tr.path = deduped.find((p) => /\.md$/i.test(p)) ?? deduped[0];
-            syncLegacy();
+            const [updated] = normalizeTodoTracks({ todoTracks: [{ ...tr, path: next[0], paths: next }] });
+            tr.paths = updated.paths;
+            tr.path = updated.path;
             await save("timeline");
             this.#rerenderPreservingScroll();
           };
@@ -933,7 +924,6 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
             async () => {
               if (s.todoTracks.length <= 1) return;
               s.todoTracks.splice(idx, 1);
-              syncLegacy();
               await save("timeline");
               this.#rerenderPreservingScroll();
             },
@@ -985,49 +975,17 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
             const pRow = div(pList, "xpkm-path-entry");
             const af = this.app.vault.getAbstractFileByPath(bp);
             const isFile = af instanceof TFile || (!af && /\.md$/i.test(bp));
-            const isPrimaryWrite = pIdx === 0 || bp === tr.path;
-            const useDiary = s.timelineUseDiaryShards !== false;
             const diaryRoot = computeDiaryRootDir(bp);
-            const onlyDiary = Boolean(tr.onlyDiary);
             const icSpan = span(pRow, "xpkm-path-entry-icon");
             setIcon(icSpan, isFile ? "file-text" : "folder");
-            const badgeText =
-              pIdx === 0
-                ? useDiary
-                  ? isFile
-                    ? `主文件 · 速记存 ${diaryRoot}/`
-                    : onlyDiary
-                      ? `仅监听 ${diaryRoot}/`
-                      : `全目录 · 速记存 ${diaryRoot}/`
-                  : isFile
-                    ? "主写入文件"
-                    : "主写入目录"
-                : isFile
-                  ? onlyDiary
-                    ? "豁免聚合文件"
-                    : "聚合文件"
-                  : onlyDiary
-                    ? "豁免聚合目录"
-                    : "递归聚合目录";
             const badgeEl = span(
               pRow,
-              `xpkm-path-entry-badge ${pIdx === 0 || isPrimaryWrite ? "is-primary-write" : isFile ? "is-file" : "is-folder"}`,
-              badgeText,
+              `xpkm-path-entry-badge ${pIdx === 0 ? "is-primary-write" : isFile ? "is-file" : "is-folder"}`,
+              pIdx ? isFile ? "聚合文件" : "聚合目录" : `日记写入 ${diaryRoot}/`,
             );
-            setTip(
-              badgeEl,
-              isFile
-                ? `${pIdx > 0 && onlyDiary ? "豁免扫描文件" : "扫描文件"} ${bp}${
-                    pIdx === 0 && useDiary ? `，侧栏新建速记与每日总结存入 ${diaryRoot}/` : ""
-                  }`
-                : pIdx === 0 && onlyDiary
-                  ? `仅扫描 ${diaryRoot}/ 下的单日日记待办${useDiary ? `，新建速记与总结存入 ${diaryRoot}/` : ""}`
-                  : pIdx > 0 && onlyDiary
-                    ? `豁免「仅监听 diary/」限制，递归扫描 ${bp}/ 下的全部笔记 #todo`
-                    : `递归扫描 ${bp}/ 下所有子文件夹笔记与 diary/ 中的 #todo${
-                        pIdx === 0 && useDiary ? `，侧栏新建速记与每日总结存入 ${diaryRoot}/` : ""
-                      }`,
-            );
+            setTip(badgeEl, pIdx
+              ? `额外聚合 ${bp} 中的待办`
+              : `扫描 ${tr.onlyDiary ? diaryRoot : bp}/，待办、速记和总结写入 ${diaryRoot}/`);
 
             const pInp = el(pRow, "input", "xpkm-path-entry-input", undefined, {
               type: "text",
@@ -1047,7 +1005,7 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
               }
               await commitTrackPaths(copy);
             };
-            this.#attachVaultPathSuggest(pInp, true, () => void saveOne());
+            this.#attachVaultPathSuggest(pInp, pIdx > 0, () => void saveOne());
             on(pInp, "change", () => void saveOne());
             on(pInp, "keydown", (ev: KeyboardEvent) => {
               if (ev.key === "Enter" && !ev.isComposing) {
@@ -1056,24 +1014,7 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
               }
             });
 
-            if (useDiary && /(?:^|\/)todo-timeline\.md$/i.test(bp)) {
-              const parentDir = bp.replace(/\/?todo-timeline\.md$/i, "").trim();
-              if (parentDir) {
-                const toFolderBtn = el(pRow, "button", "xpkm-path-del-btn clickable-icon", undefined, {
-                  type: "button",
-                  "aria-label": `转为目录绑定 ${parentDir}`,
-                });
-                setIcon(toFolderBtn, "folder-sync");
-                setTip(toFolderBtn, `升级为目录绑定「${parentDir}」（同时聚合该目录下笔记 #todo 与 ${parentDir}/diary/）`);
-                on(toFolderBtn, "click", async () => {
-                  const copy = [...boundPaths];
-                  copy[pIdx] = parentDir;
-                  await commitTrackPaths(copy);
-                });
-              }
-            }
-
-            if (pIdx > 0) {
+            if (pIdx > 0 && !isFile) {
               const promoteBtn = el(pRow, "button", "xpkm-path-del-btn clickable-icon", undefined, {
                 type: "button",
                 "aria-label": "移至首位作为默认写入目标",
@@ -1169,13 +1110,6 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
           3,
           60,
         );
-        addBool(
-          body,
-          "统计面板合并当年归档记录 (archive/todo-YYYY.md)",
-          "计算月度完成率与连续活跃天数时合并旧版当年归档分卷。",
-          "includeCurrentYearArchiveInStats",
-          "timeline",
-        );
       },
     });
 
@@ -1186,48 +1120,23 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
       title: "diary/ 单日日记落盘与动态时间轴分页",
       desc: "控制按月、按季度、按年或平铺落盘单日日记文件，并配置动态时间轴聚合页每页日期数。",
       keywords: "diary shard period split page 日记 分期 按月 按季度 动态时间轴 分页",
-      customToggle: {
-        getValue: () => s.timelineUseDiaryShards !== false,
-        onChange: async (v) => {
-          s.timelineUseDiaryShards = v;
-          await save("timeline");
-          this.#rerenderPreservingScroll();
-          toast(v ? "✅ 已启用 diary/ 单日日记落盘" : "⏸ 已切换为单文件时间轴落盘");
-        },
-      },
       buildBody: (body) => {
         const reorganizeAllTracks = async (period: TimelineSplitPeriod, reasonPrefix: string) => {
-          let totalSplit = 0;
-          let totalMoved = 0;
-          let updatedBindings = false;
+          let moved = 0, failed = 0;
+          const seen = new Set<string>();
           for (const tr of s.todoTracks) {
-            const primary = tr.paths?.[0] ?? tr.path;
-            if (!primary || host.blk(primary)) continue;
+            const root = computeDiaryRootDir(tr.path);
+            if (seen.has(root) || host.blk(root)) continue;
+            seen.add(root);
             try {
-              const res = await host.tl.reorganizeTimelineToDiary(primary, period);
-              totalSplit += res.splitDays;
-              totalMoved += res.movedFiles;
-              if (/(?:^|\/)todo-timeline\.md$/i.test(primary) && !this.app.vault.getAbstractFileByPath(primary)) {
-                const parentDir = primary.replace(/\/?todo-timeline\.md$/i, "").trim();
-                if (parentDir) {
-                  tr.paths = (tr.paths ?? [tr.path]).map((p, i) => (i === 0 ? parentDir : p));
-                  tr.path = tr.paths[0];
-                  updatedBindings = true;
-                }
-              }
+              moved += (await host.tl.reorganizeDiaryFiles(root, period)).movedFiles;
             } catch (err) {
+              failed++;
               toast(`整理「${tr.label}」失败：${err instanceof Error ? err.message : String(err)}`);
             }
           }
-          if (updatedBindings) syncLegacyTracks();
-          await save("timeline");
-          if (totalSplit > 0 || totalMoved > 0) {
-            toast(
-              `✅ ${reasonPrefix}：已自动拆分 ${totalSplit} 天旧时间轴记录，重整移动 ${totalMoved} 个单日日记文件`,
-            );
-          } else {
-            toast(`✅ ${reasonPrefix}（存量 diary/ 日记目录结构已对齐）`);
-          }
+          host.emit("timeline");
+          toast(`${reasonPrefix}，共移动 ${moved} 篇日记${failed ? `，${failed} 个目录整理失败` : ""}`);
           this.#rerenderPreservingScroll();
         };
 

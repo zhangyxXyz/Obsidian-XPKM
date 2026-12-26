@@ -1788,8 +1788,8 @@ body:is(:not(.css-settings-manager), .xpkm-tag-badges)
   font-variant-numeric: tabular-nums;
 }
 
-/* Thino-Style Unified Todo Composer Card & 620px Popout Modal (THINO1) */
-.xpkm-thino-composer {
+/* Diary-Style Unified Todo Composer Card & 620px Popout Modal (DIARY1) */
+.xpkm-diary-composer {
   container: xpkm-composer / inline-size;
   display: flex;
   flex-direction: column;
@@ -1802,19 +1802,19 @@ body:is(:not(.css-settings-manager), .xpkm-tag-badges)
   transition: border-color var(--xpkm-s-motion), box-shadow var(--xpkm-s-motion), background var(--xpkm-s-motion);
 }
 
-.theme-dark .xpkm-thino-composer,
-.theme-dark.xpkm-thino-composer {
+.theme-dark .xpkm-diary-composer,
+.theme-dark.xpkm-diary-composer {
   background: rgba(16, 21, 30, 0.72);
   border-color: rgba(148, 169, 199, 0.18);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
 }
 
-.xpkm-thino-composer:focus-within {
+.xpkm-diary-composer:focus-within {
   border-color: rgba(71, 155, 255, 0.55);
   box-shadow: 0 0 0 2px rgba(71, 155, 255, 0.12);
 }
 
-.xpkm-thino-modes {
+.xpkm-diary-modes {
   display: inline-flex;
   align-self: flex-start;
   padding: 3px;
@@ -1823,7 +1823,7 @@ body:is(:not(.css-settings-manager), .xpkm-tag-badges)
   border-radius: 9px;
 }
 
-.xpkm-thino-modes button.xpkm-thino-mode {
+.xpkm-diary-modes button.xpkm-diary-mode {
   display: flex;
   gap: 5px;
   align-items: center;
@@ -1839,32 +1839,32 @@ body:is(:not(.css-settings-manager), .xpkm-tag-badges)
   cursor: pointer;
 }
 
-.xpkm-thino-mode-icon {
+.xpkm-diary-mode-icon {
   display: flex;
   --icon-size: 14px;
 }
 
-.xpkm-thino-modes .xpkm-thino-mode:hover:not(:disabled) {
+.xpkm-diary-modes .xpkm-diary-mode:hover:not(:disabled) {
   color: var(--text-normal);
 }
 
-.xpkm-thino-modes .xpkm-thino-mode.is-active {
+.xpkm-diary-modes .xpkm-diary-mode.is-active {
   --mode-accent: var(--color-blue);
   background: color-mix(in srgb, var(--mode-accent) 16%, var(--background-primary));
   color: color-mix(in srgb, var(--mode-accent) 65%, var(--text-normal));
   box-shadow: 0 1px 3px rgba(15, 23, 42, .12);
 }
 
-.xpkm-thino-modes .xpkm-thino-mode.is-memo.is-active {
+.xpkm-diary-modes .xpkm-diary-mode.is-memo.is-active {
   --mode-accent: var(--color-purple);
 }
 
-.xpkm-thino-modes .xpkm-thino-mode:disabled {
+.xpkm-diary-modes .xpkm-diary-mode:disabled {
   cursor: not-allowed;
   opacity: .45;
 }
 
-.xpkm-thino-editor-host .xpkm-clock-badge {
+.xpkm-diary-editor-host .xpkm-clock-badge {
   white-space: nowrap;
 }
 
@@ -1874,7 +1874,7 @@ body:is(:not(.css-settings-manager), .xpkm-tag-badges)
   display: contents;
 }
 
-.xpkm-thino-editor-host {
+.xpkm-diary-editor-host {
   position: relative;
   width: 100%;
   min-height: 60px;
@@ -1885,26 +1885,26 @@ body:is(:not(.css-settings-manager), .xpkm-tag-badges)
   transition: min-height 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.xpkm-thino-composer.is-expanded .xpkm-thino-editor-host {
+.xpkm-diary-composer.is-expanded .xpkm-diary-editor-host {
   min-height: 104px;
 }
 
-.xpkm-thino-composer.is-modal .xpkm-thino-editor-host {
+.xpkm-diary-composer.is-modal .xpkm-diary-editor-host {
   min-height: 164px;
   max-height: 320px;
 }
 
-.xpkm-thino-editor-host[hidden],
-.xpkm-thino-preview[hidden] {
+.xpkm-diary-editor-host[hidden],
+.xpkm-diary-preview[hidden] {
   display: none !important;
 }
 
-.xpkm-thino-composer.is-submitting {
+.xpkm-diary-composer.is-submitting {
   opacity: 0.72;
   pointer-events: none;
 }
 
-.xpkm-thino-composer.is-live-cm6 .xpkm-thino-editor-host.is-empty:not(.is-composing)::before {
+.xpkm-diary-composer.is-live-cm6 .xpkm-diary-editor-host.is-empty:not(.is-composing)::before {
   content: attr(data-placeholder);
   position: absolute;
   top: 5px;
@@ -1917,14 +1917,14 @@ body:is(:not(.css-settings-manager), .xpkm-tag-badges)
   z-index: 2;
 }
 
-.xpkm-thino-composer.is-modal.is-live-cm6 .xpkm-thino-editor-host.is-empty:not(.is-composing)::before {
+.xpkm-diary-composer.is-modal.is-live-cm6 .xpkm-diary-editor-host.is-empty:not(.is-composing)::before {
   font-size: 14.5px;
 }
 
-.xpkm-thino-editor-host .markdown-source-view.mod-cm6,
-.xpkm-thino-editor-host .markdown-source-view.mod-cm6 .cm-editor,
-.xpkm-thino-editor-host .markdown-source-view.mod-cm6 .cm-scroller,
-.xpkm-thino-editor-host .markdown-source-view.mod-cm6 .cm-sizer {
+.xpkm-diary-editor-host .markdown-source-view.mod-cm6,
+.xpkm-diary-editor-host .markdown-source-view.mod-cm6 .cm-editor,
+.xpkm-diary-editor-host .markdown-source-view.mod-cm6 .cm-scroller,
+.xpkm-diary-editor-host .markdown-source-view.mod-cm6 .cm-sizer {
   background: transparent !important;
   background-color: transparent !important;
   background-image: none !important;
@@ -1938,14 +1938,14 @@ body:is(:not(.css-settings-manager), .xpkm-tag-badges)
   max-width: 100% !important;
 }
 
-.xpkm-thino-editor-host .markdown-source-view.mod-cm6 .cm-gutters,
-.xpkm-thino-editor-host .markdown-source-view.mod-cm6 .inline-title,
-.xpkm-thino-editor-host .markdown-source-view.mod-cm6 .metadata-container,
-.xpkm-thino-editor-host .markdown-source-view.mod-cm6 .embedded-backlinks {
+.xpkm-diary-editor-host .markdown-source-view.mod-cm6 .cm-gutters,
+.xpkm-diary-editor-host .markdown-source-view.mod-cm6 .inline-title,
+.xpkm-diary-editor-host .markdown-source-view.mod-cm6 .metadata-container,
+.xpkm-diary-editor-host .markdown-source-view.mod-cm6 .embedded-backlinks {
   display: none !important;
 }
 
-.xpkm-thino-editor-host .markdown-source-view.mod-cm6 .cm-content {
+.xpkm-diary-editor-host .markdown-source-view.mod-cm6 .cm-content {
   padding: 4px 8px 6px !important;
   margin: 0 !important;
   min-height: 56px !important;
@@ -1957,21 +1957,21 @@ body:is(:not(.css-settings-manager), .xpkm-tag-badges)
   caret-color: #479bff;
 }
 
-.xpkm-thino-composer.is-expanded .xpkm-thino-editor-host .markdown-source-view.mod-cm6 .cm-content {
+.xpkm-diary-composer.is-expanded .xpkm-diary-editor-host .markdown-source-view.mod-cm6 .cm-content {
   min-height: 98px !important;
 }
 
-.xpkm-thino-composer.is-modal .xpkm-thino-editor-host .markdown-source-view.mod-cm6 .cm-content {
+.xpkm-diary-composer.is-modal .xpkm-diary-editor-host .markdown-source-view.mod-cm6 .cm-content {
   min-height: 156px !important;
   font-size: 14.5px !important;
 }
 
 /* CRITICAL (#129 & #165): Never overwrite padding-inline-start on .HyperMD-list-line; zero out inherited negative text-indent on inline-block pills/checkboxes! */
-.xpkm-thino-editor-host .markdown-source-view.mod-cm6 .cm-line:not(.HyperMD-list-line) {
+.xpkm-diary-editor-host .markdown-source-view.mod-cm6 .cm-line:not(.HyperMD-list-line) {
   padding-inline: 2px !important;
 }
 
-.xpkm-thino-editor-host .HyperMD-list-line :is(
+.xpkm-diary-editor-host .HyperMD-list-line :is(
     a.tag,
     .cm-hashtag,
     .cm-inline-code,
@@ -1983,14 +1983,14 @@ body:is(:not(.css-settings-manager), .xpkm-tag-badges)
   text-indent: 0 !important;
 }
 
-.xpkm-thino-editor-host .markdown-source-view.mod-cm6 .cm-activeLine {
+.xpkm-diary-editor-host .markdown-source-view.mod-cm6 .cm-activeLine {
   background: transparent !important;
 }
 
-.xpkm-thino-input,
-.xpkm-suite textarea.xpkm-thino-input,
-.xpkm-suite textarea.xpkm-thino-input:focus,
-.xpkm-suite textarea.xpkm-thino-input:focus-visible {
+.xpkm-diary-input,
+.xpkm-suite textarea.xpkm-diary-input,
+.xpkm-suite textarea.xpkm-diary-input:focus,
+.xpkm-suite textarea.xpkm-diary-input:focus-visible {
   width: 100%;
   min-height: 60px;
   max-height: 220px;
@@ -2009,22 +2009,22 @@ body:is(:not(.css-settings-manager), .xpkm-tag-badges)
   transition: min-height 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.xpkm-thino-composer.is-expanded .xpkm-thino-input {
+.xpkm-diary-composer.is-expanded .xpkm-diary-input {
   min-height: 104px;
 }
 
-.xpkm-thino-composer.is-modal .xpkm-thino-input {
+.xpkm-diary-composer.is-modal .xpkm-diary-input {
   min-height: 164px;
   max-height: 320px;
   font-size: 14.5px;
 }
 
-.xpkm-thino-input::placeholder {
+.xpkm-diary-input::placeholder {
   color: var(--xpkm-s-faint);
   opacity: 0.82;
 }
 
-.xpkm-thino-toolbar {
+.xpkm-diary-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2032,26 +2032,26 @@ body:is(:not(.css-settings-manager), .xpkm-tag-badges)
   padding-top: 2px;
 }
 
-.xpkm-thino-tools {
+.xpkm-diary-tools {
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
 
 @container xpkm-composer (max-width: 306px) {
-  .xpkm-thino-toolbar {
+  .xpkm-diary-toolbar {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
   }
-  .xpkm-thino-tools {
+  .xpkm-diary-tools {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
   }
-  .xpkm-thino-tools .xpkm-thino-tool-btn { width: 100%; }
+  .xpkm-diary-tools .xpkm-diary-tool-btn { width: 100%; }
 }
 
-.xpkm-thino-tool-btn {
+.xpkm-diary-tool-btn {
   width: 28px;
   height: 28px;
   padding: 0;
@@ -2067,22 +2067,22 @@ body:is(:not(.css-settings-manager), .xpkm-tag-badges)
   transition: color var(--xpkm-s-motion), background var(--xpkm-s-motion);
 }
 
-.xpkm-thino-tool-btn svg {
+.xpkm-diary-tool-btn svg {
   width: 16px;
   height: 16px;
 }
 
-.xpkm-thino-tool-btn:hover {
+.xpkm-diary-tool-btn:hover {
   color: var(--xpkm-s-text);
   background: rgba(148, 169, 199, 0.14) !important;
 }
 
-.xpkm-thino-tool-btn.is-active {
+.xpkm-diary-tool-btn.is-active {
   color: #479bff !important;
   background: rgba(71, 155, 255, 0.14) !important;
 }
 
-.xpkm-thino-submit {
+.xpkm-diary-submit {
   height: 30px;
   padding: 6px 16px !important;
   border: none !important;
@@ -2100,19 +2100,19 @@ body:is(:not(.css-settings-manager), .xpkm-tag-badges)
   transition: transform 120ms ease, filter 120ms ease, opacity 120ms ease;
 }
 
-.xpkm-thino-submit:hover:not(:disabled) {
+.xpkm-diary-submit:hover:not(:disabled) {
   filter: brightness(1.07);
   transform: translateY(-1px);
 }
 
-.xpkm-thino-submit:disabled {
+.xpkm-diary-submit:disabled {
   opacity: 0.42;
   cursor: default;
   box-shadow: none;
 }
 
-.modal.xpkm-thino-modal-shell,
-.modal:has(.xpkm-thino-modal) {
+.modal.xpkm-diary-modal-shell,
+.modal:has(.xpkm-diary-modal) {
   position: relative !important;
   overflow: visible !important;
   width: min(620px, 94vw);
@@ -2125,24 +2125,24 @@ body:is(:not(.css-settings-manager), .xpkm-tag-badges)
   box-shadow: 0 22px 56px rgba(0, 0, 0, 0.5) !important;
 }
 
-.theme-light .modal.xpkm-thino-modal-shell,
-.theme-light .modal:has(.xpkm-thino-modal) {
+.theme-light .modal.xpkm-diary-modal-shell,
+.theme-light .modal:has(.xpkm-diary-modal) {
   background: rgba(255, 255, 255, 0.96) !important;
   border-color: rgba(15, 23, 42, 0.1) !important;
   box-shadow: 0 18px 44px rgba(15, 23, 42, 0.16) !important;
 }
 
-.xpkm-thino-close-btn {
+.xpkm-diary-close-btn {
   display: none !important;
 }
 
-.xpkm-thino-modal {
+.xpkm-diary-modal {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-.xpkm-thino-modal-head {
+.xpkm-diary-modal-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2150,7 +2150,7 @@ body:is(:not(.css-settings-manager), .xpkm-tag-badges)
   padding-right: 36px;
 }
 
-.xpkm-thino-modal-meta {
+.xpkm-diary-modal-meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -2158,8 +2158,8 @@ body:is(:not(.css-settings-manager), .xpkm-tag-badges)
   min-width: 0;
 }
 
-.xpkm-thino-date-pill,
-.xpkm-thino-modal-path {
+.xpkm-diary-date-pill,
+.xpkm-diary-modal-path {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -2171,28 +2171,28 @@ body:is(:not(.css-settings-manager), .xpkm-tag-badges)
   color: var(--xpkm-s-muted);
 }
 
-.theme-light .xpkm-thino-date-pill,
-.theme-light .xpkm-thino-modal-path {
+.theme-light .xpkm-diary-date-pill,
+.theme-light .xpkm-diary-modal-path {
   background: rgba(15, 23, 42, 0.045);
 }
 
-.xpkm-thino-modal-path {
+.xpkm-diary-modal-path {
   color: var(--xpkm-s-faint);
   font-family: var(--xpkm-font-mono, monospace);
 }
 
-.xpkm-thino-pill-icon {
+.xpkm-diary-pill-icon {
   display: inline-flex;
   align-items: center;
   opacity: 0.78;
 }
 
-.xpkm-thino-pill-icon svg {
+.xpkm-diary-pill-icon svg {
   width: 12.5px;
   height: 12.5px;
 }
 
-.xpkm-thino-close-btn {
+.xpkm-diary-close-btn {
   width: 28px !important;
   height: 28px !important;
   border: none !important;
@@ -2201,12 +2201,12 @@ body:is(:not(.css-settings-manager), .xpkm-tag-badges)
   flex-shrink: 0;
 }
 
-.xpkm-thino-close-btn:hover {
+.xpkm-diary-close-btn:hover {
   background: rgba(255, 255, 255, 0.07) !important;
   color: var(--xpkm-s-text) !important;
 }
 
-.xpkm-thino-modal-hint {
+.xpkm-diary-modal-hint {
   font-size: 11.5px;
   color: var(--xpkm-s-faint);
 }
@@ -4293,11 +4293,11 @@ body.theme-dark .modal:has(.xpkm-query-root, .xpkm-query-modal) {
 
 .modal.xpkm-query-modal-shell > .modal-header,
 .modal.xpkm-query-modal > .modal-header,
-.modal.xpkm-thino-modal-shell > .modal-header,
+.modal.xpkm-diary-modal-shell > .modal-header,
 .modal.xpkm-ws-modal-shell > .modal-header,
 .modal.xpkm-paste-modal-shell > .modal-header,
 .modal.xpkm-banner-modal-shell > .modal-header,
-.modal:has(.xpkm-query-root, .xpkm-query-modal, .xpkm-thino-modal, .xpkm-ws-modal, .xpkm-paste-modal) > .modal-header {
+.modal:has(.xpkm-query-root, .xpkm-query-modal, .xpkm-diary-modal, .xpkm-ws-modal, .xpkm-paste-modal) > .modal-header {
   position: static !important;
   height: 0 !important;
   min-height: 0 !important;
@@ -4308,11 +4308,11 @@ body.theme-dark .modal:has(.xpkm-query-root, .xpkm-query-modal) {
 }
 
 .modal.xpkm-query-modal-shell > .modal-header > .modal-title,
-.modal.xpkm-thino-modal-shell > .modal-header > .modal-title,
+.modal.xpkm-diary-modal-shell > .modal-header > .modal-title,
 .modal.xpkm-ws-modal-shell > .modal-header > .modal-title,
 .modal.xpkm-paste-modal-shell > .modal-header > .modal-title,
 .modal.xpkm-banner-modal-shell > .modal-header > .modal-title,
-.modal:has(.xpkm-query-root, .xpkm-query-modal, .xpkm-thino-modal, .xpkm-ws-modal, .xpkm-paste-modal) > .modal-header > .modal-title {
+.modal:has(.xpkm-query-root, .xpkm-query-modal, .xpkm-diary-modal, .xpkm-ws-modal, .xpkm-paste-modal) > .modal-header > .modal-title {
   display: none !important;
 }
 
@@ -4351,10 +4351,10 @@ body.theme-dark .modal:has(.xpkm-query-root, .xpkm-query-modal) {
 }
 
 .modal.xpkm-clean-modal-shell:not(.xpkm-query-modal-shell, .xpkm-query-modal, .xpkm-ws-modal-shell) .modal-close-button,
-.modal.xpkm-thino-modal-shell .modal-close-button,
+.modal.xpkm-diary-modal-shell .modal-close-button,
 .modal.xpkm-paste-modal-shell .modal-close-button,
 .modal.xpkm-banner-modal-shell .modal-close-button,
-.modal:has(.xpkm-thino-modal, .xpkm-paste-modal, .xpkm-banner-modal) .modal-close-button {
+.modal:has(.xpkm-diary-modal, .xpkm-paste-modal, .xpkm-banner-modal) .modal-close-button {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -4385,7 +4385,7 @@ body.theme-dark .modal:has(.xpkm-query-root, .xpkm-query-modal) {
 .modal.xpkm-clean-modal-shell:not(.xpkm-query-modal-shell, .xpkm-query-modal, .xpkm-ws-modal-shell) .modal-close-button:hover,
 .modal.xpkm-paste-modal-shell .modal-close-button:hover,
 .modal.xpkm-banner-modal-shell .modal-close-button:hover,
-.modal:has(.xpkm-thino-modal, .xpkm-paste-modal, .xpkm-banner-modal) .modal-close-button:hover {
+.modal:has(.xpkm-diary-modal, .xpkm-paste-modal, .xpkm-banner-modal) .modal-close-button:hover {
   background: rgba(148, 163, 184, 0.14) !important;
   color: var(--xpkm-s-text, #e6edf5) !important;
   opacity: 1 !important;
@@ -9082,7 +9082,7 @@ details.xpkm-setting-card.is-filtered-out {
 
 /* Switch by actual leaf width: split panes can be narrower than the device. */
 .xpkm-suite :is(.xpkm-task-text, .xpkm-subtask-text, .xpkm-mini-tag, .xpkm-dtl-csummary-body,
-    .xpkm-summary-line, .xpkm-inline-code, .xpkm-feed-task-text, .xpkm-hero-title, .xpkm-thino-modal-path) {
+    .xpkm-summary-line, .xpkm-inline-code, .xpkm-feed-task-text, .xpkm-hero-title, .xpkm-diary-modal-path) {
   min-width: 0;
   overflow-wrap: anywhere;
   white-space: normal;
@@ -9165,7 +9165,7 @@ details.xpkm-setting-card.is-filtered-out {
 /* Touch devices do not have hover for discovering edit controls. */
 body.is-mobile .xpkm-suite {
   /* Tablet UI adds 20px horizontal padding to each button by default. */
-  & button:is(.xpkm-icon-btn, .xpkm-thino-tool-btn, .xpkm-cal-day, .xpkm-task-check, .xpkm-subtask-check) {
+  & button:is(.xpkm-icon-btn, .xpkm-diary-tool-btn, .xpkm-cal-day, .xpkm-task-check, .xpkm-subtask-check) {
     min-width: 0;
     padding-inline: 0;
   }
@@ -9179,13 +9179,13 @@ body.is-mobile .xpkm-suite {
   & .xpkm-cal-nav button { min-width: 32px; }
   & .xpkm-dtl-cday-meta, & button.xpkm-dtl-task-edit { opacity: 1; }
   & button.xpkm-dtl-task-edit { width: 34px !important; height: 34px !important; }
-  & :is(.xpkm-micro-btn, .xpkm-seg-btn, .xpkm-thino-mode, .xpkm-tag-chip,
-      .xpkm-tab-btn, .xpkm-search-cta, .xpkm-cal-day, .xpkm-thino-submit,
-      .xpkm-thino-tool-btn, .xpkm-cal-nav button, .xpkm-pager-btn) { min-height: 34px; }
+  & :is(.xpkm-micro-btn, .xpkm-seg-btn, .xpkm-diary-mode, .xpkm-tag-chip,
+      .xpkm-tab-btn, .xpkm-search-cta, .xpkm-cal-day, .xpkm-diary-submit,
+      .xpkm-diary-tool-btn, .xpkm-cal-nav button, .xpkm-pager-btn) { min-height: 34px; }
   & :is(.xpkm-action-btn, .xpkm-dtl-actions .xpkm-micro-btn) { min-height: 40px; }
-  & .xpkm-thino-modal-path { height: auto; }
-  & .xpkm-thino-toolbar { flex-wrap: wrap; }
-  & .xpkm-thino-submit { flex-grow: 1; }
+  & .xpkm-diary-modal-path { height: auto; }
+  & .xpkm-diary-toolbar { flex-wrap: wrap; }
+  & .xpkm-diary-submit { flex-grow: 1; }
 }
 
 /* Only external SVG images receive a preferred palette. Never invert user artwork. */

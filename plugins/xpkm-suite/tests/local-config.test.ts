@@ -115,7 +115,7 @@ test("resolveVaultConfigs enforces Fail-Closed when @local/config.yaml has corru
   assert.ok(corrupt.errorMessage?.includes("@local/config.yaml syntax error"));
 
   // Under Fail-Closed, ALL content paths are conservatively blocked, except config files to allow repair
-  assert.equal(isPathBlockedByState("work/todo-timeline.md", corrupt), true);
+  assert.equal(isPathBlockedByState("work/diary/2026-12/2026-12-23.md", corrupt), true);
   assert.equal(isPathBlockedByState("life/diary.md", corrupt), true);
   assert.equal(isPathBlockedByState("infra/nas.md", corrupt), true);
   assert.equal(isPathBlockedByState("@local/config.yaml", corrupt), false);
@@ -139,7 +139,7 @@ test("isPathBlockedByState enforces case-insensitive segment boundary & @raw/<bl
   assert.equal(state.failClosed, false);
 
   assert.equal(isPathBlockedByState("life", state), true);
-  assert.equal(isPathBlockedByState("Life/todo-timeline.md", state), true);
+  assert.equal(isPathBlockedByState("Life/diary/2026-12/2026-12-23.md", state), true);
   assert.equal(isPathBlockedByState("LIFE\\health\\2026.md", state), true);
   assert.equal(isPathBlockedByState("@raw/life/clip-1.md", state), true);
   assert.equal(isPathBlockedByState("_raw/life/clip-1.md", state), true);
@@ -148,7 +148,7 @@ test("isPathBlockedByState enforces case-insensitive segment boundary & @raw/<bl
   // Segment boundary: "life" must NOT block "lifestyle", "infra/home-lab" must NOT block "infra/ai-services"
   assert.equal(isPathBlockedByState("lifestyle/notes.md", state), false);
   assert.equal(isPathBlockedByState("infra/ai-services/d3-nano.md", state), false);
-  assert.equal(isPathBlockedByState("work/todo-timeline.md", state), false);
+  assert.equal(isPathBlockedByState("work/diary/2026-12/2026-12-23.md", state), false);
 
   // Traversal segments always blocked
   assert.equal(isPathBlockedByState("work/../life/secret.md", state), true);

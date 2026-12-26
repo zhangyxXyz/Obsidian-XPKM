@@ -615,8 +615,8 @@ def run_lint(
             diary_dir_name in [s.lower() for s in dir_segments]
             or any(pid_low.startswith(f"{dr}/") for dr in diary_roots_low)
         )
-        is_diary_timeline = page.page_type.strip().lower() in ("timeline", "diary") and in_configured_diary
-        if is_strict and len(segments) > 4 and not is_diary_timeline:
+        is_diary = page.page_type.strip().lower() == "diary" and in_configured_diary
+        if is_strict and len(segments) > 4 and not is_diary:
             issues.append(
                 LintIssue(
                     rule="depth-limit",

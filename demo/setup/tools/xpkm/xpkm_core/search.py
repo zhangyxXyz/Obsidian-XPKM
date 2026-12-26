@@ -248,17 +248,12 @@ def _validate_and_enforce_filters(ctx: XpkmContext, filters: SearchFilters) -> N
 
 def _page_passes_filters(page_meta: dict[str, Any], filters: SearchFilters, *, is_raw: bool = False) -> bool:
     """
-    Apply metadata filters + Cross-Plan Contract (a):
-    `type: timeline` and `type: diary` pages are EXCLUDED by default, and included ONLY when
-    `--type timeline` (recalls both timeline & daily diary shards) or `--type diary` is explicitly passed!
+    Explicit types match exactly. Daily logs and timeline pages stay out of default searches.
     """
     p_type = str(page_meta.get("type") or "").strip().lower()
     req_type = (filters.page_type or "").strip().lower()
     if req_type:
-        if req_type == "timeline":
-            if p_type not in ("timeline", "diary"):
-                return False
-        elif p_type != req_type:
+        if p_type != req_type:
             return False
     else:
         if p_type in ("timeline", "diary"):
@@ -1003,12 +998,9 @@ def _execute_query(ctx: XpkmContext, query: str, flt: SearchFilters) -> dict[str
             query, XpkmContext._build_bidirectional_aliases(ctx.shared_aliases)
         )
 
-        if req_type_low == "timeline":
-            type_sql_clause = "LOWER(p.type) IN ('timeline', 'diary')"
-            type_sql_param: tuple[str, ...] = ()
-        elif req_type_low:
+        if req_type_low:
             type_sql_clause = "LOWER(p.type) = ?"
-            type_sql_param = (req_type_low,)
+            type_sql_param: tuple[str, ...] = (req_type_low,)
         else:
             type_sql_clause = "LOWER(p.type) NOT IN ('timeline', 'diary')"
             type_sql_param = ()

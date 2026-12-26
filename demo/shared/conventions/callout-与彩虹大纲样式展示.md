@@ -5,7 +5,7 @@ cssclasses:
   - noyaml
 status: current
 created: 2026-12-23 14:42:16
-updated: 2026-12-25 17:13:31
+updated: 2026-12-27 03:04:23
 summary: XPKM 主题全系列自定义 Callout（cloze、kanban、ad-kanban、hibox、infobox、bookinfo、stickies 便签、timeline 康奈尔双栏、宽度浮动与网格修饰符）与六层彩色大纲线完整示例。
 tags:
   - shared
@@ -139,9 +139,9 @@ banner: "@attachments/banners/glowing-blue-cyber-microchip.jpg"
 
 ---
 
-## 四、康奈尔双栏笔记 / 历史轴 `[!timeline]`（对比日常待办时间轴）
+## 四、用 `[!timeline]` 制作康奈尔双栏笔记
 
-> **双时间轴分工说明**：日常精确到秒的待办与打卡在 `cssclasses: [timeline]` 时间轴页面中使用 `[!timeline]` 时间戳条目（见 [工作待办时间轴](../../work/diary/@INDEX.md)）；而普通知识页中的体系化读书或技术演进复盘使用下方康奈尔双栏 `[!timeline]`（左栏用双层引用 `>>` 写线索与年代，分割线 `---`，右栏用单层 `>` 写详述内容）：
+> [工作日记](../../work/diary/@INDEX.md)中的待办与速记按时间戳分组，插件会把它们汇总到动态时间轴。下方用 `[!timeline]` 排版技术演进记录，左栏用双层引用 `>>` 写线索与年代，分割线 `---` 之后用单层引用 `>` 写详情。
 
 > [!timeline]+ **个人知识库架构三阶段演进（康奈尔双栏 `[!timeline]`）**
 >> 阶段一 · 散落纯文本期

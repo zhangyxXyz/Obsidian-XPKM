@@ -21,7 +21,7 @@ updated: 2026-12-25 16:55:15
 - **[阅读与记录](../05-dataview-queries-and-cards.md)**
 	- [图形学教材](card-tiger-book.md)
 	- [Rust 书目](card-rust-for-rustaceans.md)
-	- [日历与时间轴](../06-legacy-diary-and-timeline.md)
+	- [日历与时间轴](../06-diary-and-timeline.md)
 
 ## 布局与插图
 

@@ -33,7 +33,9 @@ sys.path.insert(0, str(TOOLS))
 
 from xpkm_core.config import DEFAULT_CONFIG, load_xpkm_context
 from xpkm_core.example_links import check_example_links
-from xpkm_core.example_paths import example_manifest, example_sources, parse_example_manifest
+from xpkm_core.example_paths import (
+    RENAMED_KIT_NOTES, example_manifest, example_sources, is_published_copy, parse_example_manifest,
+)
 from xpkm_core.model_profile import apply_model_profile, load_model_profile
 from xpkm_core.safety import (
     XpkmError, atomic_write_bytes, is_rel_path_blocked, is_reparse_or_symlink, resolve_safe_vault_path,
@@ -54,7 +56,7 @@ MODEL_MODES = ("keep", "offline", "local", "remote", "config")
 # redistribute the public kit. The checkout's setup/templates is authoritative.
 TEMPLATES = (
     "daily-note-lite.md", "daily-summary.md", "diary.md", "folder-index.md",
-    "note-book.md", "note-knowledge.md", "todo-timeline-entry.md",
+    "note-book.md", "note-knowledge.md", "diary-task.md",
     "note-structured/architecture.md", "note-structured/checklist.md", "note-structured/decision.md",
     "note-structured/experience.md", "note-structured/sop.md",
     "scripts/getrandomImage.js", "scripts/getTitleSnippet.js", "scripts/getweather.js",
@@ -162,7 +164,7 @@ class Plan:
         self.hashes = json.loads(self.state.read_text(encoding="utf-8")) if self.state.exists() else {}
         if not isinstance(self.hashes, dict):
             raise ValueError(f"Invalid installer state {self.state}")
-        self.changes: dict[Path, tuple[bytes | None, bytes]] = {}
+        self.changes: dict[Path, tuple[bytes | None, bytes | None]] = {}
         self.conflicts: list[Path] = []
         self.created_dirs: list[Path] = []
 
@@ -190,6 +192,17 @@ class Plan:
             self.hashes[str(path)] = digest(data)
         if old != data:
             self.changes[path] = (old, data)
+        if self.vault and path.is_relative_to(self.vault):
+            rename = RENAMED_KIT_NOTES.get(path.relative_to(self.vault).as_posix())
+            if rename and not is_rel_path_blocked(rename[0], self.blocked):
+                previous = self.target(self.vault / rename[0])
+                if previous.is_file() and previous not in self.changes:
+                    original = previous.read_bytes()
+                    if is_published_copy(original, rename[1]):
+                        self.changes[previous] = (original, None)
+                        self.hashes.pop(str(previous), None)
+                    else:
+                        print(f"  KEEP local file {previous}")
 
     def backup(self):
         if any(old is not None for old, _ in self.changes.values()):
@@ -201,7 +214,8 @@ class Plan:
                 filename = f"{i:04d}-{path.name}" if old is not None else None
                 if filename:
                     atomic_write_bytes(backup / filename, old)
-                records.append({"destination": str(path), "original": filename, "installed_sha256": digest(new)})
+                records.append({"destination": str(path), "original": filename,
+                                "installed_sha256": digest(new) if new is not None else None})
             atomic_write_bytes(backup / "manifest.json", encoded(records))
 
     def write_planned(self, path: Path):
@@ -209,6 +223,9 @@ class Plan:
         self.target(path)
         if (path.read_bytes() if path.exists() else None) != old:
             raise ValueError(f"Destination changed during install: {path}")
+        if new is None:
+            path.unlink()
+            return
         if self.vault and path.is_relative_to(self.vault):
             missing = []
             for folder in path.parents:
@@ -252,7 +269,9 @@ class Plan:
         for path in reversed(written):
             old, new = self.changes[path]
             self.target(path)
-            if not path.is_file() or path.read_bytes() != new:
+            if new is None and path.exists():
+                continue
+            if new is not None and (not path.is_file() or path.read_bytes() != new):
                 continue
             if old is None:
                 path.unlink()
@@ -691,8 +710,8 @@ def main() -> int:
         print(f"  INIT {vault}")
     if vault:
         print("  LOCAL navigation --apply + index --incremental --no-embed")
-    for path, (old, _) in plan.changes.items():
-        print(f"  {'ADD' if old is None else 'UPDATE'} {path}")
+    for path, (old, new) in plan.changes.items():
+        print(f"  {'RETIRE' if new is None else 'ADD' if old is None else 'UPDATE'} {path}")
     for path in plan.conflicts:
         print(f"  CONFLICT {path}", file=sys.stderr)
     print(f"[XPKM] {len(plan.changes)} file change(s), {len(plan.conflicts)} conflict(s)")

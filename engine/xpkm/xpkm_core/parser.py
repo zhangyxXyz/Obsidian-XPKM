@@ -42,7 +42,6 @@ def _leading_indent_cols(s: str) -> int:
         else:
             break
     return cols
-_TIMELINE_MARKER_RE = re.compile(r"\[timeline\d*::timeline\]", re.IGNORECASE)
 _OBS_INLINE_RE = re.compile(r"%%.*?%%", re.DOTALL)
 _WIKILINK_RE = re.compile(r"(!?)\[\[([^\[\]\n]+)\]\]")
 _INLINE_TAG_RE = re.compile(r"(?:^|(?<=\s))#([A-Za-z\u3400-\u4dbf\u4e00-\u9fff][\w\-\u3400-\u4dbf\u4e00-\u9fff/]*)")
@@ -159,11 +158,10 @@ def strip_inline_code_spans(line: str) -> str:
 
 
 def clean_metadata_noise(val: str) -> str:
-    """Strip Obsidian `%% ... %%` comments and `[timelineN::timeline]` markers from frontmatter metadata fields."""
+    """Strip Obsidian `%% ... %%` comments from frontmatter metadata fields."""
     if not val:
         return ""
     s = _OBS_INLINE_RE.sub("", val)
-    s = _TIMELINE_MARKER_RE.sub("", s)
     return re.sub(r"\s+", " ", s).strip()
 
 
@@ -171,7 +169,6 @@ def clean_heading_display_text(raw: str) -> str:
     """Strip inline markdown decorations (`code`, **bold**, *italic*, [text](url), HTML tags, Obsidian comments) from a heading."""
     s = raw.strip()
     s = re.sub(r"%%.*?%%", "", s)
-    s = _TIMELINE_MARKER_RE.sub("", s)
     s = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", s)
     s = re.sub(r"<[^>]+>", "", s)
     s = s.replace("`", "")
@@ -226,8 +223,8 @@ class SlugTracker:
 def clean_obsidian_noise_preserve_lines(lines: list[str], body_start_idx: int = 0) -> list[str]:
     """
     Cross-Plan Contract (b):
-    Strip Obsidian inline/multi-line `%% ... %%` comments (e.g. `%% [id::...] [thinoType::TODO] %%`)
-    and `[timelineN::timeline]` markers OUTSIDE fenced code blocks (resetting blockquote-scoped fences when
+    Strip Obsidian inline/multi-line `%% ... %%` comments
+    OUTSIDE fenced code blocks (resetting blockquote-scoped fences when
     leaving `>`), OUTSIDE CommonMark 4-space/Tab indented codeblocks, AND OUTSIDE inline backtick code spans,
     preserving exact 1-based line count!
     """
@@ -320,7 +317,7 @@ def clean_obsidian_noise_preserve_lines(lines: list[str], body_start_idx: int = 
             result[idx] = "" if in_decorative_ad_fence else line
             continue
 
-        # Protect CommonMark 4-space / Tab indented codeblocks without blocking indented Thino/Markdown list subtasks
+        # Protect CommonMark 4-space / Tab indented codeblocks without blocking indented Markdown list subtasks
         if (
             not in_obs_comment
             and not in_inline_ticks
@@ -336,7 +333,7 @@ def clean_obsidian_noise_preserve_lines(lines: list[str], body_start_idx: int = 
             continue
 
         # Collect alternating `(is_code_literal, segment_text)` pieces supporting single- and multi-line inline backtick spans!
-        segments: list[tuple[bool, str]] = []
+        segments: list[str] = []
         non_code_buf: list[str] = []
         i = 0
         n = len(line)
@@ -344,11 +341,11 @@ def clean_obsidian_noise_preserve_lines(lines: list[str], body_start_idx: int = 
             if in_inline_ticks:
                 close_idx = _find_closing_backtick_run(line, in_inline_ticks, i)
                 if close_idx == -1:
-                    segments.append((True, line[i:]))
+                    segments.append(line[i:])
                     i = n
                     break
                 end_pos = close_idx + len(in_inline_ticks)
-                segments.append((True, line[i:end_pos]))
+                segments.append(line[i:end_pos])
                 in_inline_ticks = ""
                 i = end_pos
                 continue
@@ -368,9 +365,9 @@ def clean_obsidian_noise_preserve_lines(lines: list[str], body_start_idx: int = 
                 close_idx = _find_closing_backtick_run(line, ticks, j)
                 if close_idx != -1:
                     if non_code_buf:
-                        segments.append((False, "".join(non_code_buf)))
+                        segments.append("".join(non_code_buf))
                         non_code_buf = []
-                    segments.append((True, line[i : close_idx + len(ticks)]))
+                    segments.append(line[i : close_idx + len(ticks)])
                     i = close_idx + len(ticks)
                     continue
                 # Check if a matching closing backtick run exists on a later line within the SAME paragraph
@@ -386,10 +383,10 @@ def clean_obsidian_noise_preserve_lines(lines: list[str], body_start_idx: int = 
                             break
                 if found_later:
                     if non_code_buf:
-                        segments.append((False, "".join(non_code_buf)))
+                        segments.append("".join(non_code_buf))
                         non_code_buf = []
                     in_inline_ticks = ticks
-                    segments.append((True, line[i:]))
+                    segments.append(line[i:])
                     i = n
                     break
                 non_code_buf.append(ticks)
@@ -403,16 +400,9 @@ def clean_obsidian_noise_preserve_lines(lines: list[str], body_start_idx: int = 
             i += 1
 
         if non_code_buf:
-            segments.append((False, "".join(non_code_buf)))
+            segments.append("".join(non_code_buf))
 
-        rebuilt_parts: list[str] = []
-        for is_code, seg_txt in segments:
-            if is_code:
-                rebuilt_parts.append(seg_txt)
-            else:
-                rebuilt_parts.append(_TIMELINE_MARKER_RE.sub("", seg_txt))
-
-        cleaned_line = "".join(rebuilt_parts)
+        cleaned_line = "".join(segments)
         # Only rstrip trailing spaces if this line was actually modified by noise removal
         if cleaned_line != line:
             cleaned_line = cleaned_line.rstrip()

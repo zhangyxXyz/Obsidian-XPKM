@@ -5,7 +5,7 @@ cssclasses:
   - noyaml
 status: current
 created: 2026-12-23 13:15:17
-updated: 2026-12-25 17:13:31
+updated: 2026-12-27 03:04:23
 banner: "@attachments/banners/pastel-retro-synth-poolside-collage.jpg"
 banner_y: 0.44
 banner_icon: 🧪
@@ -110,5 +110,5 @@ tags:
 1. **目录树默认隐藏 `@local` 与 `@config`**：
     - 左侧文件树已默认隐藏 `@local` 与 `@config`（保留 `@attachments`、`@logs`、`@raw`）；
     - 按 `Ctrl + P` 执行 **`XPKM Suite: 切换显示 / 隐藏目录树受控目录 (@local, @config)`** 可一键临时显隐，也可在任意文件夹上 **右键 → 在目录树中隐藏此目录**。
-2. **时间轴 `[!summary]` 左侧日期标签、圆点与竖线连线**：
-    - 打开 [研学轨独立总结时间轴（仅含单条 `[!summary]`）](../../study/diary/2026-12/2026-12-23.md)、[工作轨时间轴](../../work/diary/2026-12/2026-12-23.md) 或 [私人轨时间轴](../../life/diary/2026-12/2026-12-23.md)，均可看到 `[!summary]` 左侧对齐的 `每日总结` 标签、琥珀色 `✨` 圆形节点与贯穿竖线，且 hover 不再出现灰色大外框。
+2. **日记中的 `[!summary]` 总结卡片**
+    - 打开[研学日记](../../study/diary/2026-12/2026-12-23.md)、[工作日记](../../work/diary/2026-12/2026-12-23.md)或[私人日记](../../life/diary/2026-12/2026-12-23.md)，检查总结卡片的标题、正文和缩进。再从动态时间轴选择同一天，核对对应轨道的总结。

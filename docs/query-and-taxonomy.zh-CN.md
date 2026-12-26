@@ -36,7 +36,7 @@
 | Brain | 收录范围与典型子域 | 隐私策略 |
 | --- | --- | --- |
 | `inbox/` | 待核实草稿与临时捕获（`status: draft`） | 共享 |
-| `work/` | 工程 SOP、项目架构、工作轨日记（`work/diary/YYYY-MM/`）与年度归档 | 工作 / 共享 |
+| `work/` | 工程 SOP、项目架构、工作轨日记（`work/diary/YYYY-MM/`） | 工作 / 共享 |
 | `study/` | 深度技术笔记（AI、图形学、系统）、读书笔记、研学记录 | 共享 |
 | `infra/` | 本地 AI 服务、开发工具链、初始化手册、实验室拓扑（`infra/home-lab/`） | 支持按子域隔离 |
 | `life/` | 健康基线、年度复盘、私人轨日记（`life/diary/YYYY-MM/`） | 私人（办公机可一键阻断） |
@@ -74,7 +74,7 @@ XPKM 在每台设备上根据可见的笔记生成 `@INDEX.md`。根标题为“
 - [NSC-Compute · KVM 物理计算与虚拟化宿主机](nsc-compute.md)
 ```
 
-日记按日期倒序。`work/diary/@INDEX.md` 中的 `- [2025-04](2025-04/@INDEX.md)` 进入月索引，再从那里打开当月某一天的日记。
+工作、私人、研学轨道分别使用 `work/diary/`、`life/diary/`、`study/diary/`。每条轨道每天一篇，默认按月分目录，也可按季度、按年分目录或平铺。日记按日期倒序。`work/diary/@INDEX.md` 中的 `- [2025-04](2025-04/@INDEX.md)` 进入月索引，再从那里打开当月某一天的日记。
 
 单击文件夹展开或折叠，双击文件夹名打开或生成本级 `@INDEX.md`。XPKM Suite 的 M8 默认开启 `autoMaintainIndexes`，自动更新受影响的目录。命令面板的「刷新知识库目录 @INDEX.md」可重建全部可见索引。
 
@@ -88,7 +88,7 @@ XPKM 在每台设备上根据可见的笔记生成 `@INDEX.md`。根标题为“
 
 | 字段 | 用途 |
 | --- | --- |
-| `type` | 普通笔记用 `note`，按需选 `sop`、`concept`、`architecture`、`experience`、`decision` 或 `checklist`。日志使用 `timeline` 和 `diary`。 |
+| `type` | 普通笔记用 `note`，按需选 `sop`、`concept`、`architecture`、`experience`、`decision` 或 `checklist`。单日日记用 `diary`。 |
 | `status` | 排序权重为 `current`（默认，1.0）、`draft`（0.9）、`stale`（0.8）、`deprecated`（0.65）、`archived`（0.6）。 |
 | `summary`、`aliases` | 用一句话写出结论，补充常用名和缩写。两者均参与全文检索，并写入分块上下文。 |
 | `tags` | 用跨目录标签精确筛选。 |
@@ -148,7 +148,7 @@ flowchart LR
    - 引擎先检查最高原始精排分，再按 `status` 加权。默认在 `noul < 0.15` 且 `score < 0.80` 时标记 `low_confidence`。
 3. **直接链接优先**。置信度足够时，`neighbors_1hop` 列出命中页的直接 Markdown 入链和出链。链接与语义推荐均受 `blocked_paths` 和本次查询筛选条件约束。`read --neighbors` 只沿明确链接查找。
 4. **语义推荐**使用 `retrieval.neighbors_limit`（默认 8）中的剩余名额。`related_pages` 最多补 3 页，先选同 Brain、Domain、Topic 的文档，再选同 Brain、Domain 的其他文档。跳过已有命中及直接邻页。每页最佳分块与查询的余弦相似度须达到 `max(0.38, 0.75 × 本次最高余弦相似度)`，组内按相似度乘以状态权重排序。`relation` 为 `topic` 或 `domain`，`via` 记录推荐所依据的命中页，`similarity` 为原始余弦相似度。整个过程复用查询分数，无需再次调用模型。
-5. 低置信度、原始素材、时间轴、日记或无向量查询的 `related_pages` 为空。引用推荐页前应读取原文核验。
+5. 低置信度、原始素材、日记或无向量查询的 `related_pages` 为空。引用推荐页前应读取原文核验。
 
 ### 2.4 查询范围
 
@@ -157,7 +157,7 @@ python engine/xpkm/xpkm.py --vault demo query "NAS" --domain infra/home-lab/devi
 ```
 
 - `--brain infra --domain home-lab` 限定领域。继续收窄到专题时，把专题相对库根的完整路径传给 `--domain`。可组合 `--tag`、`--type` 和 `--status` 筛选，`--top-k` 限制命中片段数（默认 6）。
-- 常规查询排除时间轴和日记。`--type timeline` 同时检索两类，`--type diary --domain work/diary/2025-04` 仅检索该月工作日记。`--raw-only` 只搜索 `@raw/` 中尚未核验的原始素材。
+- 常规查询跳过日记。用 `--type diary` 查待办、速记和每日总结，加 `--domain work/diary/2026-12` 可限定该月工作日记。`--raw-only` 只搜索 `@raw/` 中尚未核验的原始素材。
 - 所有模式均遵守 `blocked_paths`。退出码 3 表示拒绝访问。请仅在允许的范围内用 `read` 核验笔记。
 
 ### 2.5 选择模式与核实依据

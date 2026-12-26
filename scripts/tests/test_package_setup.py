@@ -27,6 +27,8 @@ class PackageSetupTests(unittest.TestCase):
                 self.assertTrue(all(name.startswith("xpkm-setup/") for name in archive.namelist()))
                 names = {name.removeprefix("xpkm-setup/") for name in archive.namelist()}
                 self.assertTrue(package_setup.REQUIRED <= names)
+                self.assertNotIn("setup/templates/todo-timeline-entry.md", names)
+                self.assertNotIn("setup/examples/@example/06-legacy-diary-and-timeline.md", names)
                 for path in ("setup/agents/xpkm-collector.toml", "setup/templates/diary.md",
                              "setup/guides/knowledge-architecture.md", "setup/syncthing.stignore",
                              "setup/guides/usage.md", "setup/obsidian-base/app.json",

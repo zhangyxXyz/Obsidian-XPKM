@@ -110,11 +110,11 @@ test("typing tags on either side of an old timestamp normalizes the clock and re
   ].join("\n\n"));
 });
 
-test("legacy mixed MEMO timestamps are neither a task destination nor a reason to reclassify old notes", () => {
-  const old = "## 💡 MEMO\n\n- 02:19 #todo\n\t- [x] 历史待办\n- 02:25\n\t- 原始速记";
-  const result = write(old + "\n\n" + summary, "10:00 #todo\n新建任务\n11:00 #memo\n新建速记");
+test("a local timestamp tag does not make the entire memo section a task destination", () => {
+  const text = memo + "\n\n" + day + " 02:19:00 #todo\n\n- [x] 临时任务\n\n" + day + " 02:25:00\n\n- 速记";
+  const result = write(text + "\n\n" + summary, "10:00 #todo\n新建任务\n11:00 #memo\n新建速记");
   assert.equal(result, [
-    todo, day + " 10:00:00", "- [ ] 新建任务", old, "#memo", day + " 11:00:00", "- 新建速记", summary,
+    todo, day + " 10:00:00", "- [ ] 新建任务", text, day + " 11:00:00", "- 新建速记", summary,
   ].join("\n\n"));
 });
 

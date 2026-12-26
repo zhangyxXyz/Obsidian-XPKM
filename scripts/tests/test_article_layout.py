@@ -72,7 +72,9 @@ class TestArticleLayout(unittest.TestCase):
             for names in re.findall(r"cssclasses: \[([^\]]+)\]", self.guide)
             for name in names.split(",")
         }
-        self.assertTrue({"moc-index", "cards", "timeline"}.issubset(classes))
+        self.assertTrue({"moc-index", "cards", "noyaml"}.issubset(classes))
+        self.assertIn("`type: diary`", self.guide)
+        self.assertIn("`#memo`", self.guide)
         for name in classes:
             with self.subTest(name=name):
                 self.assertIn(f"`{name}`", layouts)

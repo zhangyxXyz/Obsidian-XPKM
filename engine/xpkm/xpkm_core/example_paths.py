@@ -12,6 +12,18 @@ from pathlib import Path
 _ASSET_FOLDERS = {"banners", "showcase", "drawio"}
 _ASSET_TYPES = {".svg", ".jpg", ".jpeg", ".png", ".webp"}
 
+# Retire only exact published copies when installing the corresponding replacement.
+RENAMED_KIT_NOTES = {
+    "@example/06-diary-and-timeline.md": ("@example/06-legacy-diary-and-timeline.md",
+                                          "ca8995b4382fc46027f05c46a4f80c28e8d48dc936cf5313d2b94f0b3f67676f"),
+    "@templates/diary-task.md": ("@templates/todo-timeline-entry.md",
+                                 "a2f8ab8e3f63d6465d6a6fb116df61a894564033132c81bcbf5794883c158f6d"),
+}
+
+
+def is_published_copy(data: bytes, expected: str) -> bool:
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest() == expected
+
 
 def _skip(name: str) -> bool:
     return name.startswith(".") or name == "__pycache__" or "sync-conflict" in name.casefold()

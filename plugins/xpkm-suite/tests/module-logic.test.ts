@@ -57,7 +57,7 @@ import {
   toggleSymmetricWrap,
   upsertRecentFileEntry,
 } from "../src/utils/module-logic.ts";
-import { normalizeTodoTracks } from "../src/types.ts";
+import { currentDiarySettings, normalizeTodoTracks } from "../src/types.ts";
 
 test("M2 resolveAnnualTimelineMetrics handles leap years (366) and non-leap years (365)", () => {
   const leap = resolveAnnualTimelineMetrics(95, "Diary/2024-04-04.md");
@@ -290,12 +290,12 @@ test("M9 buildPastedImageTarget & parseImageAltModifiers handle @attachments, cu
   assert.equal(m4.diagram, true);
 });
 
-test("M5 isTimelineFrontmatter detects type: timeline and cssclasses: timeline / thino-timeline", () => {
+test("M5 isTimelineFrontmatter detects diaries and the general timeline style", () => {
   assert.equal(isTimelineFrontmatter({ type: "timeline" }), true);
   assert.equal(isTimelineFrontmatter({ type: "Timeline" }), true);
   assert.equal(isTimelineFrontmatter({ cssclasses: ["timeline"] }), true);
-  assert.equal(isTimelineFrontmatter({ cssclasses: ["wide-page", "thino-timeline"] }), true);
-  assert.equal(isTimelineFrontmatter({ cssclass: "thino-timeline custom" }), true);
+  assert.equal(isTimelineFrontmatter({ type: "diary" }), true);
+  assert.equal(isTimelineFrontmatter({ cssclass: "timeline custom" }), true);
   assert.equal(isTimelineFrontmatter({ type: "concept", cssclasses: ["cards"] }), false);
   assert.equal(isTimelineFrontmatter(null), false);
 });
@@ -377,7 +377,7 @@ test("M6 parseLegacyAdBlock & LEGACY_AD_TYPES support all 9 legacy ad-* callout/
   assert.equal(formatCodeLanguageLabel("", false), "Code");
 });
 
-test("M2 Thino Composer toggleComposerChecklistLine & indentComposerSelection cycle [ ] / [!] and indent subtasks", () => {
+test("M2 Diary Composer toggleComposerChecklistLine & indentComposerSelection cycle [ ] / [!] and indent subtasks", () => {
   const c1 = toggleComposerChecklistLine("推进架构升级", 0, 6);
   assert.equal(c1.value, "- [ ] 推进架构升级");
   const c2 = toggleComposerChecklistLine(c1.value, 0, c1.value.length);
@@ -419,7 +419,7 @@ test("M6 findGutterLineAtOffset eliminates 22.275px subpixel drift and extractEm
   assert.ok(cands.includes("life/私密.md"));
 });
 
-test("M2 Live-Preview Thino Composer helpers: extractEmbeddedEditorConstructor, toggleNthMarkdownTaskCheckbox, and pos/offset conversion", () => {
+test("M2 Live-Preview Diary Composer helpers: extractEmbeddedEditorConstructor, toggleNthMarkdownTaskCheckbox, and pos/offset conversion", () => {
   // 1. Real 2-level Obsidian ScrollableMarkdownEditor prototype chain + immediate probe unload()
   class MockComponent {
     unload() {}
@@ -499,19 +499,19 @@ test("M2 Live-Preview Thino Composer helpers: extractEmbeddedEditorConstructor, 
 
   // 3. Pre-render blocked embed sanitization before MarkdownRenderer.render
   const rawPreviewMd = [
-    "正常文本 ![公开图](../_attachments/arch.png)",
+    "正常文本 ![公开图](../../../@attachments/arch.png)",
     "私密嵌入 A: ![[life/secret#token|别名]]",
-    "私密嵌入 B: ![外泄](../life/%E7%A7%81%E5%AF%86.md \"标题\")",
-    "私密嵌入 C: ![空格](<../life/my secret.png>)",
+    "私密嵌入 B: ![外泄](../../../life/%E7%A7%81%E5%AF%86.md \"标题\")",
+    "私密嵌入 C: ![空格](<../../../life/my secret.png>)",
     "未闭合反引号绕过尝试: `![[life/secret]]",
     "```markdown",
     "![[life/secret-inside-fence]]",
     "```",
   ].join("\n");
-  const sanitized = sanitizeBlockedMarkdownEmbeds(rawPreviewMd, "work/todo-timeline.md", (t) =>
+  const sanitized = sanitizeBlockedMarkdownEmbeds(rawPreviewMd, "work/diary/2026-12/2026-12-23.md", (t) =>
     t.toLowerCase().startsWith("life/") || t.toLowerCase() === "life",
   );
-  assert.ok(sanitized.includes("![公开图](../_attachments/arch.png)"), "Public embed preserved");
+  assert.ok(sanitized.includes("![公开图](../../../@attachments/arch.png)"), "Public embed preserved");
   assert.ok(!sanitized.includes("![[life/secret#token|别名]]"), "Blocked wiki embed scrubbed before render");
   assert.ok(!sanitized.includes("%E7%A7%81%E5%AF%86"), "Blocked URL-encoded Markdown embed scrubbed");
   assert.ok(!sanitized.includes("my secret.png"), "Blocked <angle-bracket> Markdown embed scrubbed");
@@ -529,31 +529,31 @@ test("M2 Live-Preview Thino Composer helpers: extractEmbeddedEditorConstructor, 
   assert.strictEqual(owner.file, null);
   assert.strictEqual(owner.path, "");
   // Attempted mutation must be ignored so no vault TFile can ever attach to embedded composer owner
-  (owner as Record<string, unknown>).file = { path: "life/todo-timeline.md" };
-  (owner as Record<string, unknown>).path = "life/todo-timeline.md";
+  (owner as Record<string, unknown>).file = { path: "life/diary/2026-12/2026-12-23.md" };
+  (owner as Record<string, unknown>).path = "life/diary/2026-12/2026-12-23.md";
   assert.strictEqual(owner.file, null);
   assert.strictEqual(owner.path, "");
 
   assert.equal(
     shouldHandleEditorQolFileOpen({
       moduleEnabled: true,
-      openedFilePath: "life/todo-timeline.md",
+      openedFilePath: "life/diary/2026-12/2026-12-23.md",
       isBlocked: false,
       activeElementInProtectedUi: true,
       activeLeafInMainRoot: true,
-      activeMarkdownFilePath: "life/todo-timeline.md",
+      activeMarkdownFilePath: "life/diary/2026-12/2026-12-23.md",
     }),
     false,
-    "Must ignore file-open when focus is inside .xpkm-thino-composer / .xpkm-todo-sidebar / .modal-container",
+    "Must ignore file-open when focus is inside .xpkm-diary-composer / .xpkm-todo-sidebar / .modal-container",
   );
   assert.equal(
     shouldHandleEditorQolFileOpen({
       moduleEnabled: true,
-      openedFilePath: "life/todo-timeline.md",
+      openedFilePath: "life/diary/2026-12/2026-12-23.md",
       isBlocked: false,
       activeElementInProtectedUi: false,
       activeLeafInMainRoot: false,
-      activeMarkdownFilePath: "life/todo-timeline.md",
+      activeMarkdownFilePath: "life/diary/2026-12/2026-12-23.md",
     }),
     false,
     "Must ignore file-open when activeLeaf is in sidebar (not workspace.rootSplit)",
@@ -561,7 +561,7 @@ test("M2 Live-Preview Thino Composer helpers: extractEmbeddedEditorConstructor, 
   assert.equal(
     shouldHandleEditorQolFileOpen({
       moduleEnabled: true,
-      openedFilePath: "life/todo-timeline.md",
+      openedFilePath: "life/diary/2026-12/2026-12-23.md",
       isBlocked: false,
       activeElementInProtectedUi: false,
       activeLeafInMainRoot: true,
@@ -710,7 +710,7 @@ test("M2 #222 right-sidebar flush-left, #234 single [!] checkbox, and #230 kinso
 });
 
 test("M8 root, Brain and Domain folders prefer @INDEX and retain legacy fallbacks", () => {
-  const paths = new Set(["a/b/b.md", "a/b/@INDEX.md", "a/b.md", "a/b/todo-timeline.md", "a/b/index.md"]);
+  const paths = new Set(["a/b/b.md", "a/b/@INDEX.md", "a/b.md", "a/b/tasks.md", "a/b/index.md"]);
   const resolve = (blocked = "") => resolveFolderNote("a\\b/", p => {
     assert.notEqual(p, blocked);
     return paths.has(p) ? {} : undefined;
@@ -1026,6 +1026,28 @@ test("M9 sanitizeAttachmentSubfolder, buildPastedImageTarget subfolder, and pars
   assert.equal(parseBannerFrontmatter({ banner: "<% tp.file.cursor() %>" }), null);
 });
 
+test("M2 diary settings bind a write folder once, preserving extra sources and unrelated preferences", () => {
+  const saved = {
+    timelineUseDiaryShards: false, workTimelinePath: "work/tasks.md", lifeTimelinePath: "life/tasks.md",
+    archiveThresholdLines: 10, includeCurrentYearArchiveInStats: true, recentMaxFiles: 17,
+    todoTracks: [
+      { id: "work", label: "工作", path: "work/tasks.md", paths: ["work/tasks.md", "work/project/notes.md"] },
+      { id: "life", label: "私人", path: "life" },
+      { id: "study", label: "研学", path: "study/diary" },
+      { id: "extra", label: "选读", path: "reading", paths: ["reading", "books/index.md"], templatePath: "@templates/book.md" },
+    ],
+  };
+  const settings = currentDiarySettings(saved);
+  assert.deepEqual(Object.keys(settings).sort(), ["recentMaxFiles", "todoTracks"]);
+  assert.equal(settings.recentMaxFiles, 17);
+  assert.deepEqual(settings.todoTracks?.map(t => t.paths), [["work/diary", "work/project/notes.md"],
+    ["life/diary"], ["study/diary"], ["reading", "books/index.md"]]);
+  assert.deepEqual(settings.todoTracks?.map(t => t.onlyDiary), [true, true, true, undefined]);
+  assert.equal(settings.todoTracks?.[3].templatePath, "@templates/book.md");
+  assert.deepEqual(currentDiarySettings(settings), settings);
+  assert.equal(saved.todoTracks[0].path, "work/tasks.md");
+});
+
 test("M2/M4/M12 multi-path todoTracks, per-workspace locked/live mode, and Recent Files filtering & history", () => {
   const tracks = normalizeTodoTracks({
     todoTracks: [
@@ -1033,13 +1055,13 @@ test("M2/M4/M12 multi-path todoTracks, per-workspace locked/live mode, and Recen
         id: "study",
         label: "研学",
         path: "study/reading",
-        paths: ["study/reading", "study/todo-timeline.md", "study/graphics", "study/reading"],
+        paths: ["study/reading", "study/lists/notes.md", "study/graphics", "study/reading"],
       },
     ],
   });
   assert.equal(tracks.length, 1);
-  assert.deepEqual(tracks[0].paths, ["study/reading", "study/todo-timeline.md", "study/graphics"]);
-  assert.equal(tracks[0].path, "study/todo-timeline.md", "First .md path chosen as primary write target");
+  assert.deepEqual(tracks[0].paths, ["study/reading", "study/lists/notes.md", "study/graphics"]);
+  assert.equal(tracks[0].path, "study/reading", "The first folder remains the write target");
 
   assert.equal(resolveWorkspacePersistMode("Default", { Default: "live" }, "locked"), "live");
   assert.equal(resolveWorkspacePersistMode("Daily Research", { Default: "live" }, "locked"), "locked");

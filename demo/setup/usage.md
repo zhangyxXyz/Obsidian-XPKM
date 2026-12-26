@@ -46,7 +46,7 @@ python -B setup/tools/xpkm/xpkm.py --vault . read "setup/usage.md" --lines 1-24
 ```
 
 - `--brain work` 限定知识域。`--domain study/graphics/rendering` 可进一步限定专题。`--type sop`、`--status current`、`--tag xpkm` 可组合使用。
-- 普通检索排除日记与时间轴。`--type timeline` 同时查两者，`--type diary` 只查日记。`--raw-only` 只用于溯源。
+- 常规检索跳过日记。查待办、速记或每日总结用 `--type diary`。`--raw-only` 只用于溯源。
 - `hits` 包含正文候选的相对路径和行号，`index_path` 列出可追踪的逐级目录链，断链时可能为空。`navigation.candidates` 只表示目录相关，不能据此声称文中有结论。
 - `neighbors_1hop` 来自真实链接，`related_pages` 是语义推荐。用 `read` 打开原文，按需加 `--neighbors` 查看引用。`low_confidence` 为真时说明未核实的部分。
 - `--mode tree` 跳过数据库和模型。`--mode fts` 只用本地关键词检索，可刷新数据库。`--no-sync` 只跳过数据库刷新，自动模式仍可能请求模型。`--mode vec` 用于单独验证向量是否可用。

@@ -68,7 +68,7 @@ tags: [graphics, vulkan]
 
 桌面高级搜索、CLI 的 `query` 和 MCP 的 `xpkm_query` 共用一套引擎。默认 `auto` 先检查访问范围和索引状态，再根据可用数据选择检索方式。
 
-1. **限定范围。** 按路径、知识域、类型、状态和标签过滤。普通查询默认跳过日记与时间轴。目录页和根目录总览不作为正文证据。
+1. **限定范围。** 按路径、知识域、类型、状态和标签过滤。普通查询默认跳过日记。目录页和根目录总览不作为正文证据。
 2. **查关键词。** FTS5 的默认字段权重依次为标题 5、摘要 3.5、别名和章节 3、路径 2、正文 1。引擎也会展开同义词并检查技术标识符的边界。
 3. **找相近段落。** 分块时为正文补充路径、章节、摘要、别名和更新时间。向量保存在本机 SQLite 中，查询时由 Python 计算相似度。更换模型或维度后需要重新生成对应向量。
 4. **合并排名。** 倒数排名融合（RRF）默认让每个命中的通道贡献 `1 / (60 + 排名)`。同一篇文章默认最多选 3 个片段，避免长文挤满结果。
@@ -80,10 +80,10 @@ tags: [graphics, vulkan]
 ```bash
 xpkm query "设备丢失" --domain study/graphics --tag vulkan --top-k 3 --json
 xpkm read "study/graphics/rendering/device-lost.md" --lines 1-30 --neighbors
-xpkm query "渲染优化" --type timeline
+xpkm query "渲染优化" --type diary --domain work/diary/2026-12
 ```
 
-`--type timeline` 同时查时间轴和日记，`--type diary` 只查日记。`read` 直接读取磁盘原文。加上 `--neighbors` 后优先从可信的链接表查询一跳入链和出链，必要时从文件解析。在允许的环境中还会用 Obsidian 补充链接。结果里的 `related_pages` 是相似文章推荐，引用关系以 `neighbors_1hop` 为准。
+查待办、速记和每日总结用 `--type diary`。按月存放时可用 `--domain` 指定月份。`read` 直接读取磁盘原文。加上 `--neighbors` 后优先从可信的链接表查询一跳入链和出链，必要时从文件解析。在允许的环境中还会用 Obsidian 补充链接。结果里的 `related_pages` 是相似文章推荐，引用关系以 `neighbors_1hop` 为准。
 
 ## 如何判断是否降级
 

@@ -40,7 +40,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
                 "query": {"type": "string", "description": "Natural-language question or technical identifier"},
                 "brain": {"type": "string"},
                 "domain": {"type": "string", "description": "Domain name or path prefix such as study/graphics/rendering"},
-                "type": {"type": "string", "description": "Pass 'timeline' to search Todo timeline entries"},
+                "type": {"type": "string", "description": "Exact frontmatter type. Use 'diary' for daily tasks, memos and summaries."},
                 "status": {"type": "string"},
                 "tag": {"type": "string"},
                 "top_k": {"type": "integer", "minimum": 1, "default": 6},

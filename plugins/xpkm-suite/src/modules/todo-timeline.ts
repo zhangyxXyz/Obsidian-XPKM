@@ -45,7 +45,7 @@ import {
 } from "../services/timeline-store.ts";
 import {
   formatDateISO,
-  formatThinoTimestamp,
+  formatDiaryTimestamp,
   formatTimelinePeriodFolder,
   formatTimelinePeriodLabel,
   getISOWeekInfo,
@@ -64,11 +64,10 @@ import {
   resolveTagPaletteClass,
 } from "../utils/module-logic.ts";
 import {
-  ThinoComposerModal,
-  renderThinoComposer,
-  runTimelineArchiveAction,
-  type ThinoComposerHandle,
-} from "../utils/thino-composer.ts";
+  DiaryComposerModal,
+  renderDiaryComposer,
+  type DiaryComposerHandle,
+} from "../utils/diary-composer.ts";
 import { clockPrefix } from "../utils/composer-entry.ts";
 import {
   bindDeferredViewRefresh,
@@ -116,7 +115,7 @@ function formatGroupTwoLineTimestamp(
   }
   const sortMs = entry.sortTimestampMs || (tasks.find((t) => (t.sortTimestampMs ?? 0) > 0)?.sortTimestampMs ?? 0);
   if (sortMs > 0) {
-    const fmt = formatThinoTimestamp(new Date(sortMs));
+    const fmt = formatDiaryTimestamp(new Date(sortMs));
     const parts = fmt.split(/\s+/);
     return [daySlash, parts[1] ?? ""];
   }
@@ -1175,7 +1174,7 @@ export class XpkmTimelinePageView extends ItemView {
   #composerSlot: HTMLElement | null = null;
   #filterSlot: HTMLElement | null = null;
   #streamSlot: HTMLElement | null = null;
-  #composer: ThinoComposerHandle | null = null;
+  #composer: DiaryComposerHandle | null = null;
   #composerTrack: TimelineTrack | null = null;
 
   constructor(leaf: WorkspaceLeaf, host: XpkmSuiteHost) {
@@ -1343,10 +1342,7 @@ export class XpkmTimelinePageView extends ItemView {
       return;
     }
 
-    const doc = await host.tl.readDocument(trackPaths, {
-      allowLegacyFallback: track === "work",
-      includeCurrentYearArchive: true,
-    });
+    const doc = await host.tl.readDocument(trackPaths);
     if (this.#closed || seq !== this.#rs) return;
     this.#doc = doc;
     this.#renderHeaderAndFilters();
@@ -1547,7 +1543,7 @@ export class XpkmTimelinePageView extends ItemView {
     if (!this.#composer || !this.#composer.el.isConnected || this.#composerTrack !== track) {
       this.#killComposer();
       this.#composerTrack = track;
-      this.#composer = renderThinoComposer(slots.composer, {
+      this.#composer = renderDiaryComposer(slots.composer, {
         host: this.#h,
         gkt: () => this.#doc?.allTags ?? knownTags,
         tp: () => getTrackFilePath(this.#h, this.#effectiveTrack()),
@@ -1557,7 +1553,7 @@ export class XpkmTimelinePageView extends ItemView {
         },
         pop: (draft, s0, s1) => {
           this.#composer?.w("");
-          new ThinoComposerModal({
+          new DiaryComposerModal({
             host: this.#h,
             tr: track,
             dt: todayISO,
@@ -1907,7 +1903,7 @@ export class XpkmTodoTimelineView extends ItemView {
   #topEl: HTMLElement | null = null;
   #compSlotEl: HTMLElement | null = null;
   #botEl: HTMLElement | null = null;
-  #composer: ThinoComposerHandle | null = null;
+  #composer: DiaryComposerHandle | null = null;
   #composerTrack: TimelineTrack | null = null;
   #curTrackPath = "";
   #curTargetDate = "";
@@ -2076,10 +2072,7 @@ export class XpkmTodoTimelineView extends ItemView {
 
     const doc = trackBlocked
       ? null
-      : await host.tl.readDocument(trackPaths, {
-          allowLegacyFallback: track === "work",
-          includeCurrentYearArchive: host.s.includeCurrentYearArchiveInStats,
-        });
+      : await host.tl.readDocument(trackPaths);
     if (this.#closed || seq !== this.#rs) return;
 
     const topBuf = createDiv();
@@ -2111,12 +2104,6 @@ export class XpkmTodoTimelineView extends ItemView {
       div(topBuf, "xpkm-empty-card", "🔒 当前轨道受本机 blocked_paths 隐私保护，内容已隔离");
       swapSlots();
       return;
-    }
-
-    if (!host.s.timelineUseDiaryShards && doc && doc.lineCount > host.s.archiveThresholdLines) {
-      const archBanner = div(topBuf, "xpkm-alert-banner is-amber");
-      span(archBanner, "", `📦 当前时间轴已达 ${doc.lineCount} 行，建议按年归档往年记录`);
-      mkBtn(archBanner, "xpkm-micro-btn", "一键归档", () => runTimelineArchiveAction(host, trackPath));
     }
 
     const calWrap = div(topBuf, "xpkm-cal-card");
@@ -2249,7 +2236,7 @@ export class XpkmTodoTimelineView extends ItemView {
       const snap = this.#draftSnap && this.#draftSnap.track === track ? this.#draftSnap : null;
       if (snap) this.#draftSnap = null;
       this.#composerTrack = track;
-      this.#composer = renderThinoComposer(slots.comp, {
+      this.#composer = renderDiaryComposer(slots.comp, {
         host,
         gkt: () => this.#curKnownTags,
         val: snap?.value,
@@ -2265,7 +2252,7 @@ export class XpkmTodoTimelineView extends ItemView {
           const popDate = this.#curTargetDate;
           this.#draftSnap = null;
           this.#composer?.w("");
-          new ThinoComposerModal({
+          new DiaryComposerModal({
             host,
             tr: popTrack,
             dt: popDate,

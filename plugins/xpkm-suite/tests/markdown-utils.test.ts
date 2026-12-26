@@ -37,7 +37,7 @@ test("M10 leaves installed guides, skills, template sources and navigation uncha
 
 test("stripObsidianNoise strips %% ... %% inline metadata and [timelineN::timeline] markers", () => {
   const raw =
-    "> [!thino] 2025/12/23 22:32:26 %% [id::6f6fcdcda798b63f] [thinoType::JOURNAL] %% [timeline95::timeline] 正文内容";
+    "> [!summary] 2025-12-23 22:32:26 %% [id::6f6fcdcda798b63f] %% [timeline95::timeline] 正文内容";
   const cleaned = stripObsidianNoise(raw);
   assert.equal(cleaned.includes("6f6fcdcda798b63f"), false);
   assert.equal(cleaned.includes("timeline95"), false);

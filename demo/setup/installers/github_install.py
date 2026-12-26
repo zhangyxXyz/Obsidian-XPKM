@@ -264,8 +264,8 @@ def install(args, kit):
             print("  LOCAL navigation --apply + index --incremental --no-embed")
         plan.add(state, kit.encoded(versions), kind="merged")
         plan.add(plan.state, kit.encoded(plan.hashes), kind="merged")
-        for path, (old, _) in plan.changes.items():
-            print(f"  {'ADD' if old is None else 'UPDATE'} {path}")
+        for path, (old, new) in plan.changes.items():
+            print(f"  {'RETIRE' if new is None else 'ADD' if old is None else 'UPDATE'} {path}")
         for path in plan.conflicts:
             print(f"  CONFLICT {path}", file=sys.stderr)
         print(f"[XPKM] {len(plan.changes)} file change(s), {len(plan.conflicts)} conflict(s)")
@@ -281,7 +281,8 @@ def install(args, kit):
                 plan.apply(False)
                 completed.append(plan)
                 for path, (_, expected) in plan.changes.items():
-                    if plan.target(path).read_bytes() != expected:
+                    target = plan.target(path)
+                    if (target.read_bytes() if target.exists() else None) != expected:
                         raise ValueError(f"Verification failed after writing {path}")
             for plan in completed:
                 if plan.refresh:

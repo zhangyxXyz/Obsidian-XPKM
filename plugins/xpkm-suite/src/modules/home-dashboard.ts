@@ -29,7 +29,7 @@ import {
 import { paginateItems, resolveTagPaletteClass } from "../utils/module-logic.ts";
 import { editComposer, type ComposerKind } from "../utils/composer-entry.ts";
 import { bindSummaryEditor } from "../utils/summary-editor.ts";
-import { ThinoComposerModal } from "../utils/thino-composer.ts";
+import { DiaryComposerModal } from "../utils/diary-composer.ts";
 import { renderMemoCard } from "./todo-timeline.ts";
 import {
   bindDeferredViewRefresh,
@@ -186,8 +186,7 @@ function isNoteVisibleInKbFast(
   if (
     norm === "Home.md" ||
     /(?:^|\/)@?INDEX\.md$/.test(norm) ||
-    norm.includes(".sync-conflict") ||
-    file.name.endsWith(".thino.md")
+    norm.includes(".sync-conflict")
   ) {
     return false;
   }
@@ -622,10 +621,7 @@ export class XpkmHomeView extends ItemView {
 
     const timelineDoc = trackBlocked
       ? null
-      : await host.tl.readDocument(trackPaths, {
-          allowLegacyFallback: activeTrack === "work",
-          includeCurrentYearArchive: host.s.includeCurrentYearArchiveInStats,
-        });
+      : await host.tl.readDocument(trackPaths);
 
     if (token !== this.#rt) return;
 
@@ -785,13 +781,11 @@ export class XpkmHomeView extends ItemView {
     const actionsGrid = div(hero, "xpkm-actions");
     const compose = (kind: ComposerKind) => {
       if (trackBlocked || host.fc() || host.blk(trackPath)) return toast("🔒 当前轨道受隐私保护");
-      const diary = host.tl.isDiaryTarget(trackPath);
-      if (!diary && kind === "memo") return toast("请切换到日记轨道后再添加速记");
       const stamp = formatDateTimeISO();
-      const init = diary ? editComposer("", 0, stamp, kind, { kind }) : undefined;
-      new ThinoComposerModal({
+      const init = editComposer("", 0, stamp, kind, { kind });
+      new DiaryComposerModal({
         host, tr: activeTrack, dt: stamp.slice(0, 10), kt: timelineDoc?.allTags ?? [],
-        val: init?.value, s0: init?.cursor, s1: init?.cursor,
+        val: init.value, s0: init.cursor, s1: init.cursor,
         ok: () => {
           this.#memoPage = 1;
           this.#pendingOnly = false;
@@ -861,9 +855,7 @@ export class XpkmHomeView extends ItemView {
     const kanbanTitleWrap = div(kanbanHeader, "xpkm-section-title-wrap");
     el(kanbanTitleWrap, "h2", "xpkm-section-title", "任务流转看板");
     if (!trackBlocked) {
-      const chipLabel = host.s.timelineUseDiaryShards
-        ? `动态时间轴 · ${computeDiaryRootDir(trackPath)}/`
-        : timelineDoc?.filePath ?? trackPath;
+      const chipLabel = `动态时间轴 · ${computeDiaryRootDir(trackPath)}/`;
       mkBtn(
         kanbanTitleWrap,
         "xpkm-link-chip",

@@ -2,7 +2,7 @@
 
 > 本机自动生成的知识库总览。编辑笔记后自动更新，也可运行 `xpkm navigation --apply` 刷新。
 
-- **收录正式页**：`51` 篇（另含按月单日日记 `30` 篇） · **分类目录**：`9` 个
+- **收录正式页**：`50` 篇（另含按月单日日记 `34` 篇） · **分类目录**：`9` 个
 - **根目录入口**：[@INDEX.md](@INDEX.md)
 
 ## (root)（1）
@@ -69,12 +69,12 @@
 
 | 页面 | 摘要 / 说明 | 更新日期 |
 |---|---|---|
-| [Callout 全组件矩阵与六层彩虹大纲样式展示](shared/conventions/callout-与彩虹大纲样式展示.md) | XPKM 主题全系列自定义 Callout（cloze、kanban、ad-kanban、hibox、infobox、bookinfo、stickies 便签、timeline 康奈尔双栏、宽度浮动与网格修饰符）与六层彩色大纲线完整示例。 | 2026-12-25 |
+| [Callout 全组件矩阵与六层彩虹大纲样式展示](shared/conventions/callout-与彩虹大纲样式展示.md) | XPKM 主题全系列自定义 Callout（cloze、kanban、ad-kanban、hibox、infobox、bookinfo、stickies 便签、timeline 康奈尔双栏、宽度浮动与网格修饰符）与六层彩色大纲线完整示例。 | 2026-12-27 |
 | [跨设备同步与 blocked_paths 隐私硬阻断策略](shared/conventions/cross-device-sync-policy.md) | 共享文章和附件，每台设备独立维护目录、总览和数据库。按设备设置文件排除和 blocked_paths。 | 2026-12-27 |
-| [多媒体嵌入、图片排版与交互增强综合测试页](shared/conventions/feature-test-bench.md) | XPKM Obsidian 多媒体嵌入（网页卡片与 Bilibili/YouTube 播放器）、图片 \|left\|100%\|数字 排版、标题微缩标签、粘贴确认重命名及纯文本直开综合测试页。 | 2026-12-25 |
+| [多媒体嵌入、图片排版与交互增强综合测试页](shared/conventions/feature-test-bench.md) | XPKM Obsidian 多媒体嵌入（网页卡片与 Bilibili/YouTube 播放器）、图片 \|left\|100%\|数字 排版、标题微缩标签、粘贴确认重命名及纯文本直开综合测试页。 | 2026-12-27 |
 | [ADR-001：统一 XPKM 个人知识库与单 SQLite 混合精排架构](shared/decisions/adr-001-unified-xpkm-vault.md) | ADR-001：将分散的跨端技术笔记与结构化 LLM Wiki 合并为唯一一套 XPKM 个人知识库，采用单文件 SQLite 承载 FTS5、2560维向量与 1-hop 图谱。 | 2026-12-23 |
 | [ADR-002：Obsidian 轻量前端收敛（主题 XPKM + 插件 XPKM Suite）](shared/decisions/adr-002-obsidian-lightweight-suite.md) | ADR-002：针对旧库 .obsidian 目录膨胀至 184MB 及多端同步损坏痛点，收敛为独立主题 XPKM + 模块化插件 XPKM Suite + 仅 2 个社区插件。 | 2026-12-23 |
-| [XPKM 核心术语与缩写对照表](shared/glossary/core-terminology.md) | XPKM 个人知识库核心术语对照表：界定四层目录模型、确定性上下文抬头、RRF 融合、d3-nano 决策判分字段与实验室同名节点边界。 | 2026-12-24 |
+| [XPKM 核心术语与缩写对照表](shared/glossary/core-terminology.md) | XPKM 个人知识库核心术语对照表：界定四层目录模型、确定性上下文抬头、RRF 融合、d3-nano 决策判分字段与实验室同名节点边界。 | 2026-12-27 |
 
 ## study（8，另含单日日记 `1` 篇 → [study/diary/](study/diary/@INDEX.md)）
 
@@ -89,14 +89,13 @@
 | [《认知觉醒：开启自我改变的原动力》读书笔记](study/reading/认知觉醒-读书笔记.md) | 《认知觉醒》结构化读书笔记：聚焦元认知监控、消除模糊焦虑与构建低阻力每日复盘闭环。 | 2026-12-23 |
 | [《设计数据密集型应用（DDIA）》读书笔记](study/reading/设计数据密集型应用-读书笔记.md) | 《设计数据密集型应用（DDIA）》读书笔记：围绕不可变事实源与可随时重建的派生视图，印证 XPKM 纯文本加本机 SQLite 架构。 | 2026-12-23 |
 
-## work（7，另含单日日记 `15` 篇 → [work/diary/](work/diary/@INDEX.md)）
+## work（6，另含单日日记 `19` 篇 → [work/diary/](work/diary/@INDEX.md)）
 
 | 页面 | 摘要 / 说明 | 更新日期 |
 |---|---|---|
-| [2025-12-23](work/archive/todo-2025.md) | 2025 年度工作时间轴归档分卷（向下零改造兼容按年分卷归档的行内元数据指纹与多级缩进子任务语法）。 | 2026-12-23 |
 | [里程碑版本发布分支切割核查清单](work/engineering-sop/release-branch-checklist.md) | Project Aurora 里程碑发布分支切割前后的资产门禁、Bundled PSO 覆盖率、崩溃符号归档与冒烟测试核查清单。 | 2026-12-24 |
 | [Shader PSO 编译卡顿（Stutter）排查与预热手册](work/engineering-sop/shader-pso-stutter-排查手册.md) | Unreal Engine 5 DX12 与 Vulkan 运行时 Pipeline State Object (PSO) 编译卡顿采集、漏录计算着色器变体定位与预热回归手册。 | 2026-12-23 |
-| [2026-W52 迭代工程复盘与全语法兼容基线](work/engineering-sop/sprint-review-2026-w52.md) | 2026-W52 迭代工程复盘与旧日记组件全兼容展示页：覆盖 ad-icon 日历头、timeline357 年度进度条、ad-flex、infobox、Dataview DQL/DVJS 与四级多彩高亮。 | 2026-12-23 |
+| [2026-W52 迭代工程复盘与进度追踪](work/engineering-sop/sprint-review-2026-w52.md) | 2026-W52 迭代工程复盘，记录项目进展并用日历、年度进度条和 Dataview 查询查看关联笔记。 | 2026-12-27 |
 | [战术瞄准与空间声纹雷达优化方案](work/project-aurora/aiming-acoustics-优化方案.md) | Project Aurora 战术瞄准吸附状态机、空间声纹雷达同屏限流剔除以及动态缩放小地图信标点击热区补偿方案。 | 2026-12-24 |
 | [Project Aurora 客户端架构总览](work/project-aurora/architecture-overview.md) | Project Aurora (UE5) 客户端整体架构总览：模块化 Gameplay 插件隔离、16.6ms 渲染与异步计算预算分配及工具链门禁闭环。 | 2026-12-24 |
 | [资产序列化与 Timeline 字节码提交门禁规范](work/project-aurora/asset-serialization-门禁规范.md) | Project Aurora 演出序列 Timeline 字节码与关联 .uasset 序列化引用表原子提交门禁规范，杜绝半提交导致主干解包崩溃。 | 2026-12-23 |

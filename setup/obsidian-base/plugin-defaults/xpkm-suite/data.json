@@ -38,9 +38,9 @@
     {
       "id": "work",
       "label": "工作",
-      "path": "work",
+      "path": "work/diary",
       "paths": [
-        "work"
+        "work/diary"
       ],
       "onlyDiary": true
     },
@@ -56,20 +56,16 @@
     {
       "id": "study",
       "label": "研学",
-      "path": "study",
+      "path": "study/diary",
       "paths": [
-        "study"
-      ]
+        "study/diary"
+      ],
+      "onlyDiary": true
     }
   ],
-  "workTimelinePath": "work",
-  "lifeTimelinePath": "life/diary",
-  "timelineUseDiaryShards": true,
   "timelineSplitPeriod": "month",
   "timelinePageSize": 10,
   "todoFeedPageSize": 7,
-  "archiveThresholdLines": 2000,
-  "includeCurrentYearArchiveInStats": false,
   "toolbarPosition": "statusbar-brush",
   "workspaceDefaultMode": "locked",
   "workspaceModes": {

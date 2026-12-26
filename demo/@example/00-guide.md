@@ -27,7 +27,7 @@ banner_icon: ✨
 - **[05 · Dataview 查询](05-dataview-queries-and-cards.md)**
 	- 图书和电影封面墙
 	- 分区统计与最近更新查询
-- **[06 · 日记与时间轴](06-legacy-diary-and-timeline.md)**
+- **[06 · 日记与时间轴](06-diary-and-timeline.md)**
 	- 日历卡片、年度进度与信息栏
 	- 时间戳、嵌套任务与每日总结
 - **[07 · Draw.io 插图与主题切换](07-drawio.md)**

@@ -14,6 +14,7 @@ import {
   VIEW_TYPE_TIMELINE_PAGE,
   VIEW_TYPE_TODO,
   migrateSystemDirName,
+  currentDiarySettings,
   normalizeTodoTracks,
   type ModuleId,
   type TimelineTrack,
@@ -60,7 +61,6 @@ import {
   getTrackFilePath,
   getTrackPaths,
   halt,
-  isLegacyWorkWritePath,
   mkBtn,
   on,
   openGuardedModal,
@@ -68,7 +68,6 @@ import {
   toast,
 } from "./utils/ui.ts";
 import { extractDeclaredViewMode, offsetToEditorPos } from "./utils/module-logic.ts";
-import { runTimelineArchiveAction } from "./utils/thino-composer.ts";
 
 const CONFIG_WATCH_PATHS = new Set([
   "@local/config.yaml",
@@ -245,9 +244,7 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
       this.app,
       checkBlocked,
       notify,
-      (norm) => isLegacyWorkWritePath(this, norm),
       () => ({
-        enabled: this.settings.timelineUseDiaryShards !== false,
         splitPeriod: this.settings.timelineSplitPeriod || "month",
       }),
     );
@@ -349,7 +346,6 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
     this.#rdy = (async () => {
       const saved = (await this.loadData()) as Partial<XpkmSuiteSettings> | null;
       if (saved && typeof saved === "object") {
-        const migratedTracks = normalizeTodoTracks(saved);
         const migratedExcluded = Array.isArray(saved.excludedSystemDirs)
           ? [...new Set(saved.excludedSystemDirs.map(migrateSystemDirName).filter(Boolean))]
           : [...DEFAULT_SETTINGS.excludedSystemDirs];
@@ -373,7 +369,7 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
         }
         this.settings = {
           ...DEFAULT_SETTINGS,
-          ...saved,
+          ...currentDiarySettings(saved),
           modules: { ...DEFAULT_SETTINGS.modules, ...(saved.modules ?? {}) },
           excludedSystemDirs: migratedExcluded,
           hiddenExplorerDirs: migratedHidden,
@@ -381,7 +377,6 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
           recentOmittedPaths: migratedRecentOmit,
           recentOmittedTags: migratedRecentTags,
           workspaceModes: migratedWsModes,
-          todoTracks: migratedTracks,
         };
       } else {
         this.settings.todoTracks = normalizeTodoTracks(this.settings);
@@ -569,9 +564,6 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
         this.emit("timeline");
       }
     });
-    cmd("archive-past-years-todos", "日历时间轴: 归档往年记录到 archive/todo-YYYY.md", "todo-timeline", () =>
-      runTimelineArchiveAction(this, trackPath()),
-    );
     cmd("toggle-editing-toolbar", "展开/收起排版工具条 (Aa)", "editing-toolbar", () => this.#mToolbar.toggleFloatingPanel());
     cmd("open-workspace-plus", "Workspace Plus: 打开工作区切换与管理弹窗", "workspace-plus", () => this.ws());
     cmd("archive-current-workspace", "Workspace Plus: 将当前打开布局归档保存至当前工作区", "workspace-plus", () =>
@@ -986,12 +978,9 @@ export default class XpkmSuitePlugin extends Plugin implements XpkmSuiteHost {
     if (file && !(file instanceof TFile)) {
       const prefix = `${norm.toLowerCase()}/`;
       const target = folderNavigationTarget(this, relPath);
-      const timeline = `${norm}/todo-timeline.md`;
       if (target) {
         file = this.af(target.path);
         line = target.line ?? line;
-      } else if (!this.blk(timeline) && this.af(timeline) instanceof TFile) {
-        file = this.af(timeline);
       } else {
         file =
           this.app.vault

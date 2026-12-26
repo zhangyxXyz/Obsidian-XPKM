@@ -113,7 +113,8 @@ class TestNavigationSearch(unittest.TestCase):
         self.put("study/light/scene/day.md", "---\ntype: diary\n---\n# prism\n")
         self.put("study/light/scene/draft.sync-conflict.md", "# prism\n")
         self.assertFalse(self.query()["navigation"]["candidates"])
-        res = self.query(page_type="timeline")
+        self.assertFalse(self.query(page_type="timeline")["hits"])
+        res = self.query(page_type="diary")
         self.assertEqual([h["page_id"] for h in res["hits"]], ["study/light/scene/day.md"])
 
     def test_blocked_or_missing_navigation_never_prevents_allowed_note_search(self):

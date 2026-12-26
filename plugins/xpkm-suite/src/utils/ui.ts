@@ -218,7 +218,7 @@ export function getTrackPathsList(tr: TodoTrackConfig): string[] {
 }
 
 export function isTrackCompletelyBlocked(host: XpkmSuiteHost, tr: TodoTrackConfig): boolean {
-  const paths = getTrackPathsList(tr);
+  const paths = resolveTrackScanPaths(getTrackPathsList(tr), tr.onlyDiary);
   return paths.length === 0 || paths.every((p) => host.blk(p));
 }
 
@@ -243,25 +243,8 @@ export function getTrackPaths(host: XpkmSuiteHost, track: TimelineTrack): string
 
 export function getTrackFilePath(host: XpkmSuiteHost, track: TimelineTrack): string {
   const tr = getTrackConfig(host, track);
-  const allowed = getTrackPathsList(tr).filter((p) => !host.blk(p));
-  const primaryMd = allowed.find((p) => /\.md$/i.test(p));
-  return primaryMd ?? allowed[0] ?? tr.path;
-}
-
-export function isLegacyWorkWritePath(host: XpkmSuiteHost, rawOrNormPath: string): boolean {
-  const norm = host.tl.resolveWriteTargetPath(rawOrNormPath).toLowerCase();
-  const tracks = getConfiguredTracks(host);
-  const workTr = tracks.find((t) => t.id === "work");
-  const lifeTr = tracks.find((t) => t.id === "life");
-  const workNorm = (workTr ? host.tl.resolveWriteTargetPath(workTr.path) : host.s.workTimelinePath)
-    .replace(/\\/g, "/")
-    .toLowerCase();
-  const lifeNorm = (lifeTr ? host.tl.resolveWriteTargetPath(lifeTr.path) : host.s.lifeTimelinePath)
-    .replace(/\\/g, "/")
-    .toLowerCase();
-  if (norm === lifeNorm && lifeNorm !== workNorm) return false;
-  if (/^life(?:\/|$)/i.test(norm)) return false;
-  return norm === workNorm || norm === "diary/timeline.thino.md";
+  // A blocked primary must not redirect private entries into an extra scan source.
+  return computeDiaryRootDir(tr.path);
 }
 
 export function openSuiteSettingsTab(host: XpkmSuiteHost): void {
@@ -404,15 +387,7 @@ export function formatTaskSourceNoteLabel(filePath: string): string | null {
   const norm = filePath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").trim();
   if (!norm || isDiaryDailyFilePath(norm)) return null;
   const base = norm.split("/").pop() ?? "";
-  const low = base.toLowerCase();
-  if (
-    !base ||
-    low === "todo-timeline.md" ||
-    low.endsWith(".thino.md") ||
-    /^todo-\d{4}(?:-[a-z0-9]+)?\.md$/i.test(low)
-  ) {
-    return null;
-  }
+  if (!base) return null;
   return base.replace(/\.md$/i, "");
 }
 

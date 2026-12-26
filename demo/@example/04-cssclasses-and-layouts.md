@@ -31,7 +31,7 @@ cssclasses: [noyaml, two-columns]
 - [紧凑列表](sample-cards/layout-list2table.md)　`list2table` 把一组简短说明排成条带。
 - [双栏阅读](sample-cards/layout-two-columns.md)　`two-columns` 或 `three-columns` 让长文分栏。缩窄窗格，观察文字如何重排。
 - [封面卡片](05-dataview-queries-and-cards.md)　`cards` 或 `zettelkasten` 配合 Dataview 展示查询结果。
-- [时间轴](06-legacy-diary-and-timeline.md)　`timeline` 或 `thino-timeline` 配合 `[!thino]` 分开显示时间与内容。
+- [单日日记与时间轴](06-diary-and-timeline.md)　用独立的 `#todo`、`#memo` 和时间戳分组，时间轴自动汇总各天的记录。
 
 ## 设置横幅
 

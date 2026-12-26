@@ -17,6 +17,19 @@ DEMO = ROOT / "demo"
 
 
 class TestDemoNavigation(unittest.TestCase):
+    def test_diary_layout(self):
+        notes = list(DEMO.glob("*/diary/**/20*.md"))
+        self.assertTrue(notes)
+        for path in notes:
+            with self.subTest(path=path):
+                self.assertEqual(path.parent.name, path.stem[:7])
+                text = path.read_text(encoding="utf-8")
+                parts = ["type: diary", "```ad-diary\ndate: " + path.stem, "## 📋 待办清单", "\n#todo\n", "## 💡 MEMO", "\n#memo\n", "## 每日总结"]
+                for part in parts:
+                    self.assertEqual(text.count(part), 1, part)
+                offsets = [text.index(part) for part in parts]
+                self.assertEqual(offsets, sorted(offsets))
+
     def test_clean_replica_recreates_published_indexes_and_home(self):
         # A replica has no prior indexes, local DB or plugin state to draw on.
         with tempfile.TemporaryDirectory() as tmp:

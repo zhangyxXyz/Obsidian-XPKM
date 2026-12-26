@@ -21,7 +21,7 @@ python -B setup/tools/xpkm/xpkm.py --vault . read "study/graphics/lumen-gi-反�
 ```
 
 - 查一类资料用 `--brain study --domain graphics`，查专题用 `--domain infra/home-lab/devices`。可加 `--type sop`、`--status current` 或 `--tag ue5` 等元数据筛选。先保留用户指定的范围，主动增加的筛选过严时再放宽。
-- 常规检索排除日记和时间轴。用 `--type timeline` 查两类历史记录，或 `--type diary --domain work/diary/2026-12` 查单月日记。正文中的 `#todo`、`#memo` 与 YAML 标签有不同用途，汇总按[日记规则](../reference/diary.md)核对原文。
+- 常规检索跳过日记。用 `--type diary` 查历史任务或速记，用 `--type diary --domain work/diary/2026-12` 查单月日记。正文中的 `#todo`、`#memo` 与 YAML 标签有不同用途，汇总按[日记规则](../reference/diary.md)核对原文。
 - `--no-sync` 仅避免查询刷新 `wiki.db`，并不禁用模型。本地 Markdown 模式下用 `read` 即可，避免为补邻接关系额外使用数据库。
 
 日常检索无需 Obsidian CLI。使用 [`read --neighbors`](../reference/cli.md#核对关联页) 时，若没有阻断项、Obsidian 已运行且打开的库 ID 和路径均匹配，引擎可自动补充原生入链和出链。`obsidian_links: true` 表示原生链接已参与。只要 `blocked_paths` 非空，全库跳过原生发现与调用，只用 XPKM 本地结果。引用前逐页核验正文。

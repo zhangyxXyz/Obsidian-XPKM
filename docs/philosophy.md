@@ -65,5 +65,5 @@ A unified personal knowledge base often contains both work/engineering knowledge
 Notes in XPKM are designed to serve humans and LLM agents simultaneously without sacrificing readability for either:
 
 - **Concise Frontmatter (`type`, `status`, `summary`, `tags`, `aliases`, `updated`)**: Gives both human dashboards and deterministic retrieval headers high-signal metadata with zero extra LLM indexing cost.
-- **Timeline vs. Knowledge Separation**: Daily task logs (`type: timeline` / `type: diary`) are isolated from default technical knowledge search so fragmented daily checklists never crowd out architecture or SOP documents—yet remain one flag (`--type timeline`) away when recalling work history.
+- **Daily notes** use `type: diary`. Default queries skip daily tasks and memos so technical results focus on knowledge articles. Use `--type diary` to search daily records.
 - **Explicit Lifecycle (`draft` → `current` → `stale` → `deprecated`)**: Draft captures enter `inbox/` rapidly with zero friction, then graduate into structured Brains once verified.

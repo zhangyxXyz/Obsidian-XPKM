@@ -50,7 +50,7 @@
    python -B setup/tools/xpkm/xpkm.py --vault . lint --strict --check --json
    ```
    - 优先清零 `error` 级问题（`broken-link`、`broken-anchor`、`sync-conflict`、`depth-limit`）；
-   - 遇到 `stale-updated`，先区分明确的 `review_after` 到期与 `updated` 年龄提醒。日记、时间轴和已归档的版本记录保留原日期，只按明确的复查日提醒。归档前核对适用范围，仍在使用的操作手册应核对步骤后再更新。不要批量改日期来清除警告。
+   - 遇到 `stale-updated`，先区分明确的 `review_after` 到期与 `updated` 年龄提醒。日记和已归档的版本记录保留原日期，只按明确的复查日提醒。归档前核对适用范围，仍在使用的操作手册应核对步骤后再更新。不要批量改日期来清除警告。
    - 遇到 `hardcoded-path`，按命令运行的环境选用变量，例如 Windows 资源管理器用 `%APPDATA%`，PowerShell 用 `$env:APPDATA`，macOS 终端用 `"$HOME/…"`。先辨别容器、服务账号和本机用户目录，保留服务实际依赖的固定路径。
    - 严格模式下，`unindexed-page` 检查本级单页收录，含日记。`unlinked-index` 检查直属子目录的 `@INDEX.md` 及其上级入口。核对缺页、漏链、裸目录链接和跨层条目，即使退出码为 0 也要检查告警。
    - 留意 `*.sync-conflict*` 和同名数字副本，例如 `note(1).md`、`note 2.md`。按原路径分组，核对哈希、版本和入链。仅当确认属于冲突且获准整理时，备份并合并独有内容，恢复原名，更新引用。再次检查目录和同步回填。正常的日期、教材图号和版本号保留原样。
