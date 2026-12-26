@@ -54,36 +54,33 @@ infra/home-lab/devices/@INDEX.md
 infra/home-lab/devices/nas-gateway.md
 ```
 
-Root, Brain, Domain and Topic each have an `@INDEX.md`. Each index links only to immediate child indexes and notes in its own folder. Use Chinese headings without counts and ordinary lists that stay expanded by default. Preserve introductions, labels and descriptions.
+XPKM generates each `@INDEX.md` from visible files on the current device. The root heading is “知识库目录”. Other folders use their names as headings. Each list starts with immediate child folders, followed by notes in the same folder. Folder links use the folder name. Note links use the first H1 or fall back to the filename. The root link to `Home.md` reads “全库汇总”.
 
-The [Domain index](../setup/skills/xpkm/templates/domain-index.md) at `infra/home-lab/@INDEX.md` links to the devices folder and a standalone note.
-
-```markdown
-## 子目录
-
-- [核心设备](devices/@INDEX.md) — 设备职责与启动顺序。
-
-## 本级文档
-
-- [网络访问](network-access-matrix.md) — 查询服务入口。
-```
-
-The [Topic index](../setup/skills/xpkm/templates/topic-index.md) at `infra/home-lab/devices/@INDEX.md` lists the device notes.
+Here is part of the [Domain index](../setup/skills/xpkm/templates/domain-index.md) at `infra/home-lab/@INDEX.md`, with the fixed frontmatter omitted.
 
 ```markdown
-## 核心设备与启动顺序
+# home-lab
 
-- [存储网关](nas-gateway.md)
-- [计算宿主机](nsc-compute.md)
+- [devices](devices/@INDEX.md)
+- [实验室网络访问链路与现网转发表](network-access-matrix.md)
 ```
 
-Monthly diaries follow the same rule. `work/diary/@INDEX.md` links to `2025-04/@INDEX.md`. The April index lists entries such as `2025-04-05.md` in reverse date order.
+Follow `devices/@INDEX.md` to see the device notes in the [Topic index](../setup/skills/xpkm/templates/topic-index.md).
 
-A single click expands or collapses a folder. Double-click the name to open its `@INDEX.md`, creating the file if missing. XPKM Suite's M8 module enables `autoMaintainIndexes` by default. It updates affected folders as you create, move, rename or delete notes. To fill gaps in an existing vault, use the command palette entry “刷新知识库目录 @INDEX.md” (`xpkm-suite:refresh-indexes`). For a new index you can also insert the [blank template](../setup/templates/folder-index.md) and give it a Chinese title.
+```markdown
+# devices
 
-For command-line maintenance, run `directories` to preview additions, then `directories --apply` to fill missing indexes and direct links from the bottom up. Existing labels, descriptions, order and stale links remain intact. The command skips ambiguous legacy names and sync conflicts and reports warnings. It respects `blocked_paths`, skips system directories and only lists direct guides under `setup/` and `meta/`. The XPKM skill can refine the Chinese names and reading order. Run `index --incremental` separately to update the local search database, or `index --no-embed` for full text and links alone.
+- [NAS-Gateway · 存储与文件同步虚拟机](nas-gateway.md)
+- [NSC-Compute · KVM 物理计算与虚拟化宿主机](nsc-compute.md)
+```
 
-Move navigation from legacy same-name pages or parent sections to the corresponding folder index. Keep original comparisons, decisions and other substantive Hub content in a normal searchable note. Link it to the relevant notes. The engine reads exact-case `@INDEX.md` for routing, link checks and renames. It excludes these pages from searchable chunks and evidence.
+Diary indexes list months and days in reverse chronological order. Follow `- [2025-04](2025-04/@INDEX.md)` from `work/diary/@INDEX.md` to open April's daily notes.
+
+Click a folder to expand or collapse it. Double-click the name to open its `@INDEX.md` or create it if missing. XPKM Suite enables `autoMaintainIndexes` by default. M8 updates affected folders automatically. The command palette entry “刷新知识库目录 @INDEX.md” rebuilds all visible indexes.
+
+Use `directories` to preview changes and `directories --apply` to write them. Use `navigation --apply` to refresh the generated overview as well. Custom home pages remain intact. Both commands respect `blocked_paths`. Review warnings for ambiguous legacy names or sync conflicts. Update the search database separately with `index --incremental` and add `--no-embed` for an offline build.
+
+XPKM backs up legacy indexes before replacing them. Put reading guides, recommended sequences and original decisions from older Hub pages in regular notes. The engine uses indexes for navigation, link checks and renames. Rebuilding removes custom introductions, banners and ordering.
 
 Run `lint --strict --check` to check each note's local listing (`unindexed-page`) and the link from each parent to its immediate child index (`unlinked-index`), including diary months. Preview a Topic move with `rename --from-topic infra/home-lab/devices --to-topic infra/home-lab/nodes`. It moves the folder and its index together. To move just a legacy overview while keeping its sibling folder, use `rename old.md new.md --page-only`.
 
@@ -97,7 +94,7 @@ Run `lint --strict --check` to check each note's local listing (`unindexed-page`
 | `tags` | Cross-directory labels for exact tag filtering. |
 | `source`, `created`, `updated`, `review_after` | Record provenance and dates. The chunk header includes `updated`. The optional `review_after` sets a lint reminder. |
 
-Navigation pages use `cssclasses: [moc-index, noyaml]`, `view-mode: preview` and `tags: [moc]`. XPKM Suite uses the view mode to open them in Reading view.
+XPKM sets `cssclasses: [moc-index, noyaml]`, `view-mode: preview`, `xpkm-local: true` and `tags: [moc]` on generated indexes. XPKM Suite opens these pages in Reading view. The theme styles the links as cards.
 
 ---
 
@@ -181,5 +178,5 @@ python engine/xpkm/xpkm.py --vault demo read infra/home-lab/devices/nas-gateway.
 ```
 
 1. **Follow the trail.** For a listed device, `hits[].index_path` runs from `@INDEX.md` through `infra/@INDEX.md` and `infra/home-lab/@INDEX.md` to `infra/home-lab/devices/@INDEX.md`. An empty trail means the engine could not follow a complete chain. A valid note may still match. `navigation.strategy` distinguishes `tree`, `tree+grep` and `grep` for live Markdown searches.
-2. **Check the source.** `navigation.candidates` contains hints from titles, link labels and descriptions. A matching label alone cannot produce a hit. Use `page_id`, `start_line` and `end_line` to read the source and check status and dates. A match may come from metadata or the file path.
+2. **Check the source.** `navigation.candidates` contains hints from folder names and link labels. A matching label alone cannot produce a hit. Use `page_id`, `start_line` and `end_line` to read the source and check status and dates. A match may come from metadata or the file path.
 3. **Respect uncertainty.** On `low_confidence: true`, review the candidate pages or narrow the question. If evidence remains insufficient, report the gap. Live Markdown search returns empty `neighbors_1hop` and `related_pages` arrays. Use `read --neighbors` for explicit links.

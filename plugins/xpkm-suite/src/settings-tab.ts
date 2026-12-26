@@ -1580,7 +1580,7 @@ export class XpkmSuiteSettingTab extends PluginSettingTab {
         addBool(body, "在底部状态栏显示当前笔记目录路径 (📁)", "点击状态栏目录路径可一键复制当前笔记完整相对路径。", "showStatusBarPath", "all");
         addBool(body, "切换笔记时自动在左侧目录树定位高亮", "打开笔记后自动展开并定位其所在文件夹（不抢夺当前输入框焦点）。", "autoRevealActiveFile");
         addBool(body, "双击文件夹名打开目录笔记", "单击保留原生展开和折叠。双击打开本级 @INDEX.md，缺失时即时生成。", "openFolderNoteOnClick");
-        addBool(body, "自动维护本机目录和总览", "启动及笔记变更时更新 @INDEX.md 和 Home.md。桌面端启用 M7 且已安装引擎时，空闲后自动刷新本机全文索引，不调用模型。", "autoMaintainIndexes");
+        addBool(body, "自动维护本机目录和总览", "启动及笔记变更时重建 @INDEX.md，只列直属目录和文档。原有手写内容先备份，长期说明请写进正文。同步更新自动生成的 Home.md，桌面端启用 M7 后可在空闲时刷新本机全文索引。", "autoMaintainIndexes");
         addBool(body, "记忆每篇笔记上次编辑光标与滚动位置", "保存在本机 @local/obsidian-state.json，不污染 Git 仓库。", "rememberCursorPosition");
         addInt(body, "窄屏自动收起左右侧边栏阈值 (px)", "窗口宽度低于该像素值时自动折叠左右侧栏专注阅读写作。", "860", "narrowSidebarWidth", 480, 1920);
       },

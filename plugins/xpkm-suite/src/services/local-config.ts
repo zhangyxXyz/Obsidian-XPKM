@@ -705,6 +705,10 @@ export function isPathBlockedByState(
 
   const lower = canonical.toLowerCase();
 
+  // Sync history and transient copies can contain material outside today's scope.
+  if (/(^|\/)(?:\.stversions|\.stfolder)(?:\/|$)|\.~#\d+$|(?:^|\/)(?:\.syncthing\.|~syncthing~)[^/]*\.tmp$/.test(lower)) return true;
+  if (state.blockedPaths.length && /^[@_]local\/backups(?:\/|$)/.test(lower)) return true;
+
   if (state.failClosed) {
     if (
       lower === "@local/config.yaml" ||
@@ -722,6 +726,8 @@ export function isPathBlockedByState(
   if (state.blockedPaths.length === 0) return false;
 
   const candidates = [lower];
+  const attachment = lower.startsWith("@attachments/") ? lower.slice("@attachments/".length) : "";
+  if (attachment) candidates.push(attachment);
   if (lower.startsWith("@raw/") || lower.startsWith("_raw/")) {
     const sub = lower.slice(5);
     if (sub) candidates.push(sub);
@@ -739,6 +745,11 @@ export function isPathBlockedByState(
     const prefixCanonical = canonicalizeRelativeVaultPath(rawPrefix);
     if (!prefixCanonical) continue;
     const prefix = prefixCanonical.toLowerCase();
+    // M9 saves illustration.png for topic/note.md in @attachments/topic/note/.
+    if (attachment && prefix.endsWith(".md")) {
+      const folder = prefix.slice(0, -3);
+      if (attachment === folder || attachment.startsWith(`${folder}/`)) return true;
+    }
     for (const candidate of candidates) {
       if (candidate === prefix || candidate.startsWith(`${prefix}/`)) {
         return true;
@@ -904,16 +915,15 @@ export class LocalConfigService {
   containsBlockedReference(freeText: string): boolean {
     if (!this.#rdy || this.#pend > 0 || this.#st.failClosed) return true;
     if (this.#st.blockedPaths.length === 0) return false;
-    let decoded = freeText;
-    try {
-      decoded = decodeURIComponent(freeText);
-    } catch {
-      // Keep raw text if malformed percent sequence
-    }
+    // A literal percentage elsewhere in the snippet must not hide an encoded link.
+    const decoded = freeText.replace(/(?:%[0-9a-f]{2})+/gi, run => {
+      try { return decodeURIComponent(run); } catch { return run; }
+    });
     const normText = `${freeText}\n${decoded}`.replace(/\\/g, "/").toLowerCase();
     return this.#st.blockedPaths.some((p) => {
       const low = p.toLowerCase();
       if (
+        (low.endsWith(".md") && normText.includes(`@attachments/${low.slice(0, -3)}/`)) ||
         normText.includes(`${low}/`) ||
         normText.includes(`'${low}'`) ||
         normText.includes(`"${low}"`) ||

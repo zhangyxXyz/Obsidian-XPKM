@@ -42,7 +42,7 @@ class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
                 self.assertEqual(page.frontmatter["tags"], ["moc"])
                 self.assertNotIn("|---", note)
                 if not folder:
-                    self.assertIn("- **[study](study/@INDEX.md)** — ", note)
+                    self.assertIn("- [study](study/@INDEX.md)", note)
                     self.assertIn("Home.md", [link.dst for link in page.links])
                 elif folder == "meta":
                     self.assertEqual([link.dst for link in page.links], ["meta/knowledge-conventions.md"])
@@ -52,11 +52,13 @@ class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
             rename_args = ["rename", "--vault", tmp, "meta/knowledge-conventions.md", "meta/rules.md", "--apply", "--json"]
             self.assertEqual(_run_cli(rename_args), EXIT_OK)
             meta = vault / "meta" / "@INDEX.md"
-            self.assertIn("](rules.md)**", meta.read_text(encoding="utf-8"))
+            self.assertIn("](rules.md)", meta.read_text(encoding="utf-8"))
             self.assertEqual(_run_cli(["lint", "--vault", tmp, "--strict", "--check", "--json"]), EXIT_OK)
             meta.write_text("# Custom directory\n", encoding="utf-8")
             self.assertEqual(_run_cli(init_args), EXIT_OK)
-            self.assertEqual(meta.read_text(encoding="utf-8"), "# Custom directory\n")
+            self.assertIn("# meta\n", meta.read_text(encoding="utf-8"))
+            archives = (vault / "@local/backups/navigation").glob("*.bak")
+            self.assertIn("# Custom directory\n", [p.read_text(encoding="utf-8") for p in archives])
 
     def test_init_moc_omits_blocked_link_targets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -166,6 +168,7 @@ class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
             (vault / "work" / "diary" / "2026-12" / "@INDEX.md").write_text(
                 "# Dec\n- [23](2026-12-23.md)\n", encoding="utf-8",
             )
+            self.assertEqual(_run_cli(["directories", "--vault", tmp, "--apply", "--json"]), EXIT_OK)
             self.assertFalse(any("/diary/" in i["page_id"] for i in run_lint(ctx)["issues"]))
 
     def test_historical_records_keep_dates_and_explicit_review_deadlines(self) -> None:
@@ -274,8 +277,13 @@ class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
             )
             # Sync conflict artifact
             (vault / "infra" / "net" / "hub.sync-conflict-20261222.md").write_text("conflict\n", encoding="utf-8")
+            (vault / "README.md").write_text("# Getting started\n", encoding="utf-8")
+            (vault / "infra" / "README.md").write_text("# Note\n", encoding="utf-8")
 
             lint_res = run_lint(ctx, strict=True)
+            bad_names = {i["page_id"] for i in lint_res["issues"] if i["rule"] == "bad-slug"}
+            self.assertNotIn("README.md", bad_names)
+            self.assertIn("infra/README.md", bad_names)
             self.assertFalse(lint_res["ok"])
             triggered_rules = set(lint_res["by_rule"].keys())
             expected_11 = {

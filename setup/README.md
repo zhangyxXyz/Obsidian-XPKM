@@ -2,7 +2,7 @@
 
 ## 本机导航与检索
 
-从 v1.0.3 起，已有 `@config/config.yaml` 的同步副本即使缺少导航页也能接入。安装或更新引擎及配套工具时，Setup 在目标设备依次运行 `navigation --apply` 和 `index --incremental --no-embed`。预演不写入。手写主页保留，旧导航变更前备份到 `@local/backups/navigation/`。纯净设备按目录名和文章标题生成导航。跨设备需要的中文译名、导读和排序请保留源文副本。
+从 v1.0.3 起，已有 `@config/config.yaml` 的同步副本即使缺少导航页也能接入。安装或更新引擎及配套工具时，Setup 在目标设备依次运行 `navigation --apply` 和 `index --incremental --no-embed`。预演不写入。每个 `@INDEX.md` 只列直属子目录与同级文档，名称取文件夹名和正文 H1。旧手写目录替换前备份到 `@local/backups/navigation/`，自定义 `Home.md` 保持原样。需要保留的说明请写入普通笔记。
 
 检测到 Syncthing 时，Setup 把 `@INDEX.md`、`/Home.md`、`@local` 和 `_local` 合并到该设备的忽略规则，也可在首次共享前使用 `--syncthing`。在每台设备单独设置。参见[完整模板](syncthing.stignore)。已有个人 Git 库会合并本机排除项，已跟踪的文件仍由 Git 管理。发布工程内保留经过编排的 Demo 入口，方便在线阅读和开箱使用。
 
@@ -83,8 +83,8 @@ python -B engine/xpkm/xpkm.py --vault demo directories
 
 首次交互安装可选装 `@example/`。在原工程或完整 demo 运行 `python -B setup/installers/install_xpkm.py --vault ../MyVault --with-examples --skip-user --dry-run` 预演，去掉 `--dry-run` 生效。已选装的库后续升级自动更新，`--without-examples` 跳过一次且保留原文件。PowerShell 对应 `-WithExamples` 和 `-WithoutExamples`。
 
-官方笔记统一维护在 `examples/@example/`，配图在其下的 `@attachments/`。组装器生成 demo 的对应文件与 `setup/examples.json`。升级保留目标库根目录的附件。个人示例保存在目标库 `@example/custom/`，安装和打包均跳过。详见[选择排版与交互示例](guides/getting-started.md#选择排版与交互示例)。
+官方笔记统一维护在 `examples/@example/`，`00-guide.md` 是示例说明，`@INDEX.md` 在本机生成。配图在其下的 `@attachments/`。组装器生成 demo 的对应文件与 `setup/examples.json`。升级保留目标库根目录的附件。个人示例保存在目标库 `@example/custom/`，安装和打包均跳过。详见[选择排版与交互示例](guides/getting-started.md#选择排版与交互示例)。
 
 ## 维护分发源
 
-修改 `guides/`、`skills/`、`agents/`、`templates/`、`installers/` 或 `../engine/xpkm/` 后，在原工程执行 `python scripts/assemble_demo.py` 和 `python scripts/assemble_demo.py --check`。通用指南发布到目标库的 `setup/`。演示库的手写目录、工作台说明和个人库的独有指南单独维护。
+修改 `guides/`、`skills/`、`agents/`、`templates/`、`installers/` 或 `../engine/xpkm/` 后，在原工程执行 `python scripts/assemble_demo.py` 和 `python scripts/assemble_demo.py --check`。通用指南发布到目标库的 `setup/`。演示库和个人库按相同规则重建目录。工作台说明和个人库独有指南作为普通笔记单独维护。

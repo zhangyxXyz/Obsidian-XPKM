@@ -59,12 +59,12 @@ class RegenerateIndexTests(unittest.TestCase):
         root = self.read("@INDEX.md")
         self.assertIn("xpkm-local: true", root)
         self.assertIn("[全库汇总](Home.md)", root)
-        self.assertIn("[排版与交互示例](@example/@INDEX.md)", root)
+        self.assertIn("[@example](@example/@INDEX.md)", root)
         self.assertIn("[study](study/@INDEX.md)", root)
         self.assertIn("[inbox](inbox/@INDEX.md)", root)
         self.assertNotIn("graphics", root)
         self.assertIn("[graphics](graphics/@INDEX.md)", self.read("study/@INDEX.md"))
-        self.assertIn("[顶点着色器](01.md)", self.read("study/graphics/gpu/@INDEX.md"))
+        self.assertIn("[备用标题](01.md)", self.read("study/graphics/gpu/@INDEX.md"))
         self.assertIn("[片元着色器](02.md)", self.read("study/graphics/gpu/@INDEX.md"))
         self.assertIn("[顶点 (10)](顶点%20%2810%29.md)", self.read("study/graphics/@INDEX.md"))
         self.assertIn("[安装说明](guide.md)", self.read("setup/@INDEX.md"))
@@ -84,6 +84,13 @@ class RegenerateIndexTests(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
         regenerate_indexes(self.ctx(), apply=True)
         self.assertEqual(after, self.snapshot())
+
+    def test_lowercase_index_is_an_article_and_trailing_hash_is_part_of_its_label(self):
+        self.put("study/index.md", "# C#\n")
+        self.put("study/other.md", "# C# ###\n")
+        result = regenerate_indexes(self.ctx(), apply=True)
+        self.assertEqual(result["warnings"], [])
+        self.assertTrue(self.read("study/@INDEX.md").endswith("- [C#](index.md)\n- [C#](other.md)\n"))
 
     def test_generated_titles_and_rows_update_without_archiving_transient_output(self):
         self.put("work/a.md", "# 初版\n")
@@ -110,7 +117,7 @@ class RegenerateIndexTests(unittest.TestCase):
         self.assertIn("[第一章](one.md)", self.read("工作 项目/图形学/着色器/@INDEX.md"))
         self.assertEqual(regenerate_indexes(self.ctx(), apply=True)["changed"], [])
 
-    def test_preserve_custom_titles_intros_order_bom_and_remove_missing_rows(self):
+    def test_archive_custom_content_and_regenerate_sorted_rows_preserving_bom(self):
         root = ("\ufeff# 入口\r\n\r\n导读\r\n\r\n- [中文目录](work/@INDEX.md) 说明\r\n"
                 "- [本机没有](life/@INDEX.md) 不应显示\r\n  私人说明\r\n")
         self.put("@INDEX.md", root)
@@ -125,10 +132,12 @@ class RegenerateIndexTests(unittest.TestCase):
         self.assertEqual(before, self.snapshot())
         result = regenerate_indexes(self.ctx(), apply=True)
         current = self.read("@INDEX.md")
-        self.assertTrue(current.startswith(root.split("- [本机没有]")[0]))
+        self.assertTrue(current.startswith("\ufeff---\r\n"))
+        self.assertIn("# 知识库目录\r\n\r\n- [work](work/@INDEX.md)", current)
+        self.assertNotIn("导读", current)
         self.assertNotIn("本机没有", current)
         self.assertNotIn("私人说明", current)
-        self.assertIn(content, self.read("work/@INDEX.md"))
+        self.assertTrue(self.read("work/@INDEX.md").endswith("# work\n\n- [A](a.md)\n- [B](b.md)\n- [C](c.md)\n"))
         self.assertIn("[C](c.md)", self.read("work/@INDEX.md"))
         backup = result["backups"]["@INDEX.md"]
         self.assertEqual(self.read(backup), root)
@@ -138,7 +147,7 @@ class RegenerateIndexTests(unittest.TestCase):
         self.assertEqual(regenerate_indexes(self.ctx(), apply=True)["changed"], [])
         self.put("work/d.md", "# D\n")
         changed = regenerate_indexes(self.ctx(), apply=True)
-        self.assertEqual(changed["backups"], {"work/@INDEX.md": initial_backup})
+        self.assertEqual(changed["backups"], {})
         self.assertEqual(self.read(initial_backup), content)
         self.assertEqual(len(list((self.root / "@local/backups/navigation").iterdir())), 2)
 
@@ -168,8 +177,9 @@ class RegenerateIndexTests(unittest.TestCase):
         customized = self.read(name).replace("# life", "# 日常生活\n\n导读")
         self.put(name, customized)
         self.put("life/new.md", "# 加入\n")
-        regenerate_indexes(self.ctx(), apply=True)
-        self.assertIn(customized, self.read(name))
+        result = regenerate_indexes(self.ctx(), apply=True)
+        self.assertNotIn("导读", self.read(name))
+        self.assertEqual(self.read(result["backups"][name]), customized)
 
     def test_hidden_roots_are_removed_even_if_their_files_exist(self):
         self.put("@local/config.yaml", "vault:\n  exclude_dirs: ['custom']\nhome:\n  exclude_brains: ['life']\n")
@@ -180,7 +190,7 @@ class RegenerateIndexTests(unittest.TestCase):
         self.put("SHOWCASE-GUIDE.md", "# Guide\n")
         regenerate_indexes(self.ctx(), apply=True)
         current = self.read("@INDEX.md")
-        self.assertIn("[保留](SHOWCASE-GUIDE.md)", current)
+        self.assertNotIn("SHOWCASE-GUIDE.md", current)
         self.assertNotIn("Private", current)
         self.assertNotIn("导读", current)
         self.assertNotIn("不应显示", current)
@@ -197,10 +207,12 @@ class RegenerateIndexTests(unittest.TestCase):
         with patch("xpkm_core.directory.backup_navigation", edit), self.assertRaises(ConfigOrArgError):
             regenerate_indexes(self.ctx(), apply=True)
         self.assertEqual(self.read("@INDEX.md"), "# Edited\n")
-        archive = next((self.root / "@local/backups/navigation").glob("*-first.bak"))
+        archive = next((self.root / "@local/backups/navigation").glob("*.bak"))
         self.assertEqual(archive.read_text(encoding="utf-8"), "# 初版\n")
         sentinel = self.put("@local/other.txt", "do not overwrite")
-        archive.unlink()
+        # A second edit has its own archival digest.
+        digest = hashlib.sha256(b"@INDEX.md\n# Edited\n").hexdigest()
+        archive = archive.with_name(digest + ".bak")
         os.link(sentinel, archive)
         with self.assertRaises(ConfigOrArgError):
             regenerate_indexes(self.ctx(), apply=True)

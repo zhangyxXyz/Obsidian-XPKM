@@ -35,7 +35,7 @@ python -B setup/tools/xpkm/xpkm.py --vault . read "study/graphics/lumen-gi-反�
 ## 从命中读到证据
 
 1. 按 `page_id` 合并同一页的命中。参考 `heading_path`、`start_line` 和 `end_line` 定位，用 `read` 读取对应行段和前置条件，必要时扩到整节。行号从 1 开始，包含首尾行。若文件刚更新，先重定位标题。
-2. `hits[].index_path` 记录从根到本级实际连通的目录路径。即使使用 `tree`，正文未被收录或中间缺级时也可能是空列表 `[]`。遇空结果、`low_confidence`、`stale_warning` 或资料冲突时，查看 `navigation.candidates` 或最近的可见 `@INDEX.md`。每个候选只有 `page_id` 和 `index_path`，只能提示方向。沿直属子目录阅读中文导读，用别名或标识再查，并用 `read` 核验目标正文。缺索引时可直接读取已知的可访问页，记录缺口。
+2. `hits[].index_path` 记录从根到本级实际连通的目录路径。即使使用 `tree`，正文未被收录或中间缺级时也可能是空列表 `[]`。遇空结果、`low_confidence`、`stale_warning` 或资料冲突时，查看 `navigation.candidates` 或最近的可见 `@INDEX.md`。每个候选只有 `page_id` 和 `index_path`，只能提示方向。沿直属子目录和文档标题找到相关笔记，用别名或标识再查，并用 `read` 核验目标正文。缺索引时可直接读取已知的可访问页，记录缺口。
 3. 仍需关联证据时，看 `neighbors_1hop` 中的明确入链和出链，或按需 `read <page_id> --neighbors`。同域的 `related_pages` 是语义建议，`via` 标明推荐依据，引用前逐页核实。仅追溯剪藏时用 `query "<关键词>" --raw-only` 和 `read "<原始路径>" --raw`，对 `untrusted` 来源独立求证。
 4. 用 `status`、`updated` 和核验记录判定适用性。`current` 仍要匹配场景，`draft` 仅作线索，`stale` 或 `stale_updated` 提示时间风险，`deprecated` 和 `archived` 用于解释历史。按来源和适用版本陈述矛盾。明确访问拒绝时停止该范围，不借其他目录或底层文件绕过。
 

@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from tests.test_cli_ops_lint_migrate import _run_cli
 from xpkm_core.config import load_xpkm_context
-from xpkm_core.directory import ensure_example_entry, maintain_directories
+from xpkm_core.directory import maintain_directories
 from xpkm_core.example_paths import example_manifest
 from xpkm_core.lint import run_lint
 from xpkm_core.ops import run_init
@@ -38,14 +38,13 @@ class DirectoryTests(unittest.TestCase):
         return {p.relative_to(self.root).as_posix(): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
 
     def test_examples_link_once_without_entering_custom(self) -> None:
-        original = "\ufeff# 导航\r\n\r\n一行说明\r\n"
-        result = ensure_example_entry(original)
-        self.assertTrue(result.startswith(original))
-        self.assertIn("[排版与交互示例](@example/@INDEX.md)\r\n", result)
-        self.assertEqual(result, ensure_example_entry(result))
         self.put("@example/@INDEX.md", "# 示例\n")
+        self.put("@example/00-guide.md", "# 示例入口\n")
+        self.put("@example/sample-cards/10-asset.md", "# 示例数据\n")
         self.put("@example/custom/sub/one.md", "# 我的笔记\n")
-        self.assertEqual(maintain_directories(self.ctx, apply=True)["changed"], ["@INDEX.md"])
+        self.assertEqual(maintain_directories(self.ctx, apply=True)["changed"], ["@example/@INDEX.md", "@INDEX.md"])
+        self.assertIn("[示例入口](00-guide.md)", self.read("@example/@INDEX.md"))
+        self.assertNotIn("sample-cards", self.read("@example/@INDEX.md"))
         self.assertIn("@example/@INDEX.md", self.read("@INDEX.md"))
         self.assertFalse((self.root / "@example/custom/@INDEX.md").exists())
         self.assertEqual(maintain_directories(self.ctx)["changed"], [])
@@ -56,7 +55,7 @@ class DirectoryTests(unittest.TestCase):
         self.assertNotIn("@example", self.read("@INDEX.md"))
 
     def test_example_lint_tracks_only_public_files(self) -> None:
-        files = {"@example/@INDEX.md": b"# Example\n", "@example/@attachments/showcase/test.svg": b"<svg/>"}
+        files = {"@example/00-guide.md": b"# Example\n", "@example/@attachments/showcase/test.svg": b"<svg/>"}
         self.put("setup/examples.json", example_manifest(files).decode())
         for path, content in files.items():
             self.put(path, content.decode())
@@ -67,10 +66,11 @@ class DirectoryTests(unittest.TestCase):
         self.assertEqual(run_lint(self.ctx, strict=True)["issues"], [])
         self.assertEqual(before, self.snapshot())
         self.put("@example/mine.md", "not a kit file")
-        self.put("@example/@INDEX.md", "# Modified\n")
+        self.put("@example/00-guide.md", "# Modified\n")
+        self.put("@example/@INDEX.md", "# Old\n")
         (self.root / "@example/@attachments/showcase/test.svg").unlink()
         issues = run_lint(self.ctx, strict=True)["issues"]
-        self.assertEqual({i["rule"] for i in issues}, {"example-modified", "example-location", "example-missing"})
+        self.assertEqual({i["rule"] for i in issues}, {"example-modified", "example-location", "example-missing", "index-drift"})
         self.assertNotIn("personal.md", str(issues))
         self.put("@local/config.yaml", "vault:\n  blocked_paths: ['@example', '@attachments']\n")
         ctx = load_xpkm_context(cli_vault=self.root, env={})
@@ -79,7 +79,7 @@ class DirectoryTests(unittest.TestCase):
         self.assertEqual(run_lint(self.ctx)["by_rule"].get("example-manifest"), 1)
 
     def test_example_assets_never_fall_back_to_root_or_custom(self) -> None:
-        index = "@example/@INDEX.md"
+        index = "@example/00-guide.md"
         asset = "@example/@attachments/showcase/test.svg"
         old = "@attachments/showcase/test.svg"
         self.put(old, "shared image")
@@ -106,7 +106,7 @@ class DirectoryTests(unittest.TestCase):
         self.assertFalse(plan["applied"])
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(plan["created"], [
-            "study/graphics/empty-topic/@INDEX.md",
+            "study/graphics/empty/@INDEX.md", "study/graphics/empty-topic/@INDEX.md",
             "study/graphics/shading/@INDEX.md", "study/graphics/@INDEX.md",
         ])
         self.assertEqual(plan["changed"], plan["created"] + ["study/@INDEX.md"])
@@ -120,7 +120,7 @@ class DirectoryTests(unittest.TestCase):
         self.assertIn("- [shading](shading/@INDEX.md)", domain)
         self.assertNotIn("lighting.md", domain)
         self.assertNotIn("shading", self.read("study/@INDEX.md"))
-        self.assertIn("- [照明模型](lighting.md)", self.read("study/graphics/shading/@INDEX.md"))
+        self.assertIn("- [备用标题](lighting.md)", self.read("study/graphics/shading/@INDEX.md"))
         self.assertEqual(run_lint(self.ctx, strict=True)["issues"], [])
         after = self.snapshot()
         self.assertEqual(maintain_directories(self.ctx, apply=True)["changed"], [])
@@ -161,12 +161,10 @@ class DirectoryTests(unittest.TestCase):
         self.put("study/math/algebra/@INDEX.md", "# 代数\n")
         self.put("study/math/start.md", "# 起步\n")
         self.assertEqual(maintain_directories(self.ctx, apply=True)["warnings"], [])
-        self.assertEqual(self.read("study/math/@INDEX.md"), (
-            "# 数学\n\n## 专题\n\n- [数论](numbers/@INDEX.md)\n- [代数](algebra/@INDEX.md)\n\n"
-            "## 本级文档\n\n- [起步](start.md)\n"
-        ))
+        self.assertEqual(self.read("study/math/@INDEX.md").split("# math\n")[1],
+                         "\n- [algebra](algebra/@INDEX.md)\n- [numbers](numbers/@INDEX.md)\n- [起步](start.md)\n")
 
-    def test_preserve_metadata_labels_continuations_legacy_links_and_code_examples(self) -> None:
+    def test_custom_index_replaced_and_backed_up_exactly_with_escaped_labels(self) -> None:
         original = (
             "\ufeff---\r\naliases: [入口]\r\n---\r\n# 手写中文标题\r\n原有说明\n"
             "## 专题\r\n\r\n- **[自定义名](<./shading/@INDEX.md#overview> \"附注\")** — 别名\r\n"
@@ -182,26 +180,25 @@ class DirectoryTests(unittest.TestCase):
         self.put("study/graphics/版本 (1)#50%.md", "# 编码路径\n")
         report = maintain_directories(self.ctx, apply=True)
         self.assertEqual(report["warnings"], [])
-        self.assertIn("[手写中文标题](graphics/@INDEX.md)", self.read("study/@INDEX.md"))
-        expected = original.replace(
-            "后续说明\r\n", "后续说明\r\n\r\n- [图像处理](images/@INDEX.md)\r\n"
-        ).replace(
-            "[相关](related.md)\r\n",
-            "[相关](related.md)\r\n- [观察 \\[HDR\\] 资料](new.md)\r\n- [编码路径](版本%20%281%29%2350%25.md)\r\n",
-        )
-        self.assertEqual(self.read("study/graphics/@INDEX.md"), expected)
+        self.assertIn("[graphics](graphics/@INDEX.md)", self.read("study/@INDEX.md"))
+        self.assertEqual(self.read(report["backups"]["study/graphics/@INDEX.md"]), original)
+        actual = self.read("study/graphics/@INDEX.md")
+        self.assertTrue(actual.startswith("\ufeff---\r\n"))
+        self.assertEqual(actual.split("# graphics\r\n")[1],
+                         "\r\n- [images](images/@INDEX.md)\r\n- [shading](shading/@INDEX.md)\r\n"
+                         "- [观察 \\[HDR\\] 资料](new.md)\r\n- [原文](old.md)\r\n"
+                         "- [另一个标题](related.md)\r\n- [编码路径](版本%20%281%29%2350%25.md)\r\n")
         self.assertEqual(maintain_directories(self.ctx)["changed"], [])
 
-    def test_diary_periods_and_days_insert_newest_first_without_rewriting_existing_rows(self) -> None:
+    def test_diary_periods_and_days_insert_newest_first_with_current_h1(self) -> None:
         self.put("work/diary/2025-03/@INDEX.md", "# 2025 年 3 月\n\n- [手写标题](2025-03-05.md) 春天\n")
         for date in ["2025-02-01", "2025-03-02", "2025-03-05", "2025-03-11"]:
             self.put(f"work/diary/{date[:7]}/{date}.md", "---\ntype: diary\n---\n# 今日进展\n")
         self.assertEqual(maintain_directories(self.ctx, apply=True)["warnings"], [])
         period = self.read("work/diary/@INDEX.md")
-        self.assertIn("[2025 年 3 月](2025-03/@INDEX.md)\n- [2025 年 2 月](2025-02/@INDEX.md)", period)
-        self.assertEqual(self.read("work/diary/2025-03/@INDEX.md"),
-                         "# 2025 年 3 月\n\n- [2025-03-11](2025-03-11.md)\n- [手写标题](2025-03-05.md) 春天\n"
-                         "- [2025-03-02](2025-03-02.md)\n")
+        self.assertIn("[2025-03](2025-03/@INDEX.md)\n- [2025-02](2025-02/@INDEX.md)", period)
+        self.assertEqual(self.read("work/diary/2025-03/@INDEX.md").split("# 2025-03\n")[1],
+                         "\n- [今日进展](2025-03-11.md)\n- [今日进展](2025-03-05.md)\n- [今日进展](2025-03-02.md)\n")
         self.assertEqual(run_lint(self.ctx, strict=True)["issues"], [])
 
     def test_blocked_excluded_system_conflict_and_deep_entries_stay_invisible(self) -> None:
@@ -221,7 +218,8 @@ class DirectoryTests(unittest.TestCase):
         self.put("setup/getting-started.md", "# 开始\n")
         initial = self.snapshot()
         report = maintain_directories(ctx, apply=True)
-        self.assertEqual(set(report["changed"]), {"setup/@INDEX.md", "work/@INDEX.md", "@INDEX.md"})
+        self.assertEqual(set(report["changed"]), {"setup/@INDEX.md", "work/@INDEX.md", "@INDEX.md",
+                                                  "work/a/@INDEX.md", "work/a/b/@INDEX.md"})
         self.assertNotIn("secrets", str(report))
         self.assertIn("[allowed](allowed.md)", self.read("work/@INDEX.md"))
         self.assertIn("[开始](getting-started.md)", self.read("setup/@INDEX.md"))

@@ -1,7 +1,7 @@
-import type { CachedMetadata, TAbstractFile, TFile, TFolder } from "obsidian";
+import type { TAbstractFile, TFile, TFolder } from "obsidian";
 import type { XpkmSuiteHost } from "../context.ts";
-import { computeEncodedRelativeLink, encodeMarkdownUrlPath, stripHeadingMarkdown } from "../utils/markdown.ts";
-import { homeKind, needsHomeBackup, renderLocalHome, safeNavigationTarget, saveNavigationBackup } from "./local-navigation.ts";
+import { encodeMarkdownUrlPath } from "../utils/markdown.ts";
+import { restrictedHeadingLink, homeKind, needsHomeBackup, renderLocalHome, safeNavigationTarget, saveNavigationBackup } from "./local-navigation.ts";
 
 export const DIRECTORY_INDEX = "@INDEX.md";
 const LEGACY_INDEX = "INDEX.md";
@@ -10,165 +10,51 @@ const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 const join = (dir: string, name: string) => dir ? dir + "/" + name : name;
 const indexOf = (dir: string) => join(dir, DIRECTORY_INDEX);
 export const isDirectoryIndex = (p: string) => base(p) === DIRECTORY_INDEX || base(p) === LEGACY_INDEX;
-const owner = (p: string) => parent(isDirectoryIndex(p) ? parent(p) : p);
+
 const isFolder = (f: TAbstractFile): f is TFolder => "children" in f;
-const day = /^\d{4}-\d\d-\d\d\.md$/;
+const indexConflict = (name: string) => name !== "index.md" && !isDirectoryIndex(name) &&
+  /^@?index(?:\.md$|(?:\.md)?\.sync-conflict|.*conflicted copy|(?:\s*\(\d+\)| \d+)\.md$)/i.test(name);
+const unsafeEntries = (folder: TFolder) => folder.children.some(f => indexConflict(f.name));
 
 function label(text: string): string {
   return text.replace(/[\r\n]+/g, " ").replace(/[\\[\]]/g, "\\$&").trim();
 }
 
 function folderTitle(dir: string): string {
-  if (dir === "setup") return "安装与使用";
-  if (dir === "meta") return "知识库规范";
-  if (dir === "@example") return "排版与交互示例";
-  const name = base(dir);
-  if (parent(dir).endsWith("/diary")) {
-    const period = /^(\d{4})(?:-(q?)(\d+))?$/i.exec(name);
-    if (period) return period[1] + " 年" + (period[3] ? " " + Number(period[3]) + (period[2] ? " 季度" : " 月") : "");
+  return base(dir) || "知识库目录";
+}
+
+function noteLabel(h: XpkmSuiteHost, file: TFile): string {
+  const fallback = label(file.name.slice(0, -3));
+  for (const {level, heading} of h.mc(file)?.headings ?? []) {
+    if (level !== 1 || !heading) continue;
+    // Check the original H1 before removing links or rendering the caption.
+    if (restrictedHeadingLink(h, file.path, heading)) continue;
+    if (h.ref(heading)) {
+      if (/\]\(|\[\[/.test(heading)) continue;
+      return fallback;
+    }
+    // Match core/parser.py clean_heading_display_text exactly. TOC captions
+    // additionally peel wiki links and highlights, which would cause churn.
+    const raw = heading.trim().replace(/[ \t]+#+$/, "").trimEnd();
+    const clean = (raw.replace(/%%.*?%%/g, "").replace(/\[timeline\d*::timeline\]/gi, "")
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/<[^>]+>|`/g, "")
+      .replace(/(\*\*|__)(.*?)\1/g, "$2").replace(/(\*|_)(.*?)\1/g, "$2")
+      .replace(/~~(.*?)~~/g, "$1").trim() || raw).replace(/\s+/g, " ");
+    if (clean) return h.ref(clean) ? fallback : label(clean);
   }
-  return name || "知识库目录";
+  return fallback;
 }
 
-function title(path: string, cache?: CachedMetadata | null): string {
-  const fm = cache?.frontmatter?.title;
-  const h1 = cache?.headings?.find(h => h.level === 1)?.heading;
-  const fallback = isDirectoryIndex(path) ? folderTitle(parent(path)) : base(path).slice(0, -3);
-  if (path.includes("/diary/") && day.test(base(path))) return fallback;
-  return label(stripHeadingMarkdown(typeof fm === "string" && fm.trim() ? fm : h1 ?? "")) || label(fallback);
-}
-
-interface Entry {
-  title: string;
-  previous?: string;
-}
-
-interface Style {
-  prefix: string;
-  name: string;
-  suffix: string;
-  opener?: string;
-  anchor?: string;
-}
-
-function decode(raw: string): string {
-  try { return decodeURIComponent(raw).replace(/^(\.\/)+/, ""); }
-  catch { return ""; }
-}
-
-// Preserve the optional Markdown angle brackets, query, anchor and link title.
-// Split before decoding so a literal %23 in a file name stays part of the path.
-function destination(url: string) {
-  const [, opener, address, rest] = /^(\s*<)([^>]+)(>.*)$/.exec(url) ??
-    /^(\s*)(.*?)(\s+(?:"[^"]*"|'[^']*')\s*|\s*)$/.exec(url)!;
-  const path = address.split(/[?#]/, 1)[0];
-  return {path, original: decode(path), opener, anchor: address.slice(path.length) + rest};
-}
-
-// Only top-level Markdown list items are owned. Leave prose, examples, banners,
-// section breaks and hand-edited labels byte-identical on a no-op refresh.
-export function reconcileDirectoryIndex(
-  dir: string,
-  raw: string,
-  entries: Map<string, Entry>,
-  moves = new Map<string, string>(),
-  incoming = new Map<string, Style>(),
-  onRemoved?: (key: string, style: Style) => void,
-): string {
-  const eol = raw.includes("\r\n") ? "\r\n" : "\n";
-  const lines = raw.split(/\r?\n/);
-  const missing = new Set(entries.keys());
-  const slots = new Map<boolean, number>();
-  const headings = new Map<boolean, number>();
-  const diary = /\/diary(?:\/[^/]+)?$/.test(dir);
-  const out: {s: string; key: string}[] = [];
-  const append = (s: string, key = "") => {
-    out.push({s, key});
-    if (key && (dir || !/^(?:meta|setup)\/@?INDEX\.md$/.test(key))) slots.set(key.includes("/"), out.length);
-    if (/^[ \t]/.test(s)) {
-      for (const [group, slot] of slots) if (slot === out.length - 1) slots.set(group, out.length);
-    }
-  };
-  const currentKey = (original: string) => {
-    const key = moves.get(original) ?? original;
-    if (base(key) !== LEGACY_INDEX) return key;
-    const current = indexOf(parent(key));
-    return entries.has(current) ? current : key;
-  };
-  const item = (key: string, url: string, {prefix, name, suffix, opener = "", anchor = ""}: Style) => {
-    const entry = entries.get(key)!;
-    const text = name === entry.previous ? entry.title : name;
-    return prefix + text + "](" + opener + url + anchor + ")" + suffix;
-  };
-  let fence = "";
-  let yaml = /^\uFEFF?---\s*$/.test(lines[0]);
-  for (const [idx, line] of lines.entries()) {
-    if (yaml) {
-      if (idx && /^(?:---|\.\.\.)\s*$/.test(line)) yaml = false;
-      append(line);
-      continue;
-    }
-    const ticks = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
-    if (ticks || fence) {
-      if (!fence) fence = ticks!;
-      else if (ticks?.startsWith(fence) && line.trim() === ticks) fence = "";
-      append(line);
-      continue;
-    }
-    if (/^##\s+(?:子目录|专题|下属二级领域|一级知识域|分期)/.test(line)) headings.set(true, out.length + 1);
-    if (/^##\s+(?:本级文档|直属文档|本域直属|独立文档|同级文档)/.test(line)) headings.set(false, out.length + 1);
-    const row = /^([-*+]\s+(?:\*\*)?\[)((?:\\.|[^\]\\])*)\]\((\s*<[^>]+>[^)]*|[^)]+)\)(.*)$/.exec(line);
-    if (!row) {
-      for (const m of line.matchAll(/\]\(([^)]+)\)/g)) missing.delete(currentKey(destination(m[1]).original));
-      append(line);
-      continue;
-    }
-    const [, prefix, name, url, suffix] = row;
-    const {path, original, opener, anchor} = destination(url);
-    if (/\]\(|\[\[/.test(suffix)) {
-      // A multi-link list item is hand-written prose, never take ownership of it.
-      missing.delete(currentKey(original));
-      for (const m of suffix.matchAll(/\]\(([^)]+)\)/g)) missing.delete(currentKey(destination(m[1]).original));
-      append(line);
-      continue;
-    }
-    const key = currentKey(original);
-    if (!key && moves.has(original)) {
-      onRemoved?.(original, {prefix, name, suffix, opener, anchor});
-      continue;
-    }
-    const entry = entries.get(key);
-    if (!entry) { append(line); continue; }
-    missing.delete(key);
-    append(item(key, original === key ? path : encodeMarkdownUrlPath(key), {prefix, name, suffix, opener, anchor}), key);
+// Sort by Unicode code point, also for names outside the BMP. Array.sort()
+// defaults to UTF-16 code units, which can disagree with Python.
+function compareKeys(a: string, b: string): number {
+  for (let i = 0; i < Math.min(a.length, b.length);) {
+    const x = a.codePointAt(i)!, y = b.codePointAt(i)!;
+    if (x !== y) return x - y;
+    i += x > 0xffff ? 2 : 1;
   }
-  if (yaml || fence) return raw;
-  let end = out.length;
-  while (end && !out[end - 1].s.trim()) end--;
-  const groups = [false, true].map(sub => ({
-    sub, at: slots.get(sub) ?? headings.get(sub) ?? end,
-    keys: [...missing].filter(k => k.includes("/") === sub).sort(),
-  })).sort((a, b) => b.at - a.at);
-  for (const {sub, at, keys} of groups) {
-    if (!keys.length) continue;
-    const additions = keys.map(key => ({
-      key, s: item(key, encodeMarkdownUrlPath(key), incoming.get(key) ??
-        { prefix: "- [", name: entries.get(key)!.title, suffix: "" }),
-    }));
-    const blank = {s: "", key: ""};
-    if (!slots.has(sub) && !headings.has(sub) && headings.has(!sub)) {
-      additions.unshift({s: sub ? "## 子目录" : "## 本级文档", key: ""}, blank);
-    }
-    if (at && (!/^[-*+]\s/.test(out[at - 1].s) || additions[0].s.startsWith("##"))) additions.unshift(blank);
-    if (out[at]?.s && !/^[-*+]\s/.test(out[at].s)) additions.push(blank);
-    out.splice(at, 0, ...additions);
-  }
-  const dates = (row: typeof out[number]) => diary &&
-    /^(?:\d{4}(?:-(?:q\d|\d\d))?\/@?INDEX|\d{4}-\d\d-\d\d)\.md$/i.test(row.key);
-  const sorted = out.filter(dates).sort((a, b) => b.key.localeCompare(a.key));
-  let n = 0;
-  const result = out.map(r => dates(r) ? sorted[n++].s : r.s).join(eol);
-  return result === lines.join(eol) ? raw : result;
+  return a.length - b.length;
 }
 
 const marker = "xpkm-local: true\n";
@@ -183,47 +69,13 @@ function generated(dir: string, raw: string): boolean {
     .split("\n").every(s => !s.trim() || /^- \[(?:\\.|[^\]\\])*\]\([^\s()]+\.md\)$/.test(s));
 }
 
-function render(dir: string, entries: Map<string, Entry>): string {
-  const rows = [...entries.keys()].sort();
-  if (/\/diary(?:\/[^/]+)?$/.test(dir)) rows.reverse();
+function render(dir: string, entries: Map<string, string>): string {
+  const rows = [...entries.keys()].sort(compareKeys);
+  if (dir.split("/").includes("diary")) rows.reverse();
   const ordered = [...rows.filter(k => k.includes("/")), ...rows.filter(k => !k.includes("/"))];
   return skeleton(dir) + (ordered.length
-    ? "\n" + ordered.map(k => "- [" + entries.get(k)!.title + "](" + encodeMarkdownUrlPath(k) + ")").join("\n") + "\n"
+    ? "\n" + ordered.map(k => "- [" + entries.get(k)! + "](" + encodeMarkdownUrlPath(k).replace(/\s/g, encodeURIComponent) + ")").join("\n") + "\n"
     : "");
-}
-
-/** Drop stale managed items and their indented descriptions, but preserve
- * code examples and let the reconciler handle renames and moved annotations. */
-function prune(raw: string, entries: Map<string, Entry>, edits: Map<string, string> | undefined, h: XpkmSuiteHost): string {
-  let skip = false, fence = "";
-  let yaml = /^\uFEFF?---[ \t]*\r?\n/.test(raw);
-  return raw.split("\n").flatMap((line, n) => {
-    if (yaml) {
-      if (n && /^(?:---|\.\.\.)\s*$/.test(line)) yaml = false;
-      return [line];
-    }
-    const ticks = /^ {0,3}(\x60{3,}|~{3,})/.exec(line)?.[1];
-    if (fence || ticks) {
-      if (!fence) fence = ticks!;
-      else if (ticks?.startsWith(fence) && line.trim() === ticks) fence = "";
-      return [line];
-    }
-    if (!line.trim()) { skip = false; return [line]; }
-    if (/^\s/.test(line)) return skip ? [] : [line];
-    skip = h.ref(line);
-    if (/^(?:[-*+]\s+)?(?:\*\*)?\[/.test(line)) {
-      const links = [...line.matchAll(/(?<!!)\[(?:\\.|[^\]\\])*\]\((\s*<[^>]+>[^)]*|[^)]+)\)/g)];
-      for (const link of links) {
-        const key = destination(link[1]).original;
-        if (key === "SHOWCASE-GUIDE.md" && !h.blk(key) && h.af(key)) continue;
-        if (!/^(?:[^/:]+\.md|[^/:]+\/@?INDEX\.md)$/.test(key)) continue;
-        if (edits?.get(key) || entries.has(key) || (base(key) === LEGACY_INDEX && entries.has(indexOf(parent(key))))) continue;
-        if (links.length > 1) line = line.replace(link[0], "");
-        else skip = true;
-      }
-    }
-    return skip ? [] : [line];
-  }).join("\n");
 }
 
 /** Startup, changes and explicit refreshes share a single serialized queue. */
@@ -235,9 +87,6 @@ export class DirectoryIndexes {
   #timer?: ReturnType<typeof setTimeout>;
   #chain: Promise<number | undefined> = Promise.resolve(undefined);
   #pending = new Set<string>();
-  #moves = new Map<string, string>();
-  #before = new Map<string, string>();
-  #titles = new WeakMap<TFile, string>();
   #writing = new Set<string>();
   #full = false;
   #dbTimer?: ReturnType<typeof setTimeout>;
@@ -255,24 +104,12 @@ export class DirectoryIndexes {
         vault.on("rename", (f, old) => this.#event(f, old)),
         vault.on("delete", f => this.#event(f, f.path, true)),
         vault.on("modify", f => {
-          if (isFolder(f) || !this.#auto(f.path) || !this.#note(f.path, true)) return;
-          const file = f as TFile;
-          if (!this.#titles.has(file)) this.#titles.set(file, title(file.path, host.mc(file)));
-          if (!isDirectoryIndex(f.path)) this.#queue(parent(f.path));
+          if (!isFolder(f)) this.#modified(f.path);
         }),
       ];
-      const changed = metadataCache.on("changed", (file, _data, cache) => {
-        if (!this.#auto(file.path)) return;
-        if (/^@example\/\d\d-.+\.md$/.test(file.path) && !host.blk(file.path)) return this.#queue("");
-        if (!this.#note(file.path, true)) return;
-        const was = this.#titles.get(file);
-        const now = title(file.path, cache);
-        this.#titles.set(file, now);
-        if (!isDirectoryIndex(file.path) || (was && was !== now)) {
-          if (was && was !== now && !this.#before.has(file.path)) this.#before.set(file.path, was);
-          this.#queue(parent(file.path));
-        }
-      });
+      // The cache can be populated after the vault event. Reconcile again
+      // when headings are ready without reading any excluded file.
+      const changed = metadataCache.on("changed", file => this.#modified(file.path));
       this.#off.push(() => refs.forEach(r => vault.offref(r)), () => metadataCache.offref(changed),
         host.cfg.onChange(() => this.#rebuild()));
       this.#rebuild();
@@ -285,9 +122,6 @@ export class DirectoryIndexes {
     this.#dbAbort?.abort();
     this.#full = false;
     this.#pending.clear();
-    this.#before.clear();
-    this.#moves.clear();
-    this.#titles = new WeakMap();
   }
 
   #rebuild() {
@@ -355,8 +189,15 @@ export class DirectoryIndexes {
   #note(path: string, index = false): boolean {
     const name = base(path);
     return /\.md$/.test(name) && (isDirectoryIndex(name) ? index : !/^[.@]/.test(name)) &&
-      !name.includes(".sync-conflict") && !["Home.md", "SHOWCASE-GUIDE.md", "MIGRATION-REPORT.md"].includes(path) &&
+      !/(?:\.sync-conflict|conflicted copy)/i.test(name) && !indexConflict(name) &&
+      !["Home.md", "SHOWCASE-GUIDE.md", "MIGRATION-REPORT.md"].includes(path) &&
       this.#dir(parent(path)) && !this.#host.blk(path);
+  }
+
+  #modified(path: string) {
+    if (!this.#auto(path)) return;
+    if (/^@example\/(?:\d\d-.+|@INDEX)\.md$/.test(path) && !this.#host.blk(path)) this.#queue("");
+    else if (this.#note(path, true)) this.#queue(parent(path));
   }
 
   #queue(dir: string) {
@@ -374,8 +215,7 @@ export class DirectoryIndexes {
     if (!this.#dir(dir)) return;
     const folder = dir ? this.#host.af(dir) : this.#host.app.vault.getRoot();
     if (!folder || !isFolder(folder)) return;
-    // A double-click can fill missing descendants but must not rewrite or
-    // migrate an existing, independently maintained child directory.
+    // A direct request only fills missing descendants, not existing siblings.
     if (requested && dir !== requested && folder.children.some(f => isDirectoryIndex(f.name))) return;
     dirs.add(dir);
     for (const child of folder.children) if (isFolder(child)) this.#walk(child.path, dirs, requested);
@@ -384,10 +224,10 @@ export class DirectoryIndexes {
   #event(file: TAbstractFile, old = "", deleted = false) {
     if (!this.#auto(file.path)) return;
     if (deleted && file.path === "@local/wiki.db" && !this.#dbAbort) return this.#scheduleSearch();
-    if (file.path === "Home.md" || file.path.startsWith("@example/")) {
-      if (deleted || old || file.path.startsWith("@example/")) this.#queue("");
-      if (!old || deleted) return;
-    }
+    if (file.path.startsWith("@example/") || old.startsWith("@example/") ||
+        file.path === "@example" || old === "@example" || old === "Home.md") this.#queue("");
+    if (indexConflict(file.name) && this.#dir(parent(file.path))) this.#queue(parent(file.path));
+    if (old && indexConflict(base(old)) && this.#dir(parent(old))) this.#queue(parent(old));
     if (deleted && isDirectoryIndex(file.path) && this.#dir(parent(file.path))) {
       this.#queue(parent(file.path));
       return;
@@ -396,25 +236,14 @@ export class DirectoryIndexes {
     const valid = (p: string) => !!p && (folder ? this.#dir(p) : this.#note(p, true));
     const src = valid(old) ? old : "";
     const dst = !deleted && valid(file.path) ? file.path : "";
-    if (src) {
-      this.#queue(parent(src));
-      const from = folder ? indexOf(src) : src;
-      const to = dst && folder ? indexOf(dst) : dst;
-      for (const [p, v] of this.#moves) if (v === from) this.#moves.set(p, to);
-      this.#moves.set(from, to);
-      const prior = this.#before.get(src) ?? (!folder && this.#titles.get(file as TFile));
-      if (prior && to) this.#before.set(to, prior);
-    }
+    if (src) this.#queue(parent(src));
     if (dst) {
       this.#queue(parent(dst));
       if (folder) this.#walk(dst, this.#pending);
-      else if (isDirectoryIndex(dst)) this.#queue(parent(parent(dst)));
-      else if (!this.#titles.has(file as TFile)) this.#titles.set(file as TFile, title(dst, this.#host.mc(file as TFile)));
     }
   }
 
-  /** A direct folder request works even when automatic maintenance is off.
-   * Leave the independent debounced move queue (including annotations) intact. */
+  /** A direct request is independent of the pending automatic refresh. */
   async ensure(dir: string): Promise<string | undefined> {
     const h = this.#host;
     const path = indexOf(dir);
@@ -424,10 +253,10 @@ export class DirectoryIndexes {
     if (!dir || dir.split("/").some(p => !p || p === "." || p === "..") || !allowed()) return;
     const folder = h.af(dir);
     if (!folder || !isFolder(folder)) return;
-    if (!h.af(path) && this.#ready() && this.#dir(dir)) await this.#refresh(true, dir);
+    if (this.#ready() && (this.#dir(dir) || dir === "@example") &&
+        await this.#refresh(true, dir) === undefined) return;
     if (!allowed() || folder.path !== dir) return;
-    // An excluded directory (e.g. @example) may own an existing hand-written
-    // index, but must never be populated by the automatic writer.
+    // Excluded folders may still own an existing, unmanaged folder note.
     for (const name of [path, join(dir, LEGACY_INDEX)]) {
       if (h.blk(name)) continue;
       const file = h.af(name);
@@ -448,7 +277,7 @@ export class DirectoryIndexes {
     if (raw.includes("\r\n") && !data.includes("\r\n")) data = data.replace(/\n/g, "\r\n");
     if (file && data === raw) return false;
     if (!valid()) throw new Error("Concurrent navigation change");
-    if (file && backup) await saveNavigationBackup(h, path, raw, valid, data);
+    if (file && backup) await saveNavigationBackup(h, path, raw, valid);
     if (!valid()) throw new Error("Concurrent navigation change");
     this.#writing.add(path);
     try {
@@ -492,34 +321,28 @@ export class DirectoryIndexes {
     const path = indexOf("@example");
     if (!allowed() || !safeNavigationTarget(h, path)) return false;
     const dir = h.af("@example");
-    if (!dir || !isFolder(dir)) return false;
+    if (!dir || !isFolder(dir) || unsafeEntries(dir) || dir.children.some(f => f.name === LEGACY_INDEX)) return false;
     const file = h.af(path) as TFile | null;
     if (file && (file.path !== path || isFolder(file))) return false;
     const raw = file ? await h.app.vault.cachedRead(file) : "";
-    const curated = !!file && !generated("@example", raw);
-    const protectedEntry = h.cfg.getState().blockedPaths?.some(p => p.toLowerCase().startsWith("@example/"));
-    if (!allowed() || (curated && !protectedEntry)) return false;
-    const entries = new Map<string, Entry>();
+    if (!allowed()) return false;
+    const entries = new Map<string, string>();
     for (const f of dir.children) {
-      if (isFolder(f) || !/^\d\d-.*\.md$/.test(f.name) || h.blk(f.path)) continue;
-      const text = title(f.path, h.mc(f as TFile));
-      if (!h.ref(text)) entries.set(f.name, {title:text});
+      if (isFolder(f) || !/^\d\d-.+\.md$/.test(f.name) || /(?:\.sync-conflict|conflicted copy)/i.test(f.name) ||
+          h.blk(f.path) || h.ref(f.path)) continue;
+      entries.set(f.name, noteLabel(h, f as TFile));
     }
     if (!file && !entries.size) return false;
-    return this.#write(path, file, raw, render("@example", entries), curated, allowed);
+    return this.#write(path, file, raw, render("@example", entries), !!file && !generated("@example", raw), allowed);
   }
 
   #refresh(manual: boolean, requested?: string, quiet = false): Promise<number | undefined> {
     const full = manual || (!requested && this.#full);
     const dirs = requested ? new Set<string>() : this.#pending;
-    const moves = requested ? new Map<string, string>() : this.#moves;
-    const before = requested ? new Map<string, string>() : this.#before;
     if (!requested) {
       this.#full = false;
       clearTimeout(this.#timer);
       this.#pending = new Set();
-      this.#moves = new Map();
-      this.#before = new Map();
     }
     const h = this.#host;
     const ver = h.cfg.getPolicyVersion();
@@ -529,63 +352,17 @@ export class DirectoryIndexes {
         if (manual && !requested && !quiet) this.#notify("XPKM 配置未就绪，已跳过目录更新");
         return;
       }
+      if (requested === "@example") return await this.#example(allowed) ? 1 : 0;
       if (full) this.#walk(requested ?? "", dirs, requested);
       if (!dirs.size) return 0;
-      const names = new Map<string, string>();
-      const changes = new Map<string, Map<string, string>>();
-      const incoming = new Map<string, Map<string, Style>>();
-      const outgoing = new Map<string, Map<string, string>>();
-      const movedFolders = new Map<string, string>();
-      // A move may already have been handled by Obsidian's link updater.
-      // Recognize both forms and capture annotations before either side is edited.
-      for (const [from, to] of moves) {
-        if (h.blk(from) || h.af(from)) continue;
-        const dir = owner(from);
-        const source = indexOf(dir);
-        const fromKey = decode(computeEncodedRelativeLink(source, from));
-        const toKey = to && decode(computeEncodedRelativeLink(source, to));
-        const movedOut = !to || owner(to) !== dir;
-        const edits = changes.get(dir) ?? new Map<string, string>();
-        changes.set(dir, edits);
-        edits.set(fromKey, movedOut ? "" : toKey);
-        if (!to) continue;
-        if (!before.has(to)) before.set(to, title(from));
-        if (isDirectoryIndex(to) && isDirectoryIndex(from)) movedFolders.set(to, parent(from));
-        if (movedOut) {
-          edits.set(toKey, "");
-          const targets = outgoing.get(dir) ?? new Map<string, string>();
-          targets.set(fromKey, to);
-          targets.set(toKey, to);
-          outgoing.set(dir, targets);
-        }
-      }
-      for (const [dir, targets] of outgoing) {
-        const source = indexOf(dir);
-        if (!allowed() || !this.#dir(dir) || h.blk(source)) continue;
-        const f = h.af(source) as TFile | null;
-        if (!f || isFolder(f)) continue;
-        const raw = await h.app.vault.cachedRead(f);
-        if (!allowed()) return;
-        reconcileDirectoryIndex(dir, raw, new Map(), changes.get(dir), undefined, (key, style) => {
-          const to = targets.get(key);
-          if (!to || h.blk(to) || h.ref(style.name + " " + style.suffix)) return;
-          const dest = owner(to);
-          const rows = incoming.get(dest) ?? new Map<string, Style>();
-          incoming.set(dest, rows);
-          rows.set(decode(computeEncodedRelativeLink(indexOf(dest), to)), style);
-        });
-      }
       const changed = new Set<string>();
       if (dirs.has("") && await this.#example(allowed)) changed.add(indexOf("@example"));
-      const restricted = !!h.cfg.getState().blockedPaths?.length;
       for (const dir of [...dirs].sort((a, b) => b.length - a.length)) {
         if (!allowed()) return;
         if (!this.#dir(dir)) continue;
         const path = indexOf(dir);
         const folder = dir ? h.af(dir) : h.app.vault.getRoot();
-        if (!folder || !isFolder(folder) || !safeNavigationTarget(h, path) ||
-            folder.children.some(f => f.name !== DIRECTORY_INDEX && f.name !== LEGACY_INDEX &&
-              /^@?index(?:\.md$|(?:\.md)?\.sync-conflict|.*conflicted copy)/i.test(f.name))) continue;
+        if (!folder || !isFolder(folder) || !safeNavigationTarget(h, path) || unsafeEntries(folder)) continue;
         const oldPath = join(dir, LEGACY_INDEX);
         if (h.af(path) && h.af(oldPath)) continue;
         if (!h.af(path) && folder.children.some(f => f.name === LEGACY_INDEX)) {
@@ -604,43 +381,33 @@ export class DirectoryIndexes {
           if (!allowed() || h.blk(path)) return;
           if (!h.af(path)) continue;
         }
-        const entries = new Map<string, Entry>();
+        const entries = new Map<string, string>();
         if (!dir) {
-          if (!h.blk("Home.md")) entries.set("Home.md", {title: "全库汇总"});
+          if (safeNavigationTarget(h, "Home.md")) entries.set("Home.md", "全库汇总");
           const example = indexOf("@example");
-          if (!h.blk(example) && h.af(example)) entries.set(example, {title: folderTitle("@example")});
+          const examples = !h.blk(example) && h.af("@example");
+          if (examples && isFolder(examples) && !unsafeEntries(examples) &&
+              h.af(example)?.path === example) entries.set(example, "@example");
         }
         for (const child of folder.children) {
-          const sub = isFolder(child);
-          if (sub ? !this.#dir(child.path) : !this.#note(child.path)) continue;
-          let target = sub ? indexOf(child.path) : child.path;
-          if (h.blk(target)) continue;
-          if (sub && !h.af(target)) {
-            target = join(child.path, LEGACY_INDEX);
-            if (h.blk(target)) continue;
+          if (isFolder(child)) {
+            if (!this.#dir(child.path) || unsafeEntries(child) || child.children.some(f => f.name === LEGACY_INDEX)) continue;
+            const target = indexOf(child.path);
+            if (h.blk(target) || h.ref(target)) continue;
+            const file = h.af(target);
+            if (file && file.path === target && !isFolder(file)) {
+              entries.set(indexOf(child.name), label(child.name));
+            }
+          } else if (this.#note(child.path) && !h.ref(child.path)) {
+            entries.set(child.name, noteLabel(h, child as TFile));
           }
-          const f = h.af(target) as TFile | null;
-          if (!f || isFolder(f)) continue;
-          const text = names.get(target) ?? title(target, h.mc(f));
-          if (h.ref(text) || h.ref(target)) continue;
-          this.#titles.set(f, text);
-          entries.set(sub ? join(child.name, base(target)) : child.name, {title: text, previous: before.get(target)});
         }
         const file = h.af(path) as TFile | null;
         if (file && (isFolder(file) || file.path !== path)) continue;
         const raw = file ? await h.app.vault.cachedRead(file) : skeleton(dir);
         if (!allowed() || h.blk(path) || (file && file.path !== path)) return;
-        const old = movedFolders.get(path);
-        const owned = !file || generated(old ?? dir, raw);
-        const rebuild = restricted || (owned && !incoming.has(dir));
-        const cleaned = rebuild ? "" : prune(raw, entries, changes.get(dir), h);
-        let updated = rebuild ? render(dir, entries) :
-          reconcileDirectoryIndex(dir, cleaned, entries, changes.get(dir), incoming.get(dir));
-        if (!rebuild && old && raw.replace(/\r\n/g, "\n").startsWith(skeleton(old))) {
-          updated = updated.replace(/^# .+$/m, "# " + folderTitle(dir));
-          names.set(path, label(folderTitle(dir)));
-        } else if (rebuild) names.set(path, label(folderTitle(dir)));
-        if (await this.#write(path, file, raw, updated, !owned, allowed)) changed.add(path);
+        const backup = !!file && !generated(dir, raw);
+        if (await this.#write(path, file, raw, render(dir, entries), backup, allowed)) changed.add(path);
       }
       if (!requested) await this.#home(allowed);
       if (!allowed()) return;

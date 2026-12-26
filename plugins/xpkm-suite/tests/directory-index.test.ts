@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import type { XpkmSuiteHost } from "../src/context.ts";
-import { DirectoryIndexes, reconcileDirectoryIndex } from "../src/services/directory-index.ts";
+import { DirectoryIndexes } from "../src/services/directory-index.ts";
 import { resolveFolderNote } from "../src/utils/module-logic.ts";
 
 type Item = {path: string; name: string; children?: Item[]; raw?: string; title?: string};
@@ -139,8 +139,8 @@ test("explicit navigation creates only the requested missing directory tree, ind
   assert.ok(!nodes.has("study/@INDEX.md"));
 });
 
-test("legacy indexes retain their text and labels on explicit migration and are never overwritten on conflict", async t => {
-  const {add, start, contents, service, nodes, flush} = fixture();
+test("legacy migration saves the original before rendering canonical rows and avoids duplicate indexes", async t => {
+  const {add, start, contents, service, nodes, flush, backups} = fixture();
   t.after(() => service.dispose());
   const raw = "# 自定义简介\r\n\r\n保留说明\r\n\r\n- [标题](a.md) 目录说明\r\n";
   add("study/book/INDEX.md", raw);
@@ -152,13 +152,15 @@ test("legacy indexes retain their text and labels on explicit migration and are 
   assert.ok(!nodes.has("study/book/@INDEX.md"));
   assert.equal(await service.ensure("study/book"), "study/book/@INDEX.md");
   await flush();
-  assert.equal(contents("study/book/@INDEX.md"), raw);
-  assert.equal(contents("study/@INDEX.md"), "# 学习\n\n- [导读](book/@INDEX.md#intro) 附注\n");
+  const rebuilt = contents("study/book/@INDEX.md");
+  assert.match(rebuilt, /\r\n# book\r\n\r\n- \[文章\]\(a\.md\)\r\n$/);
+  assert.ok([...backups.values()].includes(raw));
+  assert.match(contents("study/@INDEX.md"), /\n# study\n\n- \[book\]\(book\/@INDEX\.md\)\n$/);
   assert.ok(!nodes.has("study/book/INDEX.md"));
   add("study/book/INDEX.md", "# 冲突，请保留");
   await service.refresh();
   assert.equal(contents("study/book/INDEX.md"), "# 冲突，请保留");
-  assert.equal(contents("study/book/@INDEX.md"), raw);
+  assert.equal(contents("study/book/@INDEX.md"), rebuilt);
 });
 
 test("double-click cannot bypass exclusions, policy changes or directory depth", async t => {
@@ -172,8 +174,9 @@ test("double-click cannot bypass exclusions, policy changes or directory depth",
     add(dir);
     assert.equal(await service.ensure(dir), undefined);
   }
-  add("@example/@INDEX.md", "# 示例");
+  add("@example/00-guide.md", "# 示例");
   assert.equal(await service.ensure("@example"), "@example/@INDEX.md");
+  assert.deepEqual(writes.splice(0), ["@example/@INDEX.md"]);
   add("study/book/record.md", "# 私人记录");
   const nav = service.ensure("study/book");
   policy.version++;
@@ -193,14 +196,14 @@ test("double-clicking a parent leaves curated child indexes untouched until a ma
   assert.equal(await service.ensure("study/book"), "study/book/@INDEX.md");
   assert.equal(contents("study/book/topic/INDEX.md"), "# 手工目录\n");
   assert.equal(contents("study/book/other/@INDEX.md"), "# 已有目录\n");
-  assert.ok(contents("study/book/@INDEX.md").includes("[手工目录](topic/INDEX.md)"));
+  assert.doesNotMatch(contents("study/book/@INDEX.md"), /topic\/INDEX.md|手工目录/);
   await service.refresh();
   assert.ok(!nodes.has("study/book/topic/INDEX.md"));
-  assert.ok(contents("study/book/@INDEX.md").includes("[手工目录](topic/@INDEX.md)"));
+  assert.ok(contents("study/book/@INDEX.md").includes("[topic](topic/@INDEX.md)"));
   assert.ok(contents("study/book/topic/@INDEX.md").includes("[一](a.md)"));
 });
 
-test("editing an @INDEX title updates the parent without adding a self link", async t => {
+test("edited @INDEX content is backed up and restored to the directory name without changing its parent", async t => {
   const {add, modify, start, service, flush, contents} = fixture();
   t.after(() => service.dispose());
   start();
@@ -209,57 +212,99 @@ test("editing an @INDEX title updates the parent without adding a self link", as
   const path = "study/d/topic/@INDEX.md";
   modify(path, contents(path).replace("# topic", "# 专题"));
   await flush();
-  assert.ok(contents("study/d/@INDEX.md").includes("[专题](topic/@INDEX.md)"));
+  assert.ok(contents("study/d/@INDEX.md").includes("[topic](topic/@INDEX.md)"));
+  assert.match(contents(path), /^# topic$/m);
   assert.ok(!contents(path).includes("@INDEX.md"));
 });
 
-test("@INDEX preserves prose, YAML, custom labels, CRLF, code, anchored URLs and multiple links", () => {
-  const first = [
-    "---", "tags: [moc]", "---", "# 目录", "简介", "## 子目录", "",
-    "- **[自定义标题](./topic/@INDEX.md#overview)** — 说明",
-    "## 本级文档", "- [原题](a%20b.md) — 摘要",
-    "- [参考](gone.md) 与 [其他](other.md)", "",
-    "~~~md", "- [展示](gone.md)", "~~~", "",
-    "## 说明", "请保留本段", "",
-  ].join("\r\n");
-  const entries = new Map([
-    ["topic/@INDEX.md", {title: "新标题"}],
-    ["new/@INDEX.md", {title: "新专题"}],
-    ["a b.md", {title: "更新", previous: "原题"}],
-    ["other.md", {title: "其他"}],
-    ["file.md", {title: "新笔记"}],
-  ]);
-  const result = reconcileDirectoryIndex("study/graphics", first, entries, new Map([["gone.md", ""]]));
-  assert.equal(result, first.replace("原题", "更新")
-    .replace("## 本级文档", "- [新专题](new/@INDEX.md)\r\n\r\n## 本级文档")
-    .replace("摘要", "摘要\r\n- [新笔记](file.md)"));
-  assert.equal(reconcileDirectoryIndex("study/graphics", result, entries), result);
+test("each page is reconstructible from direct children, with no carried-over descriptions or banners", async t => {
+  const {add, start, contents, writes, service, flush, backups} = fixture();
+  t.after(() => service.dispose());
+  const path = "infra/@INDEX.md";
+  const intro = "---\r\nbanner: old.png\r\n---\r\n# 自定义\r\n\r\n导读\r\n- [旧名称](old.md#overview) 说明\r\n";
+  add(path, intro);
+  add("infra/设备/@INDEX.md", "# 更名\n\n导读");
+  add("infra/设备/x.md", "# 非直属");
+  add("infra/old.md", "# **正文**  [A]\n").title = "元数据";
+  add("infra/a (1)[b]%.md", "## 二级").title = "不可代替 H1";
+  add("infra/csharp.md", "# C#");
+  add("infra/index.md", "# [[wiki|原名]] ==重点== `code` ###");
+  add("infra/setup.md", "# 机器");
+  add("infra/💡.md", "# 想法");
+  add("infra/草稿.md", "# 草稿");
+  start();
+  await flush();
+  const result = contents(path);
+  assert.ok([...backups.values()].includes(intro));
+  assert.ok(result.includes("xpkm-local: true\r\n"));
+  assert.doesNotMatch(result, /导读|banner|old.png|旧名称|更名|说明|非直属|元数据|二级/);
+  assert.equal(result.split("\r\n# ")[1], [
+    "infra", "", "- [设备](设备/@INDEX.md)",
+    "- [a (1)\\[b\\]%](a%20%281%29%5Bb%5D%25.md)",
+    "- [C#](csharp.md)",
+    "- [\\[\\[wiki|原名\\]\\] ==重点== code](index.md)",
+    "- [正文 \\[A\\]](old.md)", "- [机器](setup.md)", "- [草稿](草稿.md)", "- [想法](💡.md)", "",
+  ].join("\r\n"));
+  writes.length = 0;
+  await service.refresh();
+  assert.deepEqual(writes, []);
 });
 
-test("a direct article is never appended to the Topic section", () => {
-  const raw = "# 图形\n\n## 专题\n\n- [子专题](topic/@INDEX.md)\n";
-  const out = reconcileDirectoryIndex("study/graphics", raw, new Map([
-    ["topic/@INDEX.md", {title:"保留"}], ["p.md", {title:"示例"}],
-  ]));
-  assert.equal(out, raw + "\n## 本级文档\n\n- [示例](p.md)\n");
+test("policy-only restrictions allow internal backups without exposing their contents", async t => {
+  const {host, add, start, contents, service, flush, backups, blocked, modify} = fixture();
+  t.after(() => service.dispose());
+  blocked.add("study/secret");
+  const blk = host.blk;
+  host.blk = p => p.startsWith("@local/backups") || blk(p);
+  add("study/secret/hidden.md", "# 内部");
+  const old = "# 早期索引\n\n- [不应显示](secret/@INDEX.md)\n";
+  add("study/@INDEX.md", old);
+  add("study/visible.md", "# 公开");
+  add("study/relative.md", "# [隐藏记录](secret/hidden.md)");
+  add("study/item/wiki.md", "# [[../secret/hidden|敏感名称]]");
+  start();
+  await flush();
+  assert.ok([...backups.values()].includes(old));
+  assert.match(contents("study/@INDEX.md"), /\[公开\]\(visible.md\)/);
+  assert.match(contents("study/@INDEX.md"), /\[relative\]\(relative.md\)/);
+  assert.match(contents("study/item/@INDEX.md"), /\[wiki\]\(wiki.md\)/);
+  assert.doesNotMatch(contents("study/@INDEX.md"), /secret|内部|早期索引|隐藏记录/);
+  assert.doesNotMatch(contents("Home.md"), /隐藏记录|敏感名称/);
+  blocked.add("@local/backups");
+  modify("study/@INDEX.md", "# 不可备份的手写页");
+  assert.equal(await service.refresh(), undefined);
+  assert.equal(contents("study/@INDEX.md"), "# 不可备份的手写页");
 });
 
-test("additional notes follow the previous item's full indented description", () => {
-  const raw = "# 目录\n\n- [旧](old.md)\n    保留说明\n    第二行\n";
-  const result = reconcileDirectoryIndex("study", raw, new Map([
-    ["old.md", {title:"旧"}], ["new.md", {title:"新"}],
-  ]));
-  assert.equal(result, raw + "\n- [新](new.md)\n");
+test("official example indexes regenerate on double-click and never consume custom examples", async t => {
+  const {add, start, contents, settings, service, backups} = fixture();
+  t.after(() => service.dispose());
+  const old = "# 旧页面\n\n原文\n";
+  add("@example/@INDEX.md", old);
+  add("@example/00-guide.md", "# 说明");
+  add("@example/02-cards.md", "# 卡片");
+  add("@example/custom/99-own.md", "# 个人");
+  add("@example/nonstandard.md", "# 其他");
+  settings.autoMaintainIndexes = false;
+  start();
+  assert.equal(await service.ensure("@example"), "@example/@INDEX.md");
+  assert.ok([...backups.values()].includes(old));
+  assert.match(contents("@example/@INDEX.md"), /\n# @example\n\n- \[说明\]\(00-guide.md\)\n- \[卡片\]\(02-cards.md\)\n$/);
+  assert.equal(contents("@example/custom/@INDEX.md"), "");
 });
 
-test("Markdown angle brackets, query strings and link titles survive renaming", () => {
-  const raw = "# 图形\n\n- [专题](<./topic/@INDEX.md#overview> \"查看\")\n- **[日期](a%23b.md?q=0#part 'date')**\n";
-  const targets = new Map([["new/@INDEX.md", {title: "更新"}], ["test.md", {title: "新日期"}]]);
-  const result = reconcileDirectoryIndex("study/graphics", raw, targets, new Map([
-    ["topic/@INDEX.md", "new/@INDEX.md"], ["a#b.md", "test.md"],
-  ]));
-  assert.equal(result, raw.replace("./topic/", "new/").replace("a%23b.md", "test.md"));
-  assert.equal(reconcileDirectoryIndex("study/graphics", result, targets), result);
+test("a conflict copy never becomes a second navigation entry or a write target", async t => {
+  const {add, start, contents, service, flush} = fixture();
+  t.after(() => service.dispose());
+  add("work/@INDEX.md", "# 原本");
+  add("work/@INDEX(1).md", "# 冲突");
+  add("work/private.md", "# 项目");
+  add("study/@INDEX 2.md", "# 冲突");
+  start();
+  await flush();
+  assert.equal(contents("work/@INDEX.md"), "# 原本");
+  assert.equal(contents("study/@INDEX.md"), "");
+  assert.doesNotMatch(contents("@INDEX.md"), /work|study/);
 });
 
 test("startup restores missing local pages bottom-up and body-only edits do not rewrite navigation", async t => {
@@ -287,8 +332,8 @@ test("startup restores missing local pages bottom-up and body-only edits do not 
   assert.ok(contents("study/rendering/light/@INDEX.md").includes("[新标题]"));
   modify(note, "# 新标题", "YAML 名称");
   await flush();
-  assert.ok(contents("study/rendering/light/@INDEX.md").includes("[YAML 名称]"));
-  assert.deepEqual(writes, ["study/rendering/light/@INDEX.md","Home.md","study/rendering/light/@INDEX.md","Home.md"]);
+  assert.ok(contents("study/rendering/light/@INDEX.md").includes("[新标题]"));
+  assert.deepEqual(writes, ["study/rendering/light/@INDEX.md","Home.md","Home.md"]);
   await service.refresh();
   assert.ok(contents("life/hobby/@INDEX.md").includes("未整理"));
   writes.length = 0;
@@ -296,7 +341,7 @@ test("startup restores missing local pages bottom-up and body-only edits do not 
   assert.deepEqual(writes, []);
 });
 
-test("moves preserve manually curated rows even when Obsidian rewrites links first", async t => {
+test("moves rebuild both parent directories even when Obsidian rewrites links first", async t => {
   const {add, start, contents, move, modify, service, flush} = fixture();
   t.after(() => service.dispose());
   const file = "study/d/a.md", index = "study/d/@INDEX.md";
@@ -305,15 +350,15 @@ test("moves preserve manually curated rows even when Obsidian rewrites links fir
   start();
   modify(file, "# 新标题");
   await flush();
-  assert.ok(contents(index).includes("自定义标题"));
+  assert.ok(contents(index).includes("[新标题](a.md)"));
   move(file, "study/d/renamed.md");
   await flush();
-  assert.ok(contents(index).includes("**[自定义标题](renamed.md#intro)** — 说明"));
+  assert.ok(contents(index).includes("[新标题](renamed.md)"));
   move("study/d/renamed.md", "study/other/c.md");
   modify(index, contents(index).replace("renamed.md", "../other/c.md"));
   await flush();
   assert.ok(!contents(index).includes("自定义标题"));
-  assert.ok(contents("study/other/@INDEX.md").includes("**[自定义标题](c.md#intro)** — 说明"));
+  assert.ok(contents("study/other/@INDEX.md").includes("[新标题](c.md)"));
   move("study/other", "study/new");
   await flush();
   assert.ok(contents("study/@INDEX.md").includes("[new](new/@INDEX.md)"));
@@ -323,7 +368,7 @@ test("moves preserve manually curated rows even when Obsidian rewrites links fir
   assert.ok(!contents("study/new/@INDEX.md").includes("c.md"));
 });
 
-test("day and period indexes are newest first, independent of diary H1", async t => {
+test("period names are literal and diary H1 labels sort newest first by file name", async t => {
   const {add, start, service, flush, contents} = fixture();
   t.after(() => service.dispose());
   start();
@@ -331,8 +376,8 @@ test("day and period indexes are newest first, independent of diary H1", async t
   add("work/diary/2025-03/2025-03-05.md", "# 日志");
   add("work/diary/2025-03/2025-03-11.md", "# 日志");
   await flush();
-  assert.match(contents("work/diary/@INDEX.md"), /2025 年 3 月.+\n.+2025 年 2 月/);
-  assert.match(contents("work/diary/2025-03/@INDEX.md"), /\[2025-03-11\].+\n.+\[2025-03-05\]/);
+  assert.match(contents("work/diary/@INDEX.md"), /\[2025-03\].+\n.+\[2025-02\]/);
+  assert.match(contents("work/diary/2025-03/@INDEX.md"), /\[日志\]\(2025-03-11.md\)\n- \[日志\]\(2025-03-05.md\)/);
 });
 
 test("scope includes direct root and setup notes, excludes tools, private paths, attachments, and too-deep folders", async t => {
@@ -422,8 +467,8 @@ test("partial sync discards inaccessible navigation, migrates curated text once 
   add("@config/config.yaml", "vault: {}");
   events.emit("config");
   await flush();
-  assert.equal(contents("@INDEX.md"), raw.replace(entry, ""));
-  assert.ok(contents("life/@INDEX.md").includes("导读"));
+  assert.match(contents("@INDEX.md"), /\n# 知识库目录\n\n- \[life\]\(life\/@INDEX.md\)\n- \[study\]\(study\/@INDEX.md\)\n- \[全库汇总\]\(Home.md\)\n$/);
+  assert.doesNotMatch(contents("life/@INDEX.md"), /导读/);
   assert.ok([...backups.values()].includes(raw));
   assert.ok([...backups.values()].includes(old));
   assert.ok([...backups.keys()].every(p => /^@local\/backups\/navigation\/[0-9a-f]{64}(?:-first)?\.bak$/.test(p)));
@@ -485,7 +530,7 @@ test("home summaries update independently and an absent examples index excludes 
   }});
   start();
   await flush();
-  assert.match(contents("@INDEX.md"), /\[排版与交互示例\]\(@example\/@INDEX.md\)/);
+  assert.match(contents("@INDEX.md"), /\[@example\]\(@example\/@INDEX.md\)/);
   assert.equal(contents("@example/custom/@INDEX.md"), "");
   assert.match(contents("@example/@INDEX.md"), /示例一/);
   assert.doesNotMatch(contents("@example/@INDEX.md") + contents("Home.md"), /自定义示例|日记正文/);

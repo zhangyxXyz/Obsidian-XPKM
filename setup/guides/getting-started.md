@@ -34,7 +34,7 @@ python -B setup/tools/xpkm/xpkm.py --vault . query "知识库" --mode tree --top
 python -B setup/tools/xpkm/xpkm.py --vault . read "@INDEX.md"
 ```
 
-第二条命令直接读 Markdown。查询结果带路径和行号，目录说明只提供阅读线索。空库可以先读 `meta/knowledge-conventions.md`。如果同时打开多个库，保留 `--vault .`，防止环境变量指向另一个库。
+第二条命令直接读 Markdown。查询结果带路径和行号，目录链接只用于定位笔记。空库可以先读 `meta/knowledge-conventions.md`。如果同时打开多个库，保留 `--vault .`，防止环境变量指向另一个库。
 
 ## 跨设备同步
 
@@ -44,8 +44,10 @@ python -B setup/tools/xpkm/xpkm.py --vault . read "@INDEX.md"
 
 ```yaml
 vault:
-  blocked_paths: ["life", "infra/home-lab"]
+  blocked_paths: ["work/private", "@attachments/work/private", "@raw/work/private"]
 ```
+
+按实际目录替换示例。权限范围变化后，用 `navigation` 预演，再用 `navigation --apply` 与 `index --incremental` 刷新本机视图，用 `lint --strict --check` 核对可见页的跨界引用。详见[阻断范围与旧数据](knowledge-architecture.md#阻断一个目录后旧数据怎么办)。
 
 ## 安装或更新
 
@@ -107,7 +109,7 @@ python3 -B "$kit" --vault .
 python -B setup/installers/install_xpkm.py --vault ../MyVault --with-examples --skip-user --dry-run
 ```
 
-从根目录打开 `@example/@INDEX.md`。横幅、示意图和 Draw.io 图都随示例安装到 `@example/@attachments/`。升级保留库根 `@attachments/` 中的文件，其他笔记可以继续引用它们。官方同名笔记在更新前备份到 `@local/backups/`，已有冲突配图会保留。
+从根目录打开自动生成的 `@example/@INDEX.md`，先读 `00-guide.md`，再浏览七个示例。横幅、示意图和 Draw.io 图都随示例安装到 `@example/@attachments/`。升级保留库根 `@attachments/` 中的文件，其他笔记可以继续引用它们。官方同名笔记在更新前备份到 `@local/backups/`，已有冲突配图会保留。
 
 把练习、改版和要改的配图副本放进 `@example/custom/`。安装和发布都跳过这个目录。运行 `lint --strict --check` 可以检查示例缺失、错误引用、偏离清单和个人文件放错位置等问题。
 

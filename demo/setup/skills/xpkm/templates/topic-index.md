@@ -1,14 +1,14 @@
 ---
-cssclasses: [moc-index, noyaml]
+cssclasses:
+  - moc-index
+  - noyaml
 view-mode: preview
-tags: [moc]
+xpkm-local: true
+tags:
+  - moc
 ---
 
-# 专题名称
+# topic-slug
 
-一句话说明本专题要解决的问题。
-
-## 本级文档
-
-- [专题文章](article.md) — 先了解核心概念和适用边界。
-- [相关实践](guide.md) — 按步骤操作并核对结果。
+- [专题文章](article.md)
+- [相关实践](guide.md)

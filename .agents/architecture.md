@@ -28,16 +28,20 @@ This document defines how **Obsidian-XPKM** separates editable sources, companio
 | `setup/obsidian-base/plugins/{dataview,obsidian-style-settings}` | `demo/.obsidian/plugins/` | Copy baseline community plugins |
 | `setup/obsidian-base/*.json` | `demo/.obsidian/` | Enforce `app.json`, `appearance.json`, `core-plugins.json`, `community-plugins.json`, `hotkeys.json`, `templates.json`, `types.json`, `daily-notes.json`, `workspaces.json` |
 | `setup/templates/` | `demo/@templates/` | Sync native templates & user scripts |
-| `setup/examples/@example/` | `demo/@example/` and `demo/setup/examples.json` | Bundle images under `@example/@attachments/`. Preserve personal files under `@example/custom/` and exclude them from distribution. |
+| `setup/examples/@example/` | `demo/@example/` and `demo/setup/examples.json` | Keep reading guidance in `00-guide.md`. Generate the example index locally. Bundle images under `@example/@attachments/`. Preserve personal files under `@example/custom/` and exclude them from distribution. |
 | `engine/xpkm/{xpkm.py,mcp_server.py,xpkm_core/}` | `demo/setup/tools/xpkm/` | Copy Python runtime (excluding `__pycache__`, tests, eval) |
 | `setup/skills/` & `setup/agents/` & `setup/installers/` | `demo/setup/{skills,agents,installers}/` | Sync companion distribution kit |
-| `setup/guides/*.md` | `demo/setup/*.md` | Update only the corresponding guide files, preserving custom pages and navigation |
+| `setup/guides/*.md` | `demo/setup/*.md` | Update the corresponding guide files and preserve custom notes |
 
 ### Owned Directly in `demo/` (Editable Demo Content)
 
 - Knowledge notes across `inbox/`, `infra/`, `life/`, `meta/`, `shared/`, `study/`, `work/`
-- Curated guides: `demo/Home.md`, `demo/@INDEX.md`, `demo/SHOWCASE-GUIDE.md`, `demo/setup/@INDEX.md`, `demo/setup/obsidian-workstation-guide.md`
+- Curated guides include `demo/SHOWCASE-GUIDE.md` and `demo/setup/obsidian-workstation-guide.md`. Keep navigation text worth retaining in ordinary notes.
 - Other demo attachments outside the example inventory, `demo/@config/`, `demo/@raw/` and `demo/@local/config.company-demo.yaml`
+
+### Generated local views
+
+Rebuild managed `@INDEX.md` pages and the generated `Home.md` from visible notes. For the assembled demo, run `python -B demo/setup/tools/xpkm/xpkm.py --vault demo navigation --apply`. Repeat without `--apply` and check that no changes remain. Never hand-edit generated index content, including `@example/@INDEX.md`. Keep personal `@example/custom/` outside the official example inventory.
 
 ### Excluded from Git (`.gitignore`)
 

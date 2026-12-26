@@ -202,10 +202,10 @@ def build_parser() -> _CliArgumentParser:
     p_doctor = sub.add_parser("doctor", parents=[sub_common], help="Check vault, DB, privacy, and configured models")
     p_doctor.add_argument("--offline", action="store_true", help="Check local state without contacting model endpoints")
 
-    p_dirs = sub.add_parser("directories", parents=[sub_common], help="Preview missing @INDEX.md files and direct links")
+    p_dirs = sub.add_parser("directories", parents=[sub_common], help="Preview locally generated @INDEX.md files")
     dirs_mode = p_dirs.add_mutually_exclusive_group()
     dirs_mode.add_argument("--dry-run", action="store_true", help="Preview only (default)")
-    dirs_mode.add_argument("--apply", action="store_true", help="Add missing entries, preserving existing text")
+    dirs_mode.add_argument("--apply", action="store_true", help="Rebuild @INDEX.md from direct links, backing up custom text first")
 
     nav = sub.add_parser("navigation", parents=[sub_common], help="Reconcile local @INDEX.md pages and the generated Home.md")
     nav_mode = nav.add_mutually_exclusive_group()

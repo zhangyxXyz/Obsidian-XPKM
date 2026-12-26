@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import socket
 import stat
 import tempfile
@@ -166,9 +167,12 @@ def normalize_blocked_prefixes(blocked_paths: object) -> list[str]:
 
 
 def compute_blocked_paths_hash(blocked_prefixes: Sequence[str]) -> str:
-    """Deterministic SHA-256 hash over canonical lowercased blocked prefixes."""
+    """Invalidate old restricted snapshots when the projection policy changes."""
     canonical = sorted({p.strip().replace("\\", "/").strip("/").lower() for p in blocked_prefixes if p.strip()})
     payload = json.dumps(canonical, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    # A previous engine could have indexed sync history even in a vault with
+    # no user-defined blocks. Re-project once on upgrade, reusing safe chunks.
+    payload = b"references-sync-v1\n" + payload
     return hashlib.sha256(payload).hexdigest()
 
 
@@ -179,8 +183,23 @@ def _matches_any_prefix_ci(rel_low: str, prefixes_low: Sequence[str]) -> bool:
     return False
 
 
+def content_blocked_prefixes(blocked_prefixes: Sequence[str]) -> Sequence[str]:
+    """Old backups, logs and databases may predate a policy. Never expose them as notes."""
+    return (*blocked_prefixes, "@local", "_local") if blocked_prefixes else ()
+
+
+_SYNC_ARTIFACT = re.compile(
+    r"(?:^|/)(?:\.stversions|\.stfolder|(?:\.syncthing\.|~syncthing~)[^/]*\.tmp|[^/]*\.~#\d+)(?=/|$)",
+    re.IGNORECASE,
+)
+
+
 def is_rel_path_blocked(rel_path: str, blocked_prefixes: Sequence[str]) -> bool:
-    """Case-insensitive logical prefix check covering `<blocked>/...`, `@raw/<blocked>/...`, and `@raw/{clips,files,legacy}/<blocked>/...`."""
+    """Protect a logical path and its mirrored raw sources and note attachments."""
+    # Historical and temporary copies are never notes. Apply at every depth
+    # and before checking whether this device has configured personal exclusions.
+    if _SYNC_ARTIFACT.search(rel_path.replace("\\", "/")):
+        return True
     if not blocked_prefixes:
         return False
     prefixes_low = [p.strip().replace("\\", "/").strip("/").lower() for p in blocked_prefixes if p.strip()]
@@ -195,6 +214,9 @@ def is_rel_path_blocked(rel_path: str, blocked_prefixes: Sequence[str]) -> bool:
     rel_low = norm.lower()
     if _matches_any_prefix_ci(rel_low, prefixes_low):
         return True
+    if rel_low.startswith("@attachments/"):
+        mirror = rel_low[len("@attachments/"):]
+        return _matches_any_prefix_ci(mirror, [p.removesuffix(".md") for p in prefixes_low])
     if rel_low.startswith("@raw/"):
         after_raw = rel_low[5:]
         if _matches_any_prefix_ci(after_raw, prefixes_low):
@@ -399,6 +421,7 @@ def walk_vault_files(
       AND every yielded directory/file to ALSO reside strictly inside `only_subtree` under `vault_root`!
     - Prunes `blocked_paths` (logical + realpath) and `exclude_dirs` before descending.
     """
+    blocked_prefixes = content_blocked_prefixes(blocked_prefixes)
     root_real = clean_realpath(vault_root)
     visited_real_dirs: set[str] = set()
 

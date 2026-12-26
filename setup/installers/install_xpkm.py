@@ -32,7 +32,6 @@ if not TOOLS:
 sys.path.insert(0, str(TOOLS))
 
 from xpkm_core.config import DEFAULT_CONFIG, load_xpkm_context
-from xpkm_core.directory import ensure_example_entry
 from xpkm_core.example_links import check_example_links
 from xpkm_core.example_paths import example_manifest, example_sources, parse_example_manifest
 from xpkm_core.model_profile import apply_model_profile, load_model_profile
@@ -471,7 +470,9 @@ def select_examples(plan: Plan, args) -> bool:
 def vault_examples(manifest: Path, blocked) -> tuple[dict[str, bytes], bytes]:
     """Read only verified public files from another vault, never scan personal folders."""
     raw = manifest.read_bytes()
-    files = parse_example_manifest(raw)
+    files = parse_example_manifest(raw, allow_legacy=True)
+    if any(rel.startswith("@attachments/") for rel in files):
+        raise ValueError("Legacy example assets. Install from a current checkout or demo.")
     state = checked(ROOT, ROOT / "@local/backups/install-state.json", blocked)
     if state.is_file():
         hashes = json.loads(state.read_bytes())
@@ -479,36 +480,16 @@ def vault_examples(manifest: Path, blocked) -> tuple[dict[str, bytes], bytes]:
             raise ValueError("Modified setup/examples.json. Run from a clean demo or source checkout.")
     sources = {}
     for rel, expected in files.items():
+        if rel == "@example/@INDEX.md":
+            continue  # An older inventory may still include a device-local index.
         path = checked(ROOT, ROOT / rel, blocked)
         data = path.read_bytes() if path.is_file() else None
-        if rel == "@example/@INDEX.md" and (not path.exists() or
-                (data and re.search(rb"(?m)^xpkm-local: true\r?$", data[:180]))):
-            # The receiving vault will generate its own page. Reserve the name
-            # for link validation only. Do not export machine-local text.
-            sources[rel] = b""
-            continue
         if data is None or digest(data) != expected:
             raise ValueError(f"Missing or modified example source: {rel}. Run from a clean demo or source checkout.")
         sources[rel] = data
-    return sources, raw
-
-
-def link_examples(plan: Plan):
-    # Fresh and synced vaults without a root index are handled by navigation.
-    if not is_vault(plan.vault):
-        return
-    paths = [plan.target(plan.vault / name) for name in ("@INDEX.md", "INDEX.md")]
-    indexes = [path for path in paths if path.exists()]
-    if not indexes:
-        return
-    if len(indexes) != 1:
-        print("  KEEP both @INDEX.md and INDEX.md. Choose a single root index before adding the example link.")
-        return
-    path = indexes[0]
-    text = path.read_bytes().decode("utf-8")
-    updated = ensure_example_entry(text)
-    if updated != text:
-        plan.add(path, updated.encode("utf-8"), kind="merged")
+    inventory = example_manifest(sources)
+    parse_example_manifest(inventory)
+    return sources, inventory
 
 
 def install_examples(plan: Plan, args, source_policy):
@@ -537,18 +518,13 @@ def install_examples(plan: Plan, args, source_policy):
                     raise ValueError(message)
                 print(f"  SKIP {message}")
                 return
-            if plan.target(vault / "@example/@INDEX.md").is_file():
-                link_examples(plan)
             return
         sources, inventory_bytes = vault_examples(inventory, source_policy)
     check_example_links(sources)
     print("[XPKM] @example: back up official notes before updating. Assets go in @example/@attachments/. "
           "Preserve @example/custom/ and existing vault attachments.")
+    plan.hashes.pop(str(vault / "@example/@INDEX.md"), None)
     for rel, data in sources.items():
-        if rel == "@example/@INDEX.md":
-            existing = plan.target(vault / rel)
-            if not data or (existing.is_file() and re.search(rb"(?m)^xpkm-local: true\r?$", existing.read_bytes()[:180])):
-                continue
         kind = "example-asset" if rel.startswith("@example/@attachments/") else "example"
         if kind == "example-asset":
             # Release the former location from kit ownership. Do not inspect,
@@ -556,7 +532,6 @@ def install_examples(plan: Plan, args, source_policy):
             plan.hashes.pop(str(vault / rel.removeprefix("@example/")), None)
         plan.add(vault / rel, data, kind=kind)
     plan.add(manifest, inventory_bytes, kind="example")
-    link_examples(plan)
 
 
 def distribute(plan: Plan, args):

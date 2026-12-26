@@ -1,16 +1,14 @@
 ---
-cssclasses:
-  - moc-index
-  - noyaml
+cssclasses: [noyaml]
 view-mode: preview
 banner: "@example/@attachments/banners/glowing-blue-cyber-microchip.jpg"
 banner_style: gradient
 banner_icon: ✨
 ---
 
-# @example · 排版与交互示例
+# 00 · 如何使用排版与交互示例
 
-[返回知识库总目录](../@INDEX.md) · 在阅读视图查看效果。用 `Ctrl + E`（macOS 用 `⌘ + E`）切换编辑视图查看写法。
+[返回示例目录](@INDEX.md) · 在阅读视图查看效果。用 `Ctrl + E`（macOS 用 `⌘ + E`）切换编辑视图查看写法。
 
 ## 七个示例
 
@@ -41,4 +39,4 @@ banner_icon: ✨
 
 官方配图都在 `@example/@attachments/`，分为横幅 `banners/`、示意图 `showcase/` 和可编辑流程图 `drawio/`。示例随安装包更新。
 
-想保留练习或改版，请把笔记副本放在 `@example/custom/`。可以用 `@example/custom/@INDEX.md` 整理入口。把本页同级的笔记复制到 `custom/` 后，正文中的 `./@attachments/` 要改为 `../@attachments/`。想改动原图时，把图也复制到个人目录，再将引用改成副本路径。
+想保留练习或改版，请把笔记副本放在 `@example/custom/`。把本页同级的笔记复制到 `custom/` 后，正文中的 `./@attachments/` 要改为 `../@attachments/`。想改动原图时，把图也复制到个人目录，再将引用改成副本路径。示例目录由本机生成，只列出官方示例，安装和刷新不会覆盖个人练习。

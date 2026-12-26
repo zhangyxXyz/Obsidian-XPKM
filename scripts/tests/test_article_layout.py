@@ -43,9 +43,12 @@ class TestArticleLayout(unittest.TestCase):
         # Resolve from the vault, including on machines with a user-level Skill copy.
         paths = set(re.findall(r"@example/([^`\"\s]+\.md)", self.guide))
         self.assertIn("@INDEX.md", paths)
-        self.assertEqual(paths, {p.name for p in KIT.glob("*.md")})
+        self.assertFalse((KIT / "@INDEX.md").exists())
+        self.assertIn("00-guide.md", paths)
+        self.assertEqual(paths - {"@INDEX.md"}, {p.name for p in KIT.glob("*.md")})
+        generated = text(ROOT / "demo/@example/@INDEX.md")
         for path in paths - {"@INDEX.md"}:
-            self.assertIn(f"]({path})", text(KIT / "@INDEX.md"))
+            self.assertIn(f"]({path})", generated)
 
     def test_non_native_callouts_have_examples_and_css(self):
         samples = set(re.findall(r"^> " + CALLOUT, self.kit, flags=re.M))

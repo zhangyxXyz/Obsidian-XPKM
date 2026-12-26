@@ -54,36 +54,33 @@ infra/home-lab/devices/@INDEX.md
 infra/home-lab/devices/nas-gateway.md
 ```
 
-根、Brain、Domain、Topic 各自维护 `@INDEX.md`。每页只列直属子目录的索引和本级单页。中文标题不带计数，普通 Markdown 列表默认展开，保留原有导读、链接文字和说明。
+XPKM 在每台设备上根据可见的笔记生成 `@INDEX.md`。根标题为“知识库目录”，其他标题沿用目录原名。列表先列直属子目录，再列本级文档。子目录显示文件夹名，文档优先取正文 H1，缺失时用文件名。根目录的 `Home.md` 入口显示为“全库汇总”。
 
-`infra/home-lab/@INDEX.md` 是[领域索引](../setup/skills/xpkm/templates/domain-index.md)，链接设备专题入口和本级的独立文档。
-
-```markdown
-## 子目录
-
-- [核心设备](devices/@INDEX.md) — 设备职责与启动顺序。
-
-## 本级文档
-
-- [网络访问](network-access-matrix.md) — 查询服务入口。
-```
-
-`infra/home-lab/devices/@INDEX.md` 是[专题索引](../setup/skills/xpkm/templates/topic-index.md)，列出本级设备档案。
+以 `infra/home-lab/@INDEX.md` 为例，忽略固定属性后，[领域索引](../setup/skills/xpkm/templates/domain-index.md)的部分内容如下。
 
 ```markdown
-## 核心设备与启动顺序
+# home-lab
 
-- [存储网关](nas-gateway.md)
-- [计算宿主机](nsc-compute.md)
+- [devices](devices/@INDEX.md)
+- [实验室网络访问链路与现网转发表](network-access-matrix.md)
 ```
 
-日记也逐级导航。`work/diary/@INDEX.md` 链接 `2025-04/@INDEX.md`。该月索引按日期倒序列出 `2025-04-05.md` 等当月日记。
+进入 `devices/@INDEX.md` 后，[专题索引](../setup/skills/xpkm/templates/topic-index.md)才会列出本级设备档案。
 
-单击文件夹展开或折叠，双击文件夹名打开本级 `@INDEX.md`，缺失时即时生成。XPKM Suite 的 M8 默认开启「自动维护 @INDEX.md」（`autoMaintainIndexes`）。新建、移动、重命名或删除笔记时，插件会更新受影响的目录。已有库可在命令面板执行「刷新知识库目录 @INDEX.md」（`xpkm-suite:refresh-indexes`）补齐入口。手动新建目录页可插入[空白模板](../setup/templates/folder-index.md)，将标题改为目录中文名。
+```markdown
+# devices
 
-命令行维护时，先用 `directories` 预览，再用 `directories --apply` 自下而上补齐缺失的目录页与直属链接。已有标题、说明、顺序和旧链接都会保留。遇到旧索引命名歧义或索引同步冲突，命令会跳过并报告。维护遵守 `blocked_paths`，跳过系统目录，在 `setup/` 和 `meta/` 仅收录本级指南。XPKM Skill 可以协助整理中文名称和阅读顺序。另行执行 `index --incremental` 刷新本机检索库，或用 `index --no-embed` 仅构建全文与链接索引。
+- [NAS-Gateway · 存储与文件同步虚拟机](nas-gateway.md)
+- [NSC-Compute · KVM 物理计算与虚拟化宿主机](nsc-compute.md)
+```
 
-旧同名页或上级专题分组中的导航链接应迁入相应目录的索引。旧 Hub 独有的对比、决策与结论保留在可检索的普通知识页中，并链接相关正文。引擎读取各级精确大写的 `@INDEX.md` 来定位笔记、检查链接和处理重命名。目录页不参与正文切块，也不作为答复依据。
+日记按日期倒序。`work/diary/@INDEX.md` 中的 `- [2025-04](2025-04/@INDEX.md)` 进入月索引，再从那里打开当月某一天的日记。
+
+单击文件夹展开或折叠，双击文件夹名打开或生成本级 `@INDEX.md`。XPKM Suite 的 M8 默认开启 `autoMaintainIndexes`，自动更新受影响的目录。命令面板的「刷新知识库目录 @INDEX.md」可重建全部可见索引。
+
+`directories` 预演本机目录变更，`directories --apply` 写入。`navigation --apply` 同时刷新自动总览，保留自定义主页。命令遵守 `blocked_paths`，遇旧命名歧义或同步冲突时先核对告警。全文和向量索引另用 `index --incremental` 更新，离线建库可加 `--no-embed`。
+
+首次替换旧手写索引前会备份。导读、使用顺序和旧 Hub 中独有的决策写进普通笔记。索引只用于定位、检查链接和改名，刷新时会去掉手工说明、横幅和自定义排序。
 
 `lint --strict --check` 检查本级正文收录（`unindexed-page`）和父目录到直属子目录索引的链接（`unlinked-index`），含日记月份。执行 `rename --from-topic infra/home-lab/devices --to-topic infra/home-lab/nodes` 可预览专题目录连同索引的移动。若只移动旧综述页并保留同名文件夹，使用 `rename old.md new.md --page-only`。
 
@@ -97,7 +94,7 @@ infra/home-lab/devices/nas-gateway.md
 | `tags` | 用跨目录标签精确筛选。 |
 | `source`、`created`、`updated`、`review_after` | 记录来源和时间。分块上下文包含 `updated`，可选的 `review_after` 用于到期复查提醒。 |
 
-导航页使用 `cssclasses: [moc-index, noyaml]`、`view-mode: preview` 和 `tags: [moc]`。XPKM Suite 根据视图设置默认以阅读模式打开这些页面。
+目录由代码写入固定属性 `cssclasses: [moc-index, noyaml]`、`view-mode: preview`、`xpkm-local: true` 和 `tags: [moc]`。XPKM Suite 默认以阅读模式打开目录页，卡片样式由主题提供。
 
 ---
 
@@ -181,5 +178,5 @@ python engine/xpkm/xpkm.py --vault demo read infra/home-lab/devices/nas-gateway.
 ```
 
 1. **查看目录链。** 已收录的设备页，其 `hits[].index_path` 从 `@INDEX.md` 经 `infra/@INDEX.md`、`infra/home-lab/@INDEX.md` 到 `infra/home-lab/devices/@INDEX.md`。空数组表示未找到完整目录链，笔记仍可命中。直接查 Markdown 时，`navigation.strategy` 会显示 `tree`、`tree+grep` 或 `grep`。
-2. **核实原文。** `navigation.candidates` 仅提供来自目录标题、链接文字和说明的候选线索。仅目录文字匹配不会产生正文命中。使用 `page_id`、`start_line` 和 `end_line` 回读原文，核对状态和日期。关键词也可能命中元数据或文件路径。
+2. **核实原文。** `navigation.candidates` 仅提供来自目录名和链接文字的候选线索。仅目录文字匹配不会产生正文命中。使用 `page_id`、`start_line` 和 `end_line` 回读原文，核对状态和日期。关键词也可能命中元数据或文件路径。
 3. **说明不确定性。** 遇到 `low_confidence: true`，先检查候选页或收窄问题。若仍缺少依据，说明缺口。直接检索 Markdown 时，`neighbors_1hop` 和 `related_pages` 返回空数组，查看显式链接可用 `read --neighbors`。

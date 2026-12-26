@@ -21,22 +21,22 @@
    - 跨篇共享图片可放在 `@attachments/shared/`，需要一起隔离的同域资料放在 `@attachments/{brain}/shared/`。不要把受限内容自动搬入共享目录。横幅保留 `@attachments/banners/`。官方示例配图只用 `@example/@attachments/`，个人示例的插图放在 `@example/custom/@attachments/`。
    - `@logs/log.md`（重大结构与决策审计日志）
    - `@config/`（随库同步的共享配置与公共非敏感同义词）
-   - **`@local/`（唯一本机独占排除目录：`wiki.db`、`@local/config.yaml`、`@local/aliases.yaml`、`.machine-id`、`.index.lock`、`backups/`、`obsidian-state.json`）**
+   - `@local/` 保存本机数据库、覆盖配置、别名、设备标识、锁、备份与编辑器状态。连同各级 `@INDEX.md` 和根 `Home.md` 排除同步。
 
 ### 逐级导航示例
 
 | 本级索引 | 本页普通 Markdown 列表中的条目 |
 | --- | --- |
-| `@INDEX.md` | `- [学习](study/@INDEX.md)` |
-| `study/@INDEX.md` | `- [计算机图形学](graphics/@INDEX.md)` |
-| `study/graphics/@INDEX.md` | `- [光照模型](shading/@INDEX.md)` 与 `- [渲染概览](overview.md)` |
+| `@INDEX.md` | `- [study](study/@INDEX.md)` |
+| `study/@INDEX.md` | `- [graphics](graphics/@INDEX.md)` |
+| `study/graphics/@INDEX.md` | `- [shading](shading/@INDEX.md)` 与 `- [渲染概览](overview.md)` |
 | `study/graphics/shading/@INDEX.md` | `- [材质基础](materials.md)` |
-| `work/diary/@INDEX.md` | `- [2025 年 4 月](2025-04/@INDEX.md)` |
+| `work/diary/@INDEX.md` | `- [2025-04](2025-04/@INDEX.md)` |
 | `work/diary/2025-04/@INDEX.md` | `- [2025-04-05](2025-04-05.md)`，按日期倒序 |
 
-导航页参照[含子目录的模板](../templates/domain-index.md)或[仅有文档的模板](../templates/topic-index.md)。替换示例标题、说明及链接，删去空栏目。使用不带计数的中文标题和默认展开的普通列表，保留原有别名、顺序、段落和链接后的说明。重要结论及来源另存正式知识页。
+目录由代码生成。固定属性后只有一个 H1 和普通链接列表。根标题为“知识库目录”，其余标题为目录原名。先列直属子目录，再列同级文档。文档取正文 H1，缺失时使用文件名。根目录中的 `Home.md` 显示为“全库汇总”。参见[含子目录的示例](../templates/domain-index.md)和[仅有文档的示例](../templates/topic-index.md)。
 
-M8 的 `autoMaintainIndexes` 默认开启。单击文件夹展开或折叠，双击文件夹名打开本级 `@INDEX.md`，缺失时即时生成。插件离线或未涵盖本次改动时，先用 `xpkm directories --json` 预演，按[导航维护流程](../workflows/maintain.md)补齐。本级索引的 H1、上级条目名和说明应互相对应。比如 `study/graphics/shading/` 下已经确认收录材质和反射模型，可以用“材质与光照模型”作为中文标题和入口名，保留真实英文术语和现有说明。遵守隐私及系统目录排除规则，勿将 `@local/`、`@raw/`、模板和工具目录纳入知识导航。
+M8 的 `autoMaintainIndexes` 默认开启。单击文件夹展开或折叠，双击文件夹名打开本级 `@INDEX.md`，缺失时即时生成。插件离线时按[导航维护流程](../workflows/maintain.md)重建。导读、摘要、别名和阅读顺序写进普通笔记。仅处理可见知识目录，跳过 `@local/`、`@raw/`、模板和工具目录。
 
 ## 二、命名与标准相对链接
 
@@ -62,7 +62,7 @@ status: current           # 可选（缺省默认 current）：current | draft |
 created: 2026-12-23       # 按需保留
 tags: [inference, llm]    # 跨目录筛选
 source: []                # 原始出处或核验依据
-aliases: [本地推理]        # 按需（私人敏感别名放 @local/aliases.yaml）
+aliases: [本地推理]        # 按需，仅写入该页可见范围允许的词
 review_after: 2027-06-23  # 按需：时效性强的内容设复查提醒日
 ---
 ```

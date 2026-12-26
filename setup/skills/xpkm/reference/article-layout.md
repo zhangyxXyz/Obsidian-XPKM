@@ -70,6 +70,7 @@ flowchart TD
 
 安装了官方示例时，用 `xpkm read "@example/@INDEX.md" --json` 按需查一页并核对语法。示例为可选包，正式笔记独立保存正文和插图。缺少主题、插件或示例时，选用原生提示框、普通表格和列表。
 
+- `@example/00-guide.md` 查示例用法和练习说明。
 - `@example/01-callouts-and-outlines.md` 查资料卡、看板、便签和图集。
 - `@example/02-media-images-and-codeview.md` 查图片对齐、媒体预览和代码文件。
 - `@example/03-typography-highlights-and-tables.md` 查高亮、代码和表格。

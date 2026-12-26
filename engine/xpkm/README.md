@@ -57,6 +57,10 @@ python engine/xpkm/xpkm.py --vault demo read "setup/usage.md" --neighbors --json
 
 If the effective `blocked_paths` list has any entries, XPKM skips all native CLI discovery and calls for the entire vault. Otherwise XPKM looks for `obsidian` on the system `PATH`. It merges native backlinks and outgoing links only when the desktop app is running and the open vault matches both the registered ID and path. The response sets `obsidian_links: true` when native links participate. Local results remain available.
 
+Blocking a note directory also covers the matching tree in `@attachments/` and mirrored raw sources. For a single `topic/article.md` the attachment directory is `@attachments/topic/article/`. Place unrelated shared assets outside the restricted tree. The CLI refuses to treat `@local/` or `_local/` backups as notes on a restricted device. Sync history, marker directories (`.stversions/`, `.stfolder/`) and temporary copies such as `note.md.~#0` are excluded even without personal restrictions.
+
+After changing the policy, run `navigation --apply` and `index --incremental` locally. The index rechecks visible pages and reuses embeddings only for unchanged projected chunks. `lint --strict --check` reports `blocked-reference` with the visible page and line, omitting the destination. Move or remove links across the boundary, including images, wiki embeds and YAML paths. Reads and search results omit affected lines without editing the file. Text copied into a visible note can still disclose information, so review its content as well.
+
 `doctor` reports discovery status. Normal `query` and `query --mode tree` work independently of Obsidian CLI. For registration details, see `setup/obsidian-cli.md` in the installed vault and the [official Obsidian CLI instructions](https://obsidian.md/help/cli).
 
 ## Clip an article verified in a browser
@@ -71,11 +75,11 @@ Remove `--dry-run` to save the clip under `@raw/clips/`. With a local Markdown i
 
 ## Quick Usage
 
-Run `python engine/xpkm/xpkm.py --vault my-vault init` to create a vault. Running `init` again preserves existing pages by default. XPKM Suite opens `view-mode: preview` in Reading view.
+Run `python engine/xpkm/xpkm.py --vault my-vault init` to create a vault. Running `init` again preserves existing articles by default and refreshes visible local navigation. XPKM Suite opens `view-mode: preview` in Reading view.
 
-Each knowledge folder has its own `@INDEX.md`, from the root through Brain, [Domain](../../setup/skills/xpkm/templates/domain-index.md) and [Topic](../../setup/skills/xpkm/templates/topic-index.md), including diary months. List only immediate child indexes and notes in that folder. Use Chinese headings and ordinary expanded Markdown lists. M8 maintains links by default. Click to expand or collapse a folder and double-click its name to open the index.
+The root, Brains, [Domains](../../setup/skills/xpkm/templates/domain-index.md), [Topics](../../setup/skills/xpkm/templates/topic-index.md) and diary months each have a locally generated `@INDEX.md`. Its heading is the folder name or `知识库目录` at the root. Plain Markdown links list immediate subfolders first, then local articles by their first visible H1, falling back to the file stem. Diary entries follow descending path order. M8 refreshes these lists automatically. Click a folder to expand or collapse it and double-click its name to open the index.
 
-Outside Obsidian, preview missing entries with `directories`. Run `directories --apply` to add missing indexes and direct links. It preserves existing labels, descriptions and stale links. Review warnings and run `lint --strict --check` before repairing broken links. The XPKM skill can refine titles, descriptions and reading order.
+Preview with `directories`. Run `directories --apply` to rebuild visible indexes or `navigation --apply` to also refresh the generated `Home.md`. Both work offline and honor local `blocked_paths`. Legacy handwritten indexes are backed up under `@local/backups/navigation/` before replacement. Keep reading guides, summaries and curated sequences in regular notes. Resolve any conflicting copies or unfinished edits flagged in the warnings. Strict lint reports missing, stale or customized indexes as `index-drift`.
 
 Strict vaults use `brain/domain/[topic]/slug.md`. Preview a Topic move including its index with `rename --from-topic infra/home-lab/devices --to-topic infra/home-lab/nodes`. Back up legacy overviews before moving them separately with `rename old.md new.md --page-only`. Preserve their original knowledge in searchable notes and keep navigation in each folder's index.
 

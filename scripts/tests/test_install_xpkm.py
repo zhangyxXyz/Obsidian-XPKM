@@ -190,6 +190,9 @@ class InstallerTest(unittest.TestCase):
         expected = {f.relative_to(EXAMPLES).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest()
                     for f in EXAMPLES.rglob("*") if f.is_file() and not f.name.startswith(".")}
         self.assertIn(MEDIA_EXAMPLE, expected)
+        self.assertNotIn("@example/@INDEX.md", inventory["files"])
+        self.assertIn("@example/00-guide.md", expected)
+        self.assertIn(b"xpkm-local: true", (self.vault / "@example/@INDEX.md").read_bytes())
         self.assertIn("@example/07-drawio.md", expected)
         self.assertIn(EXAMPLE_COVER, expected)
         self.assertEqual(inventory["files"], expected)
@@ -289,9 +292,10 @@ class InstallerTest(unittest.TestCase):
         self.install("--skip-user", "--non-interactive")
         self.assertEqual(note.read_bytes(), public)
         self.install("--skip-user", "--with-examples", "--overwrite")
-        # Local navigation appends missing links while preserving the exact
-        # custom title, CRLF formatting, existing label and description.
-        self.assertTrue(root.read_bytes().startswith(custom_index))
+        self.assertNotIn(b"my description", root.read_bytes())
+        self.assertIn(b"xpkm-local: true", root.read_bytes())
+        backups = (self.vault / "@local/backups/navigation").glob("*.bak")
+        self.assertIn(custom_index, [file.read_bytes() for file in backups])
         self.assertEqual(root.read_bytes().count(b"(@example/@INDEX.md)"), 1)
         self.assertIn(b"(setup/@INDEX.md)", root.read_bytes())
         self.assertEqual(private.read_bytes(), b"personal")
@@ -450,7 +454,8 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("[XPKM] 0 file change(s)", self.install())
         for path in personal:
             if path == setup / "@INDEX.md":
-                self.assertTrue(path.read_bytes().startswith(b"private or legacy content\n"))
+                self.assertNotIn(b"private or legacy content", path.read_bytes())
+                self.assertIn(b"xpkm-local: true", path.read_bytes())
                 self.assertIn(b"(knowledge-architecture.md)", path.read_bytes())
                 backups = (self.vault / "@local/backups/navigation").glob("*.bak")
                 self.assertIn(b"private or legacy content", [entry.read_bytes() for entry in backups])

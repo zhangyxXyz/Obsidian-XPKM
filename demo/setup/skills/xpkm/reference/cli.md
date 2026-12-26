@@ -14,12 +14,12 @@ python -B setup/tools/xpkm/xpkm.py --vault . status --json
 | `query` | 自动选择检索方式。仅依赖本地 Markdown 时指定 `--mode tree`。支持 `--brain`、`--domain`、`--type`、`--status`、`--tag`、`--top-k` |
 | `read` | 按库内相对路径取原文，可用 `--lines 10-40` 限定行段。按需用 `--neighbors` 查链接 |
 | `clip` | 用 `--dry-run` 预演静态网页或本地文件剪藏。已登录的动态页可[从浏览器正文保留来源](#从浏览器正文保留来源)。追溯原文用 `query --raw-only` 和 `read --raw` |
-| `directories` | 默认预演缺失的 `@INDEX.md` 和直属链接。核对 `changed`、`created`、`warnings` 后用 `--apply` 补齐 |
+| `directories` | 默认预演按当前可见文件重建各级 `@INDEX.md`。核对 `changed`、`created`、`would_backup` 和 `warnings` 后用 `--apply` 写入 |
 | `navigation` | 预演本机逐级目录和总览，核对 `changed`、`would_backup`、`warnings`，用 `--apply` 重建。自定义主页保留，旧页备份在 `@local/backups/navigation/` |
 | `index` | 构建或刷新本机检索库。日常用 `--incremental`，不请求向量时加 `--no-embed` |
 | `status` | 查看 `disk_pages`、`db_exists`、`index.snapshot_trusted`、`index.pending_vectors` 和锁状态 |
 | `doctor` | 检查配置、索引、隐私、模型连接和 Obsidian CLI 发现情况。用 `--offline` 跳过模型和桌面端探测 |
-| `lint` | `--strict --check` 检查断链、目录层级、漏收录页与其他问题。退出码为 0 时仍需检查告警 |
+| `lint` | `--strict --check` 检查断链、目录范围、索引与当前结构的差异及漏收录页。退出码为 0 时仍需检查告警 |
 | `fix` | `--dry-run` 预演机械格式修复，`--apply` 应用。保留原换行和代码块 |
 | `rename` | 单页用源和目标路径。专题用 `--from-topic` 与 `--to-topic`，整域用 `--from-domain` 与 `--to-domain`。先预演再核对链接和备份 |
 | `migrate` | 用 `--source` 与 `--to` 预演旧库迁移。选择独立副本目录，确认后才 `--apply` |

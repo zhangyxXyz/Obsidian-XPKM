@@ -1,6 +1,7 @@
 import type { TFile } from "obsidian";
 import type { XpkmSuiteHost } from "../context.ts";
 import { encodeMarkdownUrlPath, stripHeadingMarkdown } from "../utils/markdown.ts";
+import { canonicalizeRelativeVaultPath } from "./local-config.ts";
 
 const HEADER = "# Home · XPKM 知识库总览";
 const GENERATED = "> 本机自动生成的知识库总览。编辑笔记后自动更新，也可运行 `xpkm navigation --apply` 刷新。";
@@ -20,6 +21,29 @@ export function needsHomeBackup(raw: string): boolean {
     !/^(?:- \*\*(?:收录正式页|根目录入口)\*\*：|## .+（\d+(?:，另含单日日记 .+)?）$|\|.*\|$)/.test(line));
 }
 
+const parent = (p: string) => p.slice(0, Math.max(0, p.lastIndexOf("/")));
+
+export function restrictedHeadingLink(h: XpkmSuiteHost, path: string, heading: string): boolean {
+  if (!h.cfg.getState().blockedPaths.length) return false;
+  for (const hit of heading.matchAll(/\]\(\s*<?([^)>\n]+)|\[\[([^|\]\n]+)/g)) {
+    const href = (hit[1] ?? hit[2]).split(/[?#]/, 1)[0].trim();
+    if (!href || /^(?:[a-z]+:|\/\/)/i.test(href)) continue;
+    let decoded: string;
+    try { decoded = decodeURIComponent(href).replace(/\\/g, "/"); }
+    catch { return true; }
+    for (const start of ["", parent(path)]) {
+      const parts = start ? start.split("/") : [];
+      for (const seg of decoded.split("/")) {
+        if (seg === "..") parts.pop();
+        else if (seg && seg !== ".") parts.push(seg);
+      }
+      const p = parts.join("/");
+      if (p && (h.blk(p) || h.blk(p + ".md") || /^[@_]local\//i.test(p))) return true;
+    }
+  }
+  return false;
+}
+
 function clean(value: unknown): string {
   return typeof value === "string"
     ? value.replace(/<!--[\s\S]*?-->|%%[\s\S]*?%%/g, "").replace(/[\r\n]+/g, " ").trim()
@@ -32,7 +56,10 @@ const count = (n: number) => "`" + n + "`";
 // Do not let an alias of a derived file redirect an automatic write through
 // a symlinked directory or modify an unrelated hard-linked document.
 export function safeNavigationTarget(h: XpkmSuiteHost, path: string): boolean {
-  if (h.blk(path)) return false;
+  return !h.blk(path) && regularTarget(h, path);
+}
+
+function regularTarget(h: XpkmSuiteHost, path: string): boolean {
   const adapter = h.app.vault.adapter as {getBasePath?: () => string};
   if (!adapter?.getBasePath) return true;
   try {
@@ -67,14 +94,15 @@ export function renderLocalHome(h: XpkmSuiteHost, files: TFile[]): string {
       data.diaries++;
       continue;
     }
-    const heading = cache?.headings?.find(x => x.level === 1) ?? cache?.headings?.[0];
+    const headings = cache?.headings?.filter(x => !restrictedHeadingLink(h, f.path, x.heading ?? ""));
+    const heading = headings?.find(x => x.level === 1) ?? headings?.[0];
     const name = clean(fm?.title) || stripHeadingMarkdown(heading?.heading ?? "") || f.name.slice(0, -3);
-    const plain = h.ref(name) ? f.name.slice(0, -3) : name;
+    const plain = h.ref(name) || restrictedHeadingLink(h, f.path, name) ? f.name.slice(0, -3) : name;
     const title = cell(plain.replace(/([\\\[\]])/g, "\\$1"));
     const summary = clean(fm?.summary);
     const updated = clean(fm?.updated).slice(0, 10);
     data.rows.push("| [" + title + "](" + encodeMarkdownUrlPath(f.path) + ") | " +
-      cell(summary && !h.ref(summary) ? summary : plain) + " | " +
+      cell(summary && !h.ref(summary) && !restrictedHeadingLink(h, f.path, summary) ? summary : plain) + " | " +
       (/^\d{4}-\d\d-\d\d$/.test(updated) ? updated : "—") + " |");
     totalNotes++;
   }
@@ -99,18 +127,21 @@ export function renderLocalHome(h: XpkmSuiteHost, files: TFile[]): string {
 
 /** Keep originals outside Syncthing. Never proceed after a failed or corrupt backup. */
 export async function saveNavigationBackup(
-  h: XpkmSuiteHost, path: string, raw: string, allowed: () => boolean, data: string,
+  h: XpkmSuiteHost, path: string, raw: string, allowed: () => boolean,
 ): Promise<void> {
   const adapter = h.app.vault.adapter;
-  const original = raw.split(/\r?\n/).filter(Boolean);
-  let i = 0;
-  for (const line of data.split(/\r?\n/)) if (line === original[i]) i++;
-  const additive = i === original.length && path !== "Home.md";
-  const input = new TextEncoder().encode(additive ? path : path + "\n" + raw);
+  const input = new TextEncoder().encode(path + "\n" + raw);
   const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", input));
   const id = [...bytes].map(x => x.toString(16).padStart(2, "0")).join("");
+  // The content guard hides all previous backups on a restricted device.
+  // Only this private writer can verify a copy of the current visible page.
+  // Never override an explicit path exclusion, link check or policy change.
   const check = (p: string) => {
-    if (!allowed() || !safeNavigationTarget(h, p)) throw new Error("Navigation backup unavailable");
+    const excluded = h.cfg.getState().blockedPaths.some(prefix => {
+      const dir = canonicalizeRelativeVaultPath(prefix)?.toLowerCase();
+      return !dir || p === dir || p.startsWith(dir + "/");
+    });
+    if (!allowed() || excluded || !regularTarget(h, p)) throw new Error("Navigation backup unavailable");
   };
   for (const dir of ["@local", "@local/backups", "@local/backups/navigation"]) {
     check(dir);
@@ -119,12 +150,12 @@ export async function saveNavigationBackup(
       await adapter.mkdir(dir);
     }
   }
-  const dest = "@local/backups/navigation/" + id + (additive ? "-first.bak" : ".bak");
+  const dest = "@local/backups/navigation/" + id + ".bak";
   check(dest);
   if (!(await adapter.exists(dest))) {
     check(dest);
     await adapter.write(dest, raw);
-  } else if (additive && await adapter.read(dest)) return;
+  }
   check(dest);
   if (await adapter.read(dest) !== raw) throw new Error("Navigation backup verification failed");
 }

@@ -29,9 +29,9 @@ python -B setup/tools/xpkm/xpkm.py --vault . query "知识库" --mode tree --top
 | 模型离线或向量待补 | 直接用 `query "问题" --mode tree` | 有 FTS5 时可先 `index --no-embed`，服务恢复后 `index --incremental` |
 | 修改 YAML 后仍连接旧服务 | 检查 `status` 中的 `models` 和本机 `@local/models.json` | [重新选择服务](model-access.md)，或用 `--model-mode config` 恢复 YAML |
 | 原生链接未出现 | 检查 `blocked_paths` 和桌面端是否打开目标库 | [核对自动发现条件](obsidian-cli.md)，保留已有隐私规则 |
-| 只有目录提示，没有正文命中 | 用 `read` 核实提示页，改用正文术语或别名再查 | 仅有目录说明不能证明正文结论 |
-| 新文能打开，目录没有 | 先运行 `directories` 预演 | 核对后 `directories --apply`，再 `lint --strict --check` |
-| 原有链接失效或有两个同名目录页 | 对照旧 `INDEX.md`、`@INDEX.md` 和同步冲突副本 | 保留各自知识与人工导读，合并、修链后再次体检 |
+| 只有目录提示，没有正文命中 | 沿目录链接用 `read` 打开笔记，改用正文术语或别名再查 | 目录名和链接文字只能用于定位 |
+| 目录缺项、标题不符或含旧说明 | 先核对实际文件和正文 H1，再运行 `directories` 预演 | 按需将旧说明存入普通笔记。执行 `directories --apply` 和 `lint --strict --check` |
+| 原有链接失效或有两个同名目录页 | 对照旧 `INDEX.md`、`@INDEX.md` 和同步冲突副本 | 将独有知识合并到普通笔记，修链并重建目录后再次体检 |
 | 找不到日记 | 核对日期、轨道和月份路径 | 使用 `--type diary` 或 `--type timeline` |
 | 权限拒绝或本机配置解析错误 | 停止访问相关范围，检查本机授权和 YAML | 保留原阻断设置，不能借另一个库或直接扫描绕过 |
 | 多台设备报数据库归属不一致 | 停止同步 `@local/`，保留本机配置和备份 | 先用 `--mode tree`，再在本机重新建索引 |

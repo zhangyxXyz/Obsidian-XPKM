@@ -14,9 +14,11 @@ from typing import Any
 from .config import XpkmContext
 from .example_links import check_example_note
 from .example_paths import parse_example_manifest
-from .parser import ParsedPage, expects_fresh_updates, parse_markdown_page, resolve_relative_link_target
+from .parser import ParsedPage, expects_fresh_updates, parse_markdown_page
+from .references import restricted_lines, restricted_link, restricted_target
 from .safety import (
     clean_realpath,
+    content_blocked_prefixes,
     exact_dir_filenames,
     is_path_within,
     is_rel_path_blocked,
@@ -43,6 +45,7 @@ _LINUX_USER_PATH_RE = re.compile(
 )
 
 ALL_LINT_RULES = (
+    "blocked-reference",
     "broken-link",
     "broken-anchor",
     "unindexed-page",
@@ -54,6 +57,7 @@ ALL_LINT_RULES = (
     "wikilink-unconverted",
     "depth-limit",
     "unlinked-index",
+    "index-drift",
     "example-manifest",
     "example-missing",
     "example-modified",
@@ -110,7 +114,8 @@ def _check_examples(ctx: XpkmContext) -> list[LintIssue]:
         return [LintIssue("example-manifest", "warn", manifest, 1,
                           "旧版示例使用库根附件。请从新版原工程或 demo 用 --with-examples 升级，保留原有附件。")]
     for rel, expected in files.items():
-        if not safe(rel):
+        # Legacy kit manifests tracked the landing page. It is now a local view.
+        if rel == "@example/@INDEX.md" or not safe(rel):
             continue
         path = root / rel
         try:
@@ -133,10 +138,6 @@ def _check_examples(ctx: XpkmContext) -> list[LintIssue]:
             issues.append(LintIssue("example-missing", "error", rel, 1,
                                     "官方示例或配图缺失或不可读。请从原工程用 --with-examples 修复。"))
             continue
-        # A synced copy may rebuild just the landing page from available
-        # examples. Continue validating its links and every other file's hash.
-        if rel == "@example/@INDEX.md" and re.search(rb"(?m)^xpkm-local: true\r?$", data[:180]):
-            continue
         if checksum.hexdigest() != expected:
             issues.append(LintIssue("example-modified", "warn", rel, 1,
                                     "与官方示例清单不一致。需要保留的改动请复制到 @example/custom/，再更新官方版。"))
@@ -147,7 +148,7 @@ def _check_examples(ctx: XpkmContext) -> list[LintIssue]:
                    and safe((base / d).as_posix())]
         for name in names:
             rel = (base / name).as_posix()
-            if not name.startswith(".") and rel not in files and safe(rel):
+            if rel != "@example/@INDEX.md" and not name.startswith(".") and rel not in files and safe(rel):
                 issues.append(LintIssue("example-location", "warn", rel, 1,
                                         "该文件不在官方清单中。个人示例请放在 @example/custom/。"))
     return issues
@@ -157,6 +158,7 @@ def _scan_conflict_artifacts(ctx: XpkmContext) -> list[LintIssue]:
     """Rule 4: `sync-conflict` — detect `*.sync-conflict*` / `.fnos*` conflict files (filtering blocked files & realpaths!) + `.machine-id` / `wiki.db` sync mismatches."""
     issues: list[LintIssue] = []
     root_real = clean_realpath(ctx.vault_root)
+    content_blocks = content_blocked_prefixes(ctx.blocked_prefixes)
 
     for dirpath, dirnames, filenames in os.walk(ctx.vault_root):
         cur_p = Path(dirpath)
@@ -165,7 +167,7 @@ def _scan_conflict_artifacts(ctx: XpkmContext) -> list[LintIssue]:
             dirnames[:] = []
             continue
         rel_dir = real_relative_posix(cur_real, root_real)
-        if rel_dir and is_vault_target_blocked(ctx.vault_root, rel_dir, ctx.blocked_prefixes):
+        if rel_dir and is_vault_target_blocked(ctx.vault_root, rel_dir, content_blocks):
             dirnames[:] = []
             continue
         kept_dirs: list[str] = []
@@ -173,7 +175,7 @@ def _scan_conflict_artifacts(ctx: XpkmContext) -> list[LintIssue]:
             d_rel = f"{rel_dir}/{d}" if rel_dir else d
             if d in (".git", "node_modules") or d_rel.casefold() == "@example/custom":
                 continue
-            if is_vault_target_blocked(ctx.vault_root, d_rel, ctx.blocked_prefixes):
+            if is_vault_target_blocked(ctx.vault_root, d_rel, content_blocks):
                 continue
             kept_dirs.append(d)
         dirnames[:] = kept_dirs
@@ -182,7 +184,7 @@ def _scan_conflict_artifacts(ctx: XpkmContext) -> list[LintIssue]:
             low = fn.lower()
             if ".sync-conflict" in low or low.startswith(".fnos") or "conflicted copy" in low:
                 f_rel = f"{rel_dir}/{fn}" if rel_dir else fn
-                if is_vault_target_blocked(ctx.vault_root, f_rel, ctx.blocked_prefixes):
+                if is_vault_target_blocked(ctx.vault_root, f_rel, content_blocks):
                     continue
                 issues.append(
                     LintIssue(
@@ -311,6 +313,16 @@ def run_lint(
     issues: list[LintIssue] = []
     issues.extend(_scan_conflict_artifacts(ctx))
     issues.extend(_check_examples(ctx))
+    if is_strict and ctx.shared_config_exists:
+        from .directory import maintain_directories
+
+        preview = maintain_directories(ctx)
+        for rel in preview["changed"]:
+            issues.append(LintIssue("index-drift", "warn", rel, 1,
+                                    "Directory differs from the local view. Preview directories and apply to rebuild."))
+        for message in preview["warnings"]:
+            rel, _, reason = message.partition(": ")
+            issues.append(LintIssue("index-drift", "warn", rel, 1, reason or "Directory could not be verified."))
 
     parsed_pages: dict[str, ParsedPage] = {}
     raw_texts: dict[str, str] = {}
@@ -369,9 +381,18 @@ def run_lint(
     for pid, page in parsed_pages.items():
         is_root_home = "/" not in pid and Path(pid).name in exclude_root
         is_index_file = Path(pid).name in index_names_exact
+        p_lines = raw_texts[pid].splitlines()
+        hidden = restricted_lines(ctx, page, p_lines)
+        for line_no in sorted(hidden):
+            issues.append(LintIssue(
+                "blocked-reference", "error", pid, line_no,
+                "Visible note references a restricted location. Remove the reference or move it to a restricted note.",
+            ))
 
         # Rule 1 & Rule 2: `broken-link` & `broken-anchor`
         for lk in page.links:
+            if lk.line_no in hidden and restricted_link(ctx, lk):
+                continue
             if lk.escapes_root:
                 issues.append(
                     LintIssue(
@@ -478,23 +499,8 @@ def run_lint(
 
         # Rule 9: `wikilink-unconverted` (check logical + realpath blocked_paths before emitting raw [[target]])
         for wl in page.wikilinks:
-            wl_tgt = wl.target.strip().replace("\\", "/")
-            if wl_tgt:
-                wl_root_rel = wl_tgt.lstrip("/")
-                if is_rel_path_blocked(wl_root_rel, ctx.blocked_prefixes) or is_vault_target_blocked(
-                    ctx.vault_root, wl_root_rel, ctx.blocked_prefixes
-                ):
-                    continue
-                dst_wl, _, wl_same, wl_dir, wl_escapes = resolve_relative_link_target(pid, wl_tgt)
-                if not wl_same and not wl_escapes and dst_wl:
-                    dst_wl_md = dst_wl if Path(dst_wl).suffix else f"{dst_wl}.md"
-                    check_wl_dir = posixpath.dirname(dst_wl) if wl_dir else dst_wl
-                    if (
-                        is_vault_target_blocked(ctx.vault_root, dst_wl, ctx.blocked_prefixes)
-                        or is_vault_target_blocked(ctx.vault_root, dst_wl_md, ctx.blocked_prefixes)
-                        or (check_wl_dir and is_vault_target_blocked(ctx.vault_root, check_wl_dir, ctx.blocked_prefixes))
-                    ):
-                        continue
+            if restricted_target(ctx, pid, wl.target):
+                continue
             issues.append(
                 LintIssue(
                     rule="wikilink-unconverted",
@@ -507,8 +513,9 @@ def run_lint(
             )
 
         # Rule 5: `hardcoded-path`
-        p_lines = raw_texts[pid].splitlines()
         for idx_l in range(page.frontmatter_end_line, len(p_lines)):
+            if idx_l + 1 in hidden:
+                continue
             ln_str = p_lines[idx_l]
             m_hp = _WIN_USER_PATH_RE.search(ln_str) or _MAC_USER_PATH_RE.search(ln_str) or _LINUX_USER_PATH_RE.search(ln_str)
             if m_hp:
@@ -578,7 +585,8 @@ def run_lint(
                 )
             )
 
-        if _FORBIDDEN_SLUG_CHARS_RE.search(stem) or not _MIXED_SLUG_RE.match(stem):
+        # A vault's distribution README is also a linked entry point in the demo.
+        if pid != "README.md" and (_FORBIDDEN_SLUG_CHARS_RE.search(stem) or not _MIXED_SLUG_RE.match(stem)):
             issues.append(
                 LintIssue(
                     rule="bad-slug",

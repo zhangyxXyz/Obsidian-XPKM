@@ -3,12 +3,11 @@ cssclasses:
   - moc-index
   - noyaml
 view-mode: preview
+xpkm-local: true
 tags:
   - moc
 ---
 
-# Work Diary · 工作轨按月单日日记目录
+# diary
 
-按月查阅单日日记。时间轴会自动汇总待办与每日总结。
-
-- [2026 年 12 月](2026-12/@INDEX.md)
+- [2026-12](2026-12/@INDEX.md)

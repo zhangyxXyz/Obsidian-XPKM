@@ -54,7 +54,7 @@ class TestTopicNavigation(unittest.TestCase):
         rules = (self.root / "meta" / "knowledge-conventions.md").read_text(encoding="utf-8")
         self.assertIn("rendering/@INDEX.md", rules)
         self.assertIn("日记月份", rules)
-        self.assertEqual(run_lint(self.ctx)["issues"], [])
+        self.assertEqual(run_lint(self.ctx)["by_rule"], {"index-drift": 3})
         for indexed in (False, True):
             if indexed:
                 WikiStore(self.ctx).sync_index(incremental=False, compute_embeddings=False)
@@ -69,6 +69,9 @@ class TestTopicNavigation(unittest.TestCase):
         (self.topic / "@INDEX.md").write_text("# Overview\n", encoding="utf-8")
         issues = run_lint(self.ctx)["issues"]
         self.assertEqual({(i["rule"], i["page_id"], i["target"]) for i in issues}, {
+            ("index-drift", "study/@INDEX.md", ""),
+            ("index-drift", "study/graphics/@INDEX.md", ""),
+            ("index-drift", "study/graphics/rendering/@INDEX.md", ""),
             ("unlinked-index", "study/graphics/@INDEX.md", "rendering/pbr.md"),
             ("unlinked-index", "study/graphics/rendering/@INDEX.md", "study/graphics/@INDEX.md"),
             ("unindexed-page", "study/graphics/rendering/pbr.md", "study/graphics/rendering/@INDEX.md"),
@@ -103,7 +106,10 @@ class TestTopicNavigation(unittest.TestCase):
         (self.root / "@local" / "config.yaml").write_text('vault:\n  blocked_paths: ["study/INDEX.md"]\n', encoding="utf-8")
         ctx = load_xpkm_context(cli_vault=self.root, allow_desktop_fallback=False)
         self.assertIn("study/@INDEX.md", ctx.blocked_prefixes)
-        self.assertEqual(run_lint(ctx)["issues"], [])
+        # The stale parent entry is visible, but the target must not be echoed.
+        found = run_lint(ctx)["issues"]
+        self.assertEqual([(i["page_id"], i["rule"], i["target"]) for i in found],
+                         [("@INDEX.md", "blocked-reference", ""), ("@INDEX.md", "index-drift", "")])
 
     def test_missing_ancestor_and_blocked_parent(self) -> None:
         self.brain.unlink()
@@ -112,11 +118,11 @@ class TestTopicNavigation(unittest.TestCase):
             "".join(line for line in root_idx.read_text(encoding="utf-8").splitlines(keepends=True) if "(study/@INDEX.md)" not in line),
             encoding="utf-8",
         )
-        self.assertEqual(run_lint(self.ctx)["by_rule"], {"unlinked-index": 1})
+        self.assertEqual(run_lint(self.ctx)["by_rule"], {"unlinked-index": 1, "index-drift": 4})
         (self.root / "@local" / "config.yaml").write_text('vault:\n  blocked_paths: ["study/@INDEX.md"]\n', encoding="utf-8")
         self.assertEqual(run_lint(load_xpkm_context(cli_vault=self.root))["issues"], [])
 
-    def test_topic_rename_cli_dry_run_then_apply_preserves_labels_anchors_assets_and_eol(self) -> None:
+    def test_topic_rename_cli_rebuilds_links_preserving_note_anchors_assets_and_eol(self) -> None:
         args = ["rename", "--vault", str(self.root), "--from-topic", "study/graphics/rendering",
                 "--to-topic", "study/graphics/shading", "--json"]
         before = self.idx.read_bytes()
@@ -128,15 +134,17 @@ class TestTopicNavigation(unittest.TestCase):
         self.assertFalse(self.topic.exists())
         moved = self.domain / "shading"
         self.assertEqual((moved / "img" / "test.png").read_bytes(), b"asset")
-        self.assertEqual((moved / "@INDEX.md").read_bytes(), old_topic_index)
-        self.assertIn("(@INDEX.md#overview)", (moved / "pbr.md").read_text(encoding="utf-8"))
-        self.assertEqual(self.idx.read_bytes(), before.replace(b"(rendering/@INDEX.md#overview)", b"(shading/@INDEX.md#overview)"))
+        self.assertIn(old_topic_index, [f.read_bytes() for f in (self.root / "@local/backups/navigation").glob("*.bak")])
+        self.assertIn("# shading\n\n- [PBR](pbr.md)", (moved / "@INDEX.md").read_text(encoding="utf-8"))
+        self.assertIn("(@INDEX.md)", (moved / "pbr.md").read_text(encoding="utf-8"))
+        self.assertTrue(self.idx.read_bytes().startswith(b"\xef\xbb\xbf---\r\n"))
+        self.assertIn(b"- [shading](shading/@INDEX.md)\r\n", self.idx.read_bytes())
         guide = (self.domain / "guide.md").read_text(encoding="utf-8")
-        self.assertIn("[Topic](shading/@INDEX.md#overview) [Leaf](shading/pbr.md#pbr) [Dir](shading/)", guide)
+        self.assertIn("[Topic](shading/@INDEX.md) [Leaf](shading/pbr.md#pbr) [Dir](shading/)", guide)
         self.assertIn("`[code](rendering/@INDEX.md#overview)`", guide)
         self.assertEqual(run_lint(self.ctx)["issues"], [])
 
-    def test_cross_domain_moves_parent_entry_only_and_preserves_indented_notes(self) -> None:
+    def test_cross_domain_rebuilds_parent_entries_and_archives_legacy_notes(self) -> None:
         other = self.root / "study" / "physics"
         other.mkdir()
         (other / "@INDEX.md").write_text("# Physics\n", encoding="utf-8")
@@ -144,27 +152,27 @@ class TestTopicNavigation(unittest.TestCase):
         plan = run_rename(self.ctx, from_topic="study/graphics/rendering", to_topic="study/physics/light", apply=True)
         self.assertFalse(self.topic.exists())
         src = self.idx.read_text(encoding="utf-8")
-        self.assertIn("## More", src)
+        self.assertNotIn("## More", src)
         self.assertNotIn("My own title", src)
-        self.assertIn("[Sample](rendering/@INDEX.md)", src)
+        self.assertNotIn("rendering/", src)
         dst = (other / "@INDEX.md").read_text(encoding="utf-8")
-        self.assertEqual(dst, "# Physics\n\n- [My own title](light/@INDEX.md#overview) - notes\n  handwritten continuation\n")
+        self.assertTrue(dst.endswith("# physics\n\n- [light](light/@INDEX.md)\n"))
         self.assertIn("(../../graphics/guide.md)", (other / "light" / "pbr.md").read_text(encoding="utf-8"))
         self.assertEqual(run_lint(self.ctx)["issues"], [])
         backup = json.loads(Path(plan["backup_manifest"]).read_text(encoding="utf-8"))
         self.assertIn("My own title", backup["files"]["study/graphics/@INDEX.md"]["original_text"])
         self.assertEqual(backup["files"]["study/physics/@INDEX.md"]["original_text"], "# Physics\n")
 
-    def test_cross_domain_rejects_duplicate_or_mixed_entries_before_writing(self) -> None:
-        other = self.root / "study" / "physics"
-        other.mkdir()
-        (other / "@INDEX.md").write_text("# Physics\n", encoding="utf-8")
-        for extra in (" [Other](guide.md)", "\n- [Duplicate](rendering/@INDEX.md)"):
-            self.idx.write_text("# Graphics\n- [Topic](rendering/@INDEX.md)" + extra, encoding="utf-8")
-            with self.assertRaises(ConfigOrArgError):
-                run_rename(self.ctx, from_topic="study/graphics/rendering", to_topic="study/physics/light", apply=True)
-            self.assertTrue((self.topic / "@INDEX.md").is_file())
-            self.assertFalse((other / "light").exists())
+    def test_cross_domain_replaces_duplicate_or_mixed_entries_and_archives_them(self) -> None:
+        old = "# Graphics\n- [Topic](rendering/@INDEX.md) [Other](guide.md)\n- [Duplicate](rendering/@INDEX.md)"
+        self.idx.write_text(old, encoding="utf-8")
+        result = run_rename(self.ctx, from_topic="study/graphics/rendering", to_topic="study/physics/light", apply=True)
+        backup = json.loads(Path(result["backup_manifest"]).read_text(encoding="utf-8"))
+        self.assertEqual(backup["files"]["study/graphics/@INDEX.md"]["original_text"], old)
+        self.assertTrue(self.idx.read_text(encoding="utf-8").endswith("# graphics\n\n- [Guide](guide.md)\n"))
+        new = (self.root / "study/physics/@INDEX.md").read_text(encoding="utf-8")
+        self.assertEqual(new.count("(light/@INDEX.md)"), 1)
+        self.assertEqual(run_lint(self.ctx)["issues"], [])
 
     def test_page_move_transfers_direct_entry_to_its_new_index(self) -> None:
         run_rename(self.ctx, "study/graphics/guide.md", "study/graphics/rendering/start.md", apply=True)
@@ -175,20 +183,20 @@ class TestTopicNavigation(unittest.TestCase):
     def test_domain_move_transfers_subtree_including_indexes_and_removes_old_empty_directories(self) -> None:
         run_rename(self.ctx, from_domain="study/graphics", to_domain="work/rendering", apply=True)
         self.assertFalse(self.domain.exists())
-        self.assertIn("- [Graphics](rendering/@INDEX.md)", (self.root / "work/@INDEX.md").read_text(encoding="utf-8"))
-        self.assertIn("My own title", (self.root / "work/rendering/@INDEX.md").read_text(encoding="utf-8"))
-        self.assertIn("理论基础", (self.root / "work/rendering/rendering/@INDEX.md").read_text(encoding="utf-8"))
+        self.assertIn("- [rendering](rendering/@INDEX.md)", (self.root / "work/@INDEX.md").read_text(encoding="utf-8"))
+        self.assertIn("[rendering](rendering/@INDEX.md)", (self.root / "work/rendering/@INDEX.md").read_text(encoding="utf-8"))
+        self.assertIn("[PBR](pbr.md)", (self.root / "work/rendering/rendering/@INDEX.md").read_text(encoding="utf-8"))
         self.assertEqual(run_lint(self.ctx)["issues"], [])
 
-    def test_deleted_target_leaves_broken_link_and_blocks_duplicate_entry_on_rename(self) -> None:
+    def test_deleted_target_is_detected_and_deduplicated_on_rename(self) -> None:
         stale = self.idx.read_text(encoding="utf-8") + "\n- [Removed](shading/@INDEX.md)\n"
         self.idx.write_text(stale, encoding="utf-8")
-        self.assertEqual(run_lint(self.ctx)["by_rule"], {"broken-link": 1})
-        with self.assertRaises(ConfigOrArgError):
-            run_rename(self.ctx, from_topic="study/graphics/rendering", to_topic="study/graphics/shading", apply=True)
-        self.assertEqual(self.idx.read_text(encoding="utf-8"), stale)
-        self.assertTrue(self.topic.exists())
-        self.assertFalse((self.domain / "shading").exists())
+        self.assertEqual(run_lint(self.ctx)["by_rule"], {"broken-link": 1, "index-drift": 3})
+        run_rename(self.ctx, from_topic="study/graphics/rendering", to_topic="study/graphics/shading", apply=True)
+        current = self.idx.read_text(encoding="utf-8")
+        self.assertEqual(current.count("(shading/@INDEX.md)"), 1)
+        self.assertNotIn("Removed", current)
+        self.assertEqual(run_lint(self.ctx)["issues"], [])
 
     def test_page_only_preserves_wrapped_urls_queries_titles_and_local_fragments(self) -> None:
         (self.topic / "img" / "preview 1.png").write_bytes(b"preview")
@@ -198,17 +206,22 @@ class TestTopicNavigation(unittest.TestCase):
             "[External](<https://example.org/rendering.md?x=1#overview>)\n"
         )
         (self.domain / "rendering.md").write_text(overview, encoding="utf-8")
-        original = self.idx.read_text(encoding="utf-8-sig")
+        original = "# Graphics\n"
+        references = self.domain / "refs.md"
         refs = (
             '[Wrapped](<rendering.md?x=1#overview> "title") [Plain](rendering.md?size=1#overview)\n'
             "[Local](#graphics) [Untouched](guide.md?foo#guide)\n"
         )
-        self.idx.write_text(original + refs, encoding="utf-8")
+        references.write_text(original + refs, encoding="utf-8")
         run_rename(self.ctx, "study/graphics/rendering.md", "study/graphics/overview.md", page_only=True, apply=True)
         self.assertEqual((self.domain / "overview.md").read_text(encoding="utf-8"), overview)
-        self.assertEqual(self.idx.read_text(encoding="utf-8"), original + refs.replace("rendering.md", "overview.md"))
+        self.assertEqual(references.read_text(encoding="utf-8"), original + refs.replace("rendering.md", "overview.md"))
         self.assertFalse((self.domain / "overview").exists())
-        self.assertEqual(run_lint(self.ctx)["issues"], [])
+        # Page-only rename does not rewrite unrelated child navigation.
+        issues = run_lint(self.ctx)["issues"]
+        self.assertEqual([(i["rule"], i["page_id"]) for i in issues], [
+            ("index-drift", "study/graphics/rendering/@INDEX.md")
+        ])
 
     def test_cross_domain_rebases_encoded_destinations_and_local_fragments(self) -> None:
         other = self.root / "study" / "physics"
@@ -216,13 +229,13 @@ class TestTopicNavigation(unittest.TestCase):
         (other / "@INDEX.md").write_text("# Physics\n", encoding="utf-8")
         self.brain.write_text("# Study\n[Graphics](graphics/@INDEX.md) [Physics](physics/@INDEX.md)\n", encoding="utf-8")
         (self.domain / "preview #1.png").write_bytes(b"image")
-        (self.topic / "@INDEX.md").write_text(
+        (self.topic / "refs.md").write_text(
             "# Overview\n[Self](#overview)\n- [PBR](<pbr.md?v=1#pbr>)\n"
             "![Image](../preview%20%231.png?size=4#foo) [External](<https://example.org/p#x>)\n",
             encoding="utf-8",
         )
         run_rename(self.ctx, from_topic="study/graphics/rendering", to_topic="study/physics/light", apply=True)
-        dst = (other / "light" / "@INDEX.md").read_text(encoding="utf-8")
+        dst = (other / "light" / "refs.md").read_text(encoding="utf-8")
         self.assertIn("[PBR](<pbr.md?v=1#pbr>)", dst)
         self.assertIn("[Self](#overview)", dst)
         self.assertIn("![Image](../../graphics/preview%20%231.png?size=4#foo)", dst)
@@ -239,6 +252,22 @@ class TestTopicNavigation(unittest.TestCase):
         self.assertIn("Unique detail. [Leaf](shading/pbr.md)", (self.domain / "shading.md").read_text(encoding="utf-8"))
         self.assertIn("(../shading.md)", (self.domain / "shading" / "pbr.md").read_text(encoding="utf-8"))
         self.assertEqual((self.domain / "shading" / "img" / "test.png").read_bytes(), b"asset")
+        self.assertFalse(self.topic.exists())
+
+    def test_move_empty_topic_generates_its_index_and_updates_ancestors(self) -> None:
+        (self.domain / "empty").mkdir()
+        run_rename(self.ctx, from_topic="study/graphics/empty", to_topic="study/physics/light", apply=True)
+        self.assertFalse((self.domain / "empty").exists())
+        self.assertIn("# light\n", (self.root / "study/physics/light/@INDEX.md").read_text(encoding="utf-8"))
+        self.assertIn("[light](light/@INDEX.md)", (self.root / "study/physics/@INDEX.md").read_text(encoding="utf-8"))
+
+    def test_generated_indexes_cannot_be_renamed_into_articles_or_overwrite_them(self) -> None:
+        for src, dst in (("study/graphics/@INDEX.md", "study/graphics/user.md"),
+                         ("study/graphics/guide.md", "study/other/@INDEX.md")):
+            with self.subTest(source=src), self.assertRaises(ConfigOrArgError):
+                run_rename(self.ctx, src, dst, apply=True)
+            self.assertTrue((self.root / src).is_file())
+            self.assertFalse((self.root / dst).exists())
 
     def test_topic_move_refuses_ignored_conflicts_instead_of_splitting_the_directory(self) -> None:
         conflict = self.topic / "pbr.sync-conflict.md"

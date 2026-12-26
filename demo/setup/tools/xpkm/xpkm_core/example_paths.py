@@ -30,6 +30,8 @@ def is_example_path(rel: str, *, allow_legacy: bool = False) -> bool:
         if re.match(r"^(?:aux|con|nul|prn|com\d|lpt\d)(?:\.|$)", part, re.I):
             return False
     suffix = Path(rel).suffix.lower()
+    if parts[-1].casefold() == "@index.md":
+        return allow_legacy and rel == "@example/@INDEX.md"
     if parts[0] == "@example" and parts[1].casefold() != "@attachments":
         return suffix == ".md" and not any(p.startswith("@") for p in parts[1:-1])
     # Old manifests may indicate a prior opt-in, never a source of files to copy.
@@ -69,8 +71,8 @@ def example_sources(folder: Path) -> dict[str, bytes]:
         files[rel] = path.read_bytes()
 
     collect(folder)
-    if "@example/@INDEX.md" not in files:
-        raise ValueError("Missing example index: @example/@INDEX.md")
+    if not any(re.fullmatch(r"@example/[0-9]{2}-[^/]+\.md", f) for f in files):
+        raise ValueError("Missing numbered example notes")
     return files
 
 
@@ -82,7 +84,7 @@ def example_manifest(sources: dict[str, bytes]) -> bytes:
 
 
 def parse_example_manifest(data: bytes, *, allow_legacy: bool = False) -> dict[str, str]:
-    """Only accept the old root assets when recognizing a previous installation."""
+    """Device-local navigation and legacy root assets only identify older installations."""
     def unique(pairs: list[tuple[str, object]]) -> dict:
         if len(pairs) != len({key.casefold() for key, _ in pairs}):
             raise ValueError("Duplicate path or key in example manifest")
@@ -93,8 +95,11 @@ def parse_example_manifest(data: bytes, *, allow_legacy: bool = False) -> dict[s
             or type(doc["version"]) is not int or doc["version"] != 1):
         raise ValueError("Invalid example manifest version or structure")
     files = doc["files"]
-    if not isinstance(files, dict) or "@example/@INDEX.md" not in files:
-        raise ValueError("Missing example index in manifest")
+    if not isinstance(files, dict) or not (
+        (allow_legacy and "@example/@INDEX.md" in files)
+        or any(re.fullmatch(r"@example/[0-9]{2}-[^/]+\.md", f) for f in files)
+    ):
+        raise ValueError("Missing numbered example notes in manifest")
     for rel, digest in files.items():
         if not is_example_path(rel, allow_legacy=allow_legacy) or not isinstance(digest, str) or not re.fullmatch("[a-f0-9]{64}", digest):
             raise ValueError("Invalid path or checksum in example manifest")

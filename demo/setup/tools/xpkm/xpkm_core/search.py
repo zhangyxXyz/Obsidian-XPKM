@@ -15,7 +15,8 @@ from .chunker import chunk_parsed_page
 from .clients import EmbeddingClient, InferenceServiceError, JudgeClient, JudgeDecision, dot_f32
 from .config import XpkmContext
 from .navigation import Navigation, trace_indexes
-from .parser import derive_hierarchy, expects_fresh_updates, parse_markdown_page
+from .parser import derive_hierarchy, expects_fresh_updates
+from .references import parse_visible_page
 from .safety import (
     BlockedPathError,
     ConfigOrArgError,
@@ -565,7 +566,7 @@ def _search_raw_only(ctx: XpkmContext, query: str, filters: SearchFilters) -> di
             text, _ = read_text_with_eol(fpath)
         except OSError:
             continue
-        parsed = parse_markdown_page(full_rel, text, vault_root=ctx.vault_root)
+        parsed, _ = parse_visible_page(ctx, full_rel, text)
         page_meta = {
             "page_id": full_rel,
             "type": parsed.page_type,
@@ -694,7 +695,7 @@ def _tier0_grep_fallback(
             text, _ = read_text_with_eol(fpath)
         except OSError:
             continue
-        parsed = parse_markdown_page(rel_posix, text, vault_root=ctx.vault_root)
+        parsed, _ = parse_visible_page(ctx, rel_posix, text)
         page_meta = {
             "page_id": rel_posix,
             "brain": parsed.brain,

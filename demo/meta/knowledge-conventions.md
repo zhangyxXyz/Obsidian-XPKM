@@ -2,7 +2,7 @@
 type: convention
 status: current
 created: 2026-11-20 16:03:11
-updated: 2026-12-27 01:11:31
+updated: 2026-12-27 02:27:04
 summary: XPKM 个人知识库唯一权威维护规范：四层 Brain/Domain/Topic 目录模型、中英混合 slug、标准相对链接与 @local 单目录隔离契约。
 tags:
   - xpkm
@@ -26,7 +26,7 @@ aliases:
     - `brain/`、`domain/`、`topic/` 目录名一律保持纯英文 `lower-kebab-case`（仅限 `a-z0-9` 与连字符 `-`）。
     - 独立单页与叶子页文件名 `{slug}.md` 允许中英混合（`a-z0-9`、连字符 `-` 与汉字），严禁出现空格、书名号、括号或全角标点，建议长度控制在 `40` 字符以内。
 3. **逐级导航索引**：
-    - 根目录、Brain、Domain 和可选的 Topic 各有一份大写的 `@INDEX.md`。每页用默认展开的普通列表，只列本级文档和下级目录入口。保留中文名称、阅读顺序与手写说明。含文件名最多四段，无需同名导航页。
+    - 根目录、Brain、Domain 和可选的 Topic 各有一份由本机生成的 `@INDEX.md`。先列直属子目录，再列本级文档。目录用文件夹原名，文章优先显示正文第一个一级标题，缺失时使用文件名。导读、使用方法和注意事项放在普通笔记中。含文件名最多四段。
     - 例如 [实验室目录](../infra/home-lab/@INDEX.md) 列出 [设备专题](../infra/home-lab/devices/@INDEX.md)，专题里再列设备文档。日记的月份占用 Topic 位置，[工作日记](../work/diary/@INDEX.md) 列出 [2026 年 12 月](../work/diary/2026-12/@INDEX.md)，月份里按日期倒序列单日日记。
     - XPKM Suite 的 M8 模块默认自动维护目录。单击文件夹展开或折叠，双击文件夹名打开本级 @INDEX.md，缺失时自动创建。批量导入或插件停用期间的改动可用 `xpkm-suite:refresh-indexes` 补齐，再运行 `xpkm lint --check` 校验。导航页参与链接和改名检查，检索时只对正文分块。
 

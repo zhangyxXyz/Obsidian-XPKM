@@ -159,6 +159,8 @@ def demo_files(plan, files):
                                          if k.startswith(ENGINE + "/")})
     for name, data in files.items():
         key = name.casefold()
+        if name == "Home.md" or Path(name).name == "@INDEX.md":
+            continue  # Always derive the destination's local views after installation.
         if key in {".stignore", ".gitignore"}:
             continue  # Device policy belongs to the destination, never the Demo.
         if ((key.startswith("@local/") and name != "@local/config.company-demo.yaml")
@@ -166,8 +168,7 @@ def demo_files(plan, files):
             raise ValueError(f"Unexpected demo path: {name}")
         if name in tools or name.startswith(("setup/tools/xpkm/", "setup/installers/", "setup/skills/", "setup/agents/")):
             kind = "tool"
-        elif (name.startswith((".obsidian/", "@config/", "@local/", "@templates/"))
-              or name == "Home.md" or Path(name).name == "@INDEX.md"):
+        elif name.startswith((".obsidian/", "@config/", "@local/", "@templates/")):
             kind = "seed"
         else:
             kind = "content"
@@ -212,6 +213,7 @@ def scaffold(plan, kit):
             if kit.is_rel_path_blocked(rel.as_posix(), plan.blocked):
                 continue
             target = plan.target(plan.vault / rel)
+            # Keep empty domains created by the local run_init scaffold.
             if target.name == "@INDEX.md" and plan.target(target.with_name("INDEX.md")).exists():
                 continue
             if not target.exists() and target not in plan.changes:

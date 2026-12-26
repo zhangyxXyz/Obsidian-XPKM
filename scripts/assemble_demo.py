@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -17,8 +18,12 @@ from pathlib import Path
 from versions import load_catalog, read_versions, repo_root, sync_target
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "engine/xpkm"))
+from xpkm_core.config import load_xpkm_context  # noqa: E402
+from xpkm_core.directory import article_label, render_index  # noqa: E402
 from xpkm_core.example_links import check_example_links  # noqa: E402
 from xpkm_core.example_paths import example_manifest, example_sources  # noqa: E402
+from xpkm_core.ops import run_navigation  # noqa: E402
+from xpkm_core.parser import parse_markdown_page  # noqa: E402
 from xpkm_core.safety import is_reparse_or_symlink  # noqa: E402
 
 SKIP_DIR_NAMES = {"__pycache__", ".pytest_cache", "node_modules", ".git"}
@@ -235,7 +240,7 @@ def build_assembly_map(root: Path, catalog: dict[str, dict], reset_demo_data: bo
     if sync_template.is_file():
         files[demo / "setup/syncthing.stignore"] = sync_template
 
-    # Sync only shipped guides. The vault's setup/@INDEX.md and bespoke notes stay editable.
+    # Navigation is rebuilt from the installed guides and other visible notes below.
     for guide in (setup_src / "guides").glob("*.md"):
         if guide.name not in ("@INDEX.md", "INDEX.md"):
             files[demo / "setup" / guide.name] = guide
@@ -253,7 +258,7 @@ def build_assembly_map(root: Path, catalog: dict[str, dict], reset_demo_data: bo
         files[manifest] = example_manifest(sources)
         for note in sorted(public_files(demo / "@example")):
             rel = note.relative_to(demo).as_posix()
-            if rel not in sources:
+            if rel not in sources and rel != "@example/@INDEX.md":
                 print(f"Local example preserved and excluded from release: {rel}", file=sys.stderr)
 
     return files, managed_dirs
@@ -303,12 +308,29 @@ def sync_files(root: Path, file_map: dict[Path, Path | bytes], managed_dirs: lis
     return drifts
 
 
+def sync_navigation(demo: Path, *, check_only: bool) -> list[str]:
+    """Build the same offline views as a clean vault install. Do not touch the search DB."""
+    ctx = load_xpkm_context(cli_vault=demo, allow_desktop_fallback=False, skip_model_profile=True)
+    result = run_navigation(ctx, apply=not check_only)
+    if not result["ok"] or result["warnings"]:
+        raise ValueError(f"Demo navigation incomplete: {result['warnings']}")
+    return [f"navigation: demo/{name}" for name in result["changed"]]
+
+
 def package_demo_zip(root: Path, out_zip: Path) -> Path:
     demo = root / "demo"
     source = root / "setup/examples"
     examples = checked_examples(source) if source.exists() else {}
     if examples:
         examples["setup/examples.json"] = example_manifest(examples)
+        # Local example pages are outside the public inventory. Derive the
+        # packaged index from the approved bytes, never the open vault.
+        entries = {}
+        for rel, data in examples.items():
+            if re.fullmatch(r"@example/[0-9]{2}-[^/]+\.md", rel):
+                page = parse_markdown_page(rel, data.decode("utf-8-sig"))
+                entries[Path(rel).name] = article_label(page, Path(rel).stem, [])
+        examples["@example/@INDEX.md"] = render_index("@example", entries).encode("utf-8")
     out_zip.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         # Use curated bytes even if an open vault changes a diagram mid-build.
@@ -368,6 +390,7 @@ def main() -> None:
     # 3. Assemble or check demo/
     file_map, managed_dirs = build_assembly_map(root, catalog, reset_demo_data=args.reset_demo_data)
     changes = sync_files(root, file_map, managed_dirs, check_only=args.check)
+    changes.extend(sync_navigation(root / "demo", check_only=args.check))
 
     if args.check:
         if changes:

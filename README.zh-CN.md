@@ -88,7 +88,7 @@ git clone https://github.com/zhangyxXyz/Obsidian-XPKM.git
 cd Obsidian-XPKM/demo
 ```
 
-单击文件夹展开或折叠。双击文件夹名打开本级 `@INDEX.md`，缺失时即时生成。根、Brain、Domain、Topic 及日记月份的索引都只列直属子目录入口和本级单页。XPKM Suite 自动维护这些链接。[导航与检索指南](docs/query-and-taxonomy.zh-CN.md)介绍了如何保留说明、补齐入口和限定检索范围。
+单击文件夹展开或折叠，双击文件夹名打开本级 `@INDEX.md`，缺失时即时生成。XPKM Suite 按可见内容自动生成目录，只列直属子目录和本级文档。子目录沿用原名，文档优先取正文 H1，缺失时用文件名。需要保留的说明写入普通笔记。详见[导航与检索指南](docs/query-and-taxonomy.zh-CN.md)。
 
 [排版与交互示例](demo/@example/@INDEX.md) 包含七个主题，其中有[图片与媒体](demo/@example/02-media-images-and-codeview.md)和 [Draw.io 插图](demo/@example/07-drawio.md)。第 05 页的实时查询需要在 Obsidian 中安装并启用 Dataview，分区统计还需要开启 JavaScript 查询。组装脚本保留本机安装的 Dataview 和 Style Settings，发布包仅包含它们的默认配置。
 

@@ -3,11 +3,12 @@ cssclasses:
   - moc-index
   - noyaml
 view-mode: preview
+xpkm-local: true
 tags:
   - moc
 ---
 
-# 2026 年 12 月
+# 2026-12
 
 - [2026-12-23](2026-12-23.md)
 - [2026-12-22](2026-12-22.md)

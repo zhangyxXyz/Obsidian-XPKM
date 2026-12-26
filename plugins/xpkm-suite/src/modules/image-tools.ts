@@ -402,6 +402,7 @@ function resolveBannerImageSrc(
   }
 
   const target = parsed.cleanTarget;
+  if (host.ref(target)) return null;
   const candidates: TFile[] = [];
 
   // 1. Direct vault-relative path
@@ -435,6 +436,13 @@ function resolveBannerImageSrc(
   return host.app.vault.getResourcePath(chosen);
 }
 
+function isProtectedBanner(host: XpkmSuiteHost, file: TFile, parsed: ParsedBannerFrontmatter): boolean {
+  if (parsed.isExternalUrl) return false;
+  if (host.ref(parsed.cleanTarget)) return true;
+  const dest = host.app.metadataCache.getFirstLinkpathDest(parsed.cleanTarget, file.path);
+  return !!dest && host.blk(dest.path);
+}
+
 async function writeNoteBannerFrontmatter(
   host: XpkmSuiteHost,
   file: TFile,
@@ -444,9 +452,18 @@ async function writeNoteBannerFrontmatter(
     banner_y?: number | null;
     banner_icon?: string | null;
   },
-): Promise<void> {
-  if (host.blk(file.path)) return;
+): Promise<boolean> {
+  if (host.blk(file.path)) return false;
+  const version = host.cfg.getPolicyVersion();
+  const parsed = parseBannerFrontmatter(patch);
+  if (parsed && isProtectedBanner(host, file, parsed)) {
+    toast("🔒 横幅路径受隐私保护");
+    return false;
+  }
+  let applied = false;
   await host.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+    if (version !== host.cfg.getPolicyVersion() || host.blk(file.path)) return;
+    applied = true;
     if (patch.banner === null) {
       delete fm.banner;
       delete fm.banner_x;
@@ -472,11 +489,13 @@ async function writeNoteBannerFrontmatter(
       else fm.banner_icon = cleanIc;
     }
   });
+  return applied;
 }
 
 export class XpkmBannerPickerModal extends Modal {
   #h: XpkmSuiteHost;
   #file: TFile;
+  #unsub?: () => void;
 
   constructor(host: XpkmSuiteHost, file: TFile) {
     super(host.app);
@@ -485,6 +504,8 @@ export class XpkmBannerPickerModal extends Modal {
   }
 
   onOpen(): void {
+    if (this.#h.blk(this.#file.path)) return this.close();
+    this.#unsub = this.#h.cfg.onChange(() => this.close());
     const { modalEl, contentEl } = this;
     modalEl.addClass("xpkm-banner-modal-shell");
     contentEl.empty();
@@ -503,7 +524,7 @@ export class XpkmBannerPickerModal extends Modal {
     const directRow = div(contentEl, "xpkm-banner-direct-row");
     const pathInp = el(directRow, "input", "xpkm-banner-path-input", undefined, {
       type: "text",
-      value: curParsed?.cleanTarget ?? "",
+      value: curParsed && !isProtectedBanner(host, this.#file, curParsed) ? curParsed.cleanTarget : "",
       placeholder: "可直接输入库内路径（如 @attachments/banners/xxx.jpg）或 https:// 图片链接…",
       spellcheck: "false",
     });
@@ -516,20 +537,20 @@ export class XpkmBannerPickerModal extends Modal {
     mkBtn(directRow, "mod-cta xpkm-banner-apply-btn", "应用", async () => {
       const val = pathInp.value.trim();
       if (!val) {
-        await writeNoteBannerFrontmatter(host, this.#file, { banner: null });
+        if (!await writeNoteBannerFrontmatter(host, this.#file, { banner: null })) return;
         toast("🗑 已移除当前笔记横幅");
       } else {
-        await writeNoteBannerFrontmatter(host, this.#file, {
+        if (!await writeNoteBannerFrontmatter(host, this.#file, {
           banner: val,
           banner_icon: iconInp.value.trim(),
-        });
+        })) return;
         toast("✅ 已更新笔记顶部横幅");
       }
       this.close();
     });
     if (curParsed) {
       mkBtn(directRow, "xpkm-banner-remove-btn", "移除", async () => {
-        await writeNoteBannerFrontmatter(host, this.#file, { banner: null });
+        if (!await writeNoteBannerFrontmatter(host, this.#file, { banner: null })) return;
         toast("🗑 已移除当前笔记横幅");
         this.close();
       });
@@ -605,10 +626,10 @@ export class XpkmBannerPickerModal extends Modal {
         span(meta, "xpkm-banner-card-path", asset.folderGroup);
 
         on(card, "click", async () => {
-          await writeNoteBannerFrontmatter(host, this.#file, {
+          if (!await writeNoteBannerFrontmatter(host, this.#file, {
             banner: asset.relPath,
             banner_icon: iconInp.value.trim(),
-          });
+          })) return;
           toast(`🖼️ 已应用横幅：${asset.file.name}`);
           this.close();
         });
@@ -632,6 +653,11 @@ export class XpkmBannerPickerModal extends Modal {
       renderGrid();
     });
     renderGrid();
+  }
+
+  onClose(): void {
+    this.#unsub?.();
+    this.contentEl.empty();
   }
 }
 
@@ -685,7 +711,7 @@ function buildBannerDomElement(
 
     const rmBtn = mkBtn(tools, "xpkm-banner-tool-btn is-danger", "✕", async (ev) => {
       halt(ev, true);
-      await writeNoteBannerFrontmatter(host, file, { banner: null });
+      if (!await writeNoteBannerFrontmatter(host, file, { banner: null })) return;
       toast("🗑 已移除笔记横幅");
     });
     setTip(rmBtn, "移除横幅");
@@ -837,7 +863,10 @@ function syncHoverPopoversBanner(host: XpkmSuiteHost): void {
     const rawSrc = embed?.getAttribute("src")?.split("#")[0]?.split("|")[0]?.trim() ?? "";
     const activePath = host.app.workspace.getActiveFile()?.path ?? "";
     const dest = rawSrc ? host.app.metadataCache.getFirstLinkpathDest(rawSrc, activePath) : null;
-    if (!(dest instanceof TFile) || host.blk(dest.path)) continue;
+    if (!(dest instanceof TFile) || host.blk(dest.path)) {
+      syncContainerBanner(host, sizer, null, null, null, true);
+      continue;
+    }
     const parsed = parseBannerFrontmatter(host.mc(dest)?.frontmatter);
     const imgSrc = parsed ? resolveBannerImageSrc(host, parsed, dest.path) : null;
     syncContainerBanner(host, sizer, dest, parsed, imgSrc, true);
@@ -980,7 +1009,7 @@ export class ImageToolsModule implements XpkmModule {
   async removeBannerFromActiveNote(): Promise<void> {
     const file = this.#h.app.workspace.getActiveFile();
     if (!file || this.#h.blk(file.path)) return;
-    await writeNoteBannerFrontmatter(this.#h, file, { banner: null });
+    if (!await writeNoteBannerFrontmatter(this.#h, file, { banner: null })) return;
     toast("🗑 已移除当前笔记顶部横幅");
   }
 

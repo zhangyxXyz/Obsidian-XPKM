@@ -16,7 +16,8 @@ from . import CHUNKER_VERSION, SCHEMA_VERSION
 from .chunker import chunk_parsed_page
 from .clients import EmbeddingClient, InferenceServiceError, unpack_f32
 from .config import XpkmContext
-from .parser import LinkInfo, parse_markdown_page
+from .parser import LinkInfo
+from .references import parse_visible_page
 from .safety import (
     ConfigOrArgError,
     FileLock,
@@ -415,7 +416,6 @@ class WikiStore:
                 conn.execute("DELETE FROM chunks WHERE page_id NOT IN (SELECT page_id FROM pages);")
                 conn.execute("INSERT INTO pages_fts(pages_fts) VALUES ('rebuild');")
                 _mark_purge_pending(full_wipe=False)
-            _vacuum_and_truncate_wal(conn)
             heal_info["purged_blocked_pages"] = len(to_purge)
             heal_info["reason"] = "blocked_paths_hash_changed"
 
@@ -445,7 +445,10 @@ class WikiStore:
                     effective_cv,
                     str(self.ctx.vault_root),
                     self.ctx.machine_id,
-                    self.ctx.blocked_paths_hash,
+                    # Keep readers on the file fallback until visible pages
+                    # have also been projected under the new reference policy.
+                    "__PURGE_PENDING__" if heal_info["reason"] == "blocked_paths_hash_changed"
+                    else self.ctx.blocked_paths_hash,
                     row["last_indexed_at"] if (row is not None and not need_full_wipe) else "",
                 ),
             )
@@ -523,8 +526,11 @@ class WikiStore:
             conn = connect_sqlite(self.ctx.db_path, read_only=False)
             try:
                 heal_info = self._ensure_schema_and_self_heal(conn, db_existed_before_open=db_existed_before_open)
-                # A previously blocked target may now be visible even when its linking pages did not change.
-                refresh_links = heal_info["reason"] == "blocked_paths_hash_changed"
+                # Even unchanged files may gain/lose visible metadata or references.
+                # Reuse vectors by projected chunk hash, never by the original file hash.
+                refresh_policy = heal_info["reason"] == "blocked_paths_hash_changed"
+                if refresh_policy:
+                    incremental = False
 
                 exclude_root = set(self.ctx.config.get("vault", {}).get("exclude_root_files", ["Home.md"]))
                 excluded_root_reals = build_excluded_root_realpaths(self.ctx.vault_root, exclude_root)
@@ -591,7 +597,7 @@ class WikiStore:
 
                         prev = existing_for_diff.get(page_id)
                         if (incremental and prev is not None and prev[0] == mtime_ns and prev[1] == file_size
-                                and not force_embed and not refresh_links):
+                                and not force_embed):
                             unchanged_pages += 1
                             continue
 
@@ -606,11 +612,6 @@ class WikiStore:
 
                         content_hash = hashlib.sha256(raw_bytes).hexdigest()
                         if incremental and prev is not None and prev[2] == content_hash and not force_embed:
-                            if refresh_links:
-                                text, _, _ = decode_bytes_with_eol(raw_bytes, strict_utf8=False)
-                                parsed = parse_markdown_page(page_id, text, vault_root=self.ctx.vault_root)
-                                conn.execute("DELETE FROM links WHERE src = ?", (page_id,))
-                                self._store_outgoing_links(conn, parsed.links)
                             conn.execute(
                                 "UPDATE pages SET mtime_ns = ?, file_size = ? WHERE page_id = ?",
                                 (mtime_ns, file_size, page_id),
@@ -619,7 +620,7 @@ class WikiStore:
                             continue
 
                         text, _, _ = decode_bytes_with_eol(raw_bytes, strict_utf8=False)
-                        parsed = parse_markdown_page(page_id, text, vault_root=self.ctx.vault_root)
+                        parsed, _ = parse_visible_page(self.ctx, page_id, text)
                         page_chunks = chunk_parsed_page(
                             parsed,
                             target_chars=target_chars,
@@ -716,6 +717,13 @@ class WikiStore:
 
                     # Guarantee zero orphan chunks remain from any historic edge case
                     conn.execute("DELETE FROM chunks WHERE page_id NOT IN (SELECT page_id FROM pages);")
+                    if refresh_policy:
+                        conn.execute("INSERT INTO pages_fts(pages_fts) VALUES ('rebuild');")
+
+                if refresh_policy:
+                    _vacuum_and_truncate_wal(conn)
+                    with conn:
+                        conn.execute("UPDATE build_meta SET blocked_paths_hash=? WHERE id=1", (self.ctx.blocked_paths_hash,))
 
                 # Determine pending vector chunks strictly via `JOIN pages` on authorized pages
                 if force_embed and compute_embeddings:

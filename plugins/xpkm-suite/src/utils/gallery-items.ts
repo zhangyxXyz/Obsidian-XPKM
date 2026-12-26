@@ -61,7 +61,7 @@ function cachedImages(host: XpkmSuiteHost, view: MarkdownView) {
     if (!attachment || !/^(?:png|jpe?g|gif|bmp|webp|svg|avif)$/i.test(attachment.extension) ||
         host.blk(attachment.path)) continue;
     const alt = parseImageAltModifiers(displayText ?? "", true).cleanAlt.trim();
-    const item = { src: host.app.vault.getResourcePath(attachment), alt };
+    const item = { src: host.app.vault.getResourcePath(attachment), alt: host.ref(alt) ? "" : alt };
     out.push({ item, path: attachment.path, line: start.line });
   }
   return out;
@@ -84,7 +84,7 @@ export function collectGallery(
   const link = embed?.getAttribute("src")?.split("#")[0];
   const path = (section && sections.get(section)?.sourcePath) ||
     (link && host.app.metadataCache.getFirstLinkpathDest(link, owner?.path ?? "")?.path) || owner?.path || "";
-  if (path && host.blk(path)) return null;
+  if ((path && host.blk(path)) || (link && host.ref(link))) return null;
 
   // A popover or transcluded fragment should only show images in that fragment.
   const cache = view?.file?.path === path && !embed && root.matches(VIEW) ? cachedImages(host, view) : [];
@@ -94,13 +94,16 @@ export function collectGallery(
   for (const img of root.querySelectorAll("img")) {
     const src = img.currentSrc || img.src;
     if (!src || imageScope(img) !== root || img.closest(IGNORE)) continue;
+    // A recycled widget may have no wrapper, or still point at the previous file.
+    // Check the actual local resource URL too (including mobile localhost URLs).
+    if (!/^https?:\/\/(?!localhost[:/]|127\.0\.0\.1[:/])/i.test(src) && host.ref(src)) continue;
     const part = sectionOf(img, root);
     const source = part && sections.get(part)?.sourcePath;
     if (source && source !== path) continue;
     const wrapper = img.closest(".internal-embed.image-embed");
     const target = wrapper?.getAttribute("src");
     const attachment = target ? host.app.metadataCache.getFirstLinkpathDest(target, path) : null;
-    if (attachment && host.blk(attachment.path)) continue;
+    if (attachment ? host.blk(attachment.path) : target && host.ref(target)) continue;
     const alt = parseImageAltModifiers(wrapper?.getAttribute("alt") || img.alt || "", !!wrapper).cleanAlt.trim();
 
     // Merge rather than deduplicate by URL: one attachment may appear more than once.
@@ -114,7 +117,7 @@ export function collectGallery(
       cursor++;
     }
     if (img === clicked) index = items.length;
-    items.push({ src, alt });
+    items.push({ src, alt: host.ref(alt) ? "" : alt });
   }
   while (cursor < cache.length) items.push(cache[cursor++].item);
   return index === -1 ? null : { items, index };

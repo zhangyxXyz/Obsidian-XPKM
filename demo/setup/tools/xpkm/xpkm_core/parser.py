@@ -16,7 +16,7 @@ from .yaml_lite import YamlParseError, load_yaml
 # Support optional blockquote prefix `> ` before fenced code blocks as well
 _BQ_PREFIX_RE = re.compile(r"^(?:[ \t]{0,3}>[ \t]?)*")
 _FENCE_OPEN_RE = re.compile(r"^(?:[ \t]{0,3}>[ \t]?)*[ \t]{0,3}(`{3,}|~{3,})(.*)$")
-_HEADING_RE = re.compile(r"^[ \t]{0,3}(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$")
+_HEADING_RE = re.compile(r"^[ \t]{0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
 _THEMATIC_BREAK_RE = re.compile(r"^[ \t]{0,3}(?:[-*_][ \t]*){3,}$")
 _LIST_ITEM_RE = re.compile(r"^(?:[-*+]|\d{1,9}[.)])[ \t]+")
 _PARA_BREAK_RE = re.compile(
@@ -109,6 +109,7 @@ class ParsedPage:
     wikilinks: list[WikilinkInfo] = field(default_factory=list)
     cleaned_lines: list[str] = field(default_factory=list)
     frontmatter_error: str | None = None
+    unclosed_fence: bool = False
 
 
 def expects_fresh_updates(page_type: str, status: str) -> bool:
@@ -850,4 +851,5 @@ def parse_markdown_page(
         wikilinks=wikilinks,
         cleaned_lines=cleaned_lines,
         frontmatter_error=fm_err,
+        unclosed_fence=in_fence,
     )

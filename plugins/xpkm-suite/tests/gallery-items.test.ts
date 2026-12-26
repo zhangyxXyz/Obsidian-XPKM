@@ -31,6 +31,7 @@ function pane(links: string[] = []) {
   const host = {
     fc: () => false,
     blk: (path: string) => path.startsWith("private"),
+    ref: (text: string) => decodeURIComponent(text).includes("private/"),
     mc: () => ({ embeds }),
     app: {
       workspace,
@@ -133,4 +134,22 @@ test("deny protected attachments, protected panes and fail-closed mode", () => {
   view.file.path = "article.md";
   host.fc = () => true;
   assert.equal(collectGallery(host, clicked), null);
+});
+
+test("filter blocked local URLs when wrappers are missing or stale, including mobile", () => {
+  const { host, render } = pane();
+  // A standalone DOM image has no internal-embed wrapper.
+  const bare = render("https://example.org/placeholder.png");
+  bare.src = "app://local/vault/%40attachments/private%2Fdiagram.png?456";
+  assert.equal(collectGallery(host, bare), null);
+  const recycled = render("visible.png");
+  recycled.src = "https://localhost/_capacitor_file_/vault/@attachments/private/diagram.png";
+  assert.equal(collectGallery(host, recycled), null);
+  const remote = render("https://example.org/private/public.png");
+  const clicked = render("allowed.svg");
+  remote.alt = "private/diagram.png";
+  const snapshot = collectGallery(host, clicked);
+  assert.equal(snapshot?.index, 1);
+  assert.equal(snapshot?.items[0].alt, "");
+  assert.deepEqual(snapshot?.items.map(item => item.src), [remote.src, clicked.src]);
 });

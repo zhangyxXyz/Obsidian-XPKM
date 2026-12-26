@@ -71,11 +71,11 @@ python engine/xpkm/xpkm.py --vault demo clip article.md --source-url "https://do
 
 ## 常用命令
 
-新建库可用 `python engine/xpkm/xpkm.py --vault my-vault init`。再次执行 `init` 默认保留已有页面。XPKM Suite 按 `view-mode: preview` 以阅读模式打开目录页。
+新建库可用 `python engine/xpkm/xpkm.py --vault my-vault init`。再次执行 `init` 默认保留已有正文，并重建可见的本机导航。XPKM Suite 按 `view-mode: preview` 以阅读模式打开目录页。
 
-从根目录、Brain、[Domain](../../setup/skills/xpkm/templates/domain-index.md) 到 [Topic](../../setup/skills/xpkm/templates/topic-index.md)，每级都有自己的 `@INDEX.md`，日记月份也一样。每页只列直属子目录入口和本级单页。采用中文标题和默认展开的普通 Markdown 列表。M8 默认自动维护链接。单击文件夹展开或折叠，双击文件夹名打开索引。
+根目录、Brain、[Domain](../../setup/skills/xpkm/templates/domain-index.md)、[Topic](../../setup/skills/xpkm/templates/topic-index.md) 和日记月份的 `@INDEX.md` 由本机代码生成。根标题为「知识库目录」，其余标题用目录原名。普通 Markdown 列表先列直属子目录，再列同级笔记。笔记显示正文第一个可见的一级标题，缺失时用文件名。日记按文件路径倒序。M8 默认自动刷新，单击文件夹展开或折叠，双击打开索引。
 
-未启动 Obsidian 时，用 `directories` 预览缺项，再用 `directories --apply` 补齐缺失的目录页和直属链接。已有标题、说明和旧链接均保留。查看警告并执行 `lint --strict --check`，确认断链后再处理。XPKM Skill 可以协助整理中文标题、导读和阅读顺序。
+`directories` 预演重建，`directories --apply` 写入目录页，`navigation --apply` 一并刷新系统生成的 `Home.md`。这些命令离线运行，遵循本机 `blocked_paths`。旧手写目录原稿在覆盖前备份到 `@local/backups/navigation/`。导读、摘要或自定义顺序请写入普通笔记。出现冲突副本或未完成的编辑时先处理警告。严格检查用 `index-drift` 提示缺失、过时或带手写说明的目录。
 
 严格模式按 `brain/domain/[topic]/slug.md` 校验。`rename --from-topic infra/home-lab/devices --to-topic infra/home-lab/nodes` 预演专题及索引的迁移。先备份旧同名页，可用 `rename old.md new.md --page-only` 单独迁移，保留可检索的正文，将导航链接放回各自的目录索引。
 

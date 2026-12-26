@@ -1,5 +1,6 @@
 {
   "files": {
+    "@example/00-guide.md": "4011ebf5a590e58a4dfa2d8d1714bb20d7b73a612dc1d01d6327595e60fdab2d",
     "@example/01-callouts-and-outlines.md": "eb55b7e7cd5bdfad7b4e3044281af4d76b8ab322524a20d1af9b6e1fbdb868ee",
     "@example/02-media-images-and-codeview.md": "46ea343e9e8d7145cd3671f8a9340c8a00b7f9ddd9287df1873b823b5946525f",
     "@example/03-typography-highlights-and-tables.md": "b3d1af5c62b78064efa9a3ec486906d946f3cea26521e587c2cb0949cc63e9a3",
@@ -7,7 +8,6 @@
     "@example/05-dataview-queries-and-cards.md": "1ce9991818b8bd5e7831d51d71baaa4cd7f99e87a237bcc1e9b1ece524b71c15",
     "@example/06-legacy-diary-and-timeline.md": "ca8995b4382fc46027f05c46a4f80c28e8d48dc936cf5313d2b94f0b3f67676f",
     "@example/07-drawio.md": "9246014eaab4fba893940736ee897153c1ed6e12faed9c1732cbdced61e4c318",
-    "@example/@INDEX.md": "d7d8fd946f418092b993b5fe7da97db2fa242c497831552e6e4cfe5a2ecb89ac",
     "@example/@attachments/banners/glowing-blue-cyber-microchip.jpg": "ca413fbc7d86e1069c4fb13f2af320ca387c5d69a6801c9ba7d6db1182d66e69",
     "@example/@attachments/banners/layered-blue-ridge-mountains.jpg": "0fda18123dc0c8c8d00da088c54188d42446968f7d9de4ad2c15dc7a855c39d1",
     "@example/@attachments/banners/pastel-retro-synth-poolside-collage.jpg": "d1893cfb44c134e34d42240baaf59376d9c076b7cb1140154cfb3332e4687aaa",

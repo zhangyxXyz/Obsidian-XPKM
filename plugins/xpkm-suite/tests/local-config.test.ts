@@ -83,6 +83,17 @@ test("parseXpkmConfigYaml throws YamlConfigSyntaxError on corrupt syntax or trav
   assert.throws(() => parseXpkmConfigYaml(`vault:\n  blocked_paths:\n    - "unclosed`), YamlConfigSyntaxError);
 });
 
+test("sync history and staging copies stay out of vault content even without exclusions", () => {
+  const open = { blockedPaths: [], failClosed: false };
+  for (const path of [".stversions/work/old.md", "work/.STFOLDER/id", "img.png.~#0", "work/.syncthing.file.tmp", "~syncthing~file.tmp"]) {
+    assert.equal(isPathBlockedByState(path, open), true, path);
+  }
+  assert.equal(isPathBlockedByState("work/.stversions-old.md", open), false);
+  const restricted = { ...open, blockedPaths: ["work/private"] };
+  assert.equal(isPathBlockedByState("@local/backups/navigation/old.md", restricted), true);
+  assert.equal(isPathBlockedByState("@local/config.yaml", restricted), false);
+});
+
 test("resolveVaultConfigs enforces Fail-Closed when @local/config.yaml has corrupt syntax or read error", () => {
   const corrupt = resolveVaultConfigs({
     sharedYaml: `vault:\n  blocked_paths: []`,
@@ -203,6 +214,38 @@ test("containsBlockedReference catches Markdown links with trailing ) or #anchor
   assert.equal(svc.containsBlockedReference("[私人域](life)"), true);
   assert.equal(svc.containsBlockedReference("## life"), true);
   assert.equal(svc.containsBlockedReference("Battery life optimization in rendering"), false);
+});
+
+test("mirror protected folders and individual notes to M9 attachments on policy changes", async () => {
+  let yaml = "vault:\n  blocked_paths: []";
+  const svc = new LocalConfigService({
+    vault: { adapter: {
+      async exists(p: string) { return p === "@local/config.yaml"; },
+      async read() { return yaml; },
+    } },
+  } as unknown as ConstructorParameters<typeof LocalConfigService>[0]);
+  const image = "@attachments/work/client/plan/图.drawio.svg";
+  const other = "@attachments/work/client-public/plan/图.drawio.svg";
+  await svc.reload();
+  assert.equal(svc.isPathBlocked(image), false);
+  yaml = "vault:\n  blocked_paths: [work/client, study/demo/article.md]";
+  const reload = svc.reload();
+  assert.equal(svc.isPathBlocked(other), true, "deny while the policy is changing");
+  await reload;
+  assert.equal(svc.isPathBlocked(image), true);
+  assert.equal(svc.isPathBlocked("@attachments\\Work\\Client\\plan\\a.png"), true);
+  assert.equal(svc.isPathBlocked("@raw/files/work/client/source.html"), true);
+  assert.equal(svc.isPathBlocked("@attachments/study/demo/article"), true);
+  assert.equal(svc.isPathBlocked("@attachments/study/demo/article/a.png"), true);
+  assert.equal(svc.isPathBlocked("@attachments/study/demo/article-2/a.png"), false);
+  assert.equal(svc.isPathBlocked("@attachments/shared/a.png"), false);
+  assert.equal(svc.isPathBlocked(other), false);
+  assert.equal(svc.containsBlockedReference("50% ![图](%40attachments/work%2Fclient/plan/a.png)"), true);
+  assert.equal(svc.containsBlockedReference("app://local/vault/%40attachments/study/demo/article/a.png?123"), true);
+  assert.equal(svc.containsBlockedReference(other), false);
+  yaml = "vault:\n  blocked_paths: []";
+  await svc.reload();
+  assert.equal(svc.isPathBlocked(image), false);
 });
 
 test("LocalConfigService synchronously blocks access during in-flight reload window", async () => {

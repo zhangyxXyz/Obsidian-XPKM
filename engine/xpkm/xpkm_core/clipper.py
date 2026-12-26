@@ -23,6 +23,7 @@ from .safety import (
     LockOrDependencyError,
     build_excluded_root_realpaths,
     clean_realpath,
+    content_blocked_prefixes,
     decode_bytes_with_eol,
     is_excluded_root_target,
     is_path_within,
@@ -333,7 +334,7 @@ def _authorize_local_source_path(ctx: XpkmContext, raw_source: str) -> Path:
     v_pref = v_str if v_str.endswith(os.sep) else v_str + os.sep
     if a_str == v_str or a_str.startswith(v_pref):
         rel_logical = str(abs_norm)[len(str(vault_norm)) :].lstrip("\\/").replace("\\", "/")
-        safe_p, _ = resolve_safe_vault_path(ctx.vault_root, rel_logical, ctx.blocked_prefixes)
+        safe_p, _ = resolve_safe_vault_path(ctx.vault_root, rel_logical, content_blocked_prefixes(ctx.blocked_prefixes))
         if not safe_p.is_file():
             raise ConfigOrArgError(f"Local file to clip does not exist: {raw_source}")
         return safe_p
@@ -345,7 +346,7 @@ def _authorize_local_source_path(ctx: XpkmContext, raw_source: str) -> Path:
     src_real = clean_realpath(abs_norm)
     if is_path_within(src_real, vault_real):
         in_vault_rel = real_relative_posix(src_real, vault_real)
-        if is_rel_path_blocked(in_vault_rel, ctx.blocked_prefixes):
+        if is_rel_path_blocked(in_vault_rel, content_blocked_prefixes(ctx.blocked_prefixes)):
             raise BlockedPathError("Access denied: cannot clip from a blocked vault path")
     return abs_norm
 

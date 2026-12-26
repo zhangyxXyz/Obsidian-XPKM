@@ -1,7 +1,11 @@
 ---
-cssclasses: [moc-index, noyaml]
+cssclasses:
+  - moc-index
+  - noyaml
 view-mode: preview
-tags: [moc]
+xpkm-local: true
+tags:
+  - moc
 ---
 
-# 目录名称
+# 知识库目录

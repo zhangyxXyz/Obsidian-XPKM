@@ -120,7 +120,7 @@ class TestVersionsAndAssembly(unittest.TestCase):
             root = Path(tmp)
             src = root / "setup/examples"
             demo = root / "demo"
-            index = "@example/@INDEX.md"
+            index = "@example/01-guide.md"
             diagram = "@example/@attachments/drawio/one.drawio.svg"
             sample = {index: b"![Flow](@attachments/drawio/one.drawio.svg)", diagram: b"public drawing"}
             personal = {
@@ -170,15 +170,19 @@ class TestVersionsAndAssembly(unittest.TestCase):
             with zipfile.ZipFile(archive) as package:
                 prefix = "Obsidian-XPKM-demo/"
                 self.assertCountEqual(package.namelist(),
-                                      [prefix + name for name in (*sample, *shared, "setup/examples.json")])
+                                      [prefix + name for name in (*sample, *shared, "setup/examples.json", "@example/@INDEX.md")])
                 self.assertEqual(package.read(prefix + diagram), sample[diagram])
+                generated = package.read(prefix + "@example/@INDEX.md")
+                self.assertIn(b"xpkm-local: true", generated)
+                self.assertNotIn(b"extra.md", generated)
+                self.assertIn(b"01-guide.md", generated)
                 self.assertIn(index, parse_example_manifest(package.read(prefix + "setup/examples.json")))
 
     def test_examples_cannot_fall_back_to_other_vault_images(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             src = root / "setup/examples"
-            index = src / "@example/@INDEX.md"
+            index = src / "@example/01-guide.md"
             nested = src / "@example/@attachments/showcase/xpkm-avatar-badge.svg"
             legacy = root / "demo/@attachments/showcase/xpkm-avatar-badge.svg"
             for image in (nested, legacy):
@@ -205,16 +209,16 @@ class TestVersionsAndAssembly(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "setup/examples"
             (src / "@example/custom").mkdir(parents=True)
-            (src / "@example/@INDEX.md").write_bytes(b"index")
+            (src / "@example/01-guide.md").write_bytes(b"index")
             with self.assertRaisesRegex(ValueError, "custom"):
                 example_sources(src)
         digest = "a" * 64
         for path in ("@example/custom/x.md", "@example/../x.md", "@example/a:stream.md",
-                     "@example/a.js", "@attachments/a.py", "@example/@index.md", "other/file.md",
+                     "@example/a.js", "@attachments/a.py", "@example/@index.md", "@example/@INDEX.md", "other/file.md",
                      "@attachments/showcase/xpkm-avatar-badge.svg", "@example/@attachments/custom/local.svg"):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 parse_example_manifest(json.dumps({"version": 1, "files": {
-                    "@example/@INDEX.md": digest, path: digest,
+                    "@example/01-guide.md": digest, path: digest,
                 }}).encode())
 
     def test_optional_plugin_installs_survive_assembly_without_entering_release(self) -> None:

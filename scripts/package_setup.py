@@ -19,11 +19,14 @@ INSTALLERS = {
     "install-xpkm.ps1", "install-xpkm.sh", "install_xpkm.py",
     "install-obsidian.ps1", "install-obsidian.sh", "github_assets.py", "github_install.py",
 }
-NAVIGATION_ASSETS = {"setup/syncthing.stignore", "setup/guides/knowledge-architecture.md"}
+NAVIGATION_ASSETS = {
+    "setup/syncthing.stignore", "setup/guides/knowledge-architecture.md",
+    "engine/xpkm/xpkm_core/references.py", "setup/examples/@example/00-guide.md",
+}
 REQUIRED = {
     "LICENSE", "setup/README.md", "engine/xpkm/xpkm.py", "engine/xpkm/mcp_server.py",
     "engine/xpkm/xpkm_core/__init__.py", "engine/xpkm/xpkm_core/config.py",
-    "setup/skills/xpkm/SKILL.md", "setup/examples/@example/@INDEX.md",
+    "setup/skills/xpkm/SKILL.md",
     *NAVIGATION_ASSETS,
     *(f"setup/installers/{name}" for name in INSTALLERS),
 }

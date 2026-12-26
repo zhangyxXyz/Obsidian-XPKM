@@ -20,7 +20,7 @@
 
 - [普通笔记或概念](../templates/knowledge-note.md) · [排障经验](../templates/experience.md) · [手册](../templates/sop.md)
 - [核对清单](../templates/checklist.md) · [系统架构](../templates/architecture.md) · [决策](../templates/decision.md)
-- [含子目录的入口](../templates/domain-index.md) · [专题或月份入口](../templates/topic-index.md)
+- 目录由代码生成，以下文件仅用于核对输出格式。参见[含子目录的索引](../templates/domain-index.md)和[只有文档的索引](../templates/topic-index.md)。
 - [上下文包](../templates/context-package.md)供交接，默认只返回给调用方。[原始剪藏](../templates/raw-clip.md)由 `clip` 负责归档，不能直接当作正式页。
 
 ## `type: timeline` 跨方案特殊契约

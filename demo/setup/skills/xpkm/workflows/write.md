@@ -14,7 +14,7 @@
    - 按 [reference/source-tracking.md](../reference/source-tracking.md) 在文档末尾内嵌 `## 对话摘要`（来源统一写 `来自对话（摘要已内嵌于本文#对话摘要）`，绝不引用临时会话缓存路径）。
 3. **`summary`（跨页综合与专题重组）**：
    - 先通过 `xpkm query` + `xpkm read --neighbors` 读齐相关页面，识别重叠与缺口；
-   - 跨页综合需写出独立结论、比较或操作顺序。以描述内容的文件名和 `type: architecture`、`sop` 或 `note` 保存，用相对链接指向依据。纯导航内容归入对应目录的 `@INDEX.md`。
+   - 跨页综合需写出独立结论、比较或操作顺序。以描述内容的文件名和 `type: architecture`、`sop` 或 `note` 保存，用相对链接指向依据。各级目录由程序从文件结构生成。
 
 ## 二、写前查重与归属决策（Canonical Home）
 
@@ -36,10 +36,9 @@
 
 ## 四、写后检查
 
-1. **核对导航并补充导读**
-   - XPKM Suite 的 M8 默认维护结构。先读取最新 `@INDEX.md`，按链接目标去重，保留现有顺序、手写说明和别名。根据正文补充中文标题、简短用途或阅读顺序。标题不带计数，普通 Markdown 列表默认展开。
-   - 插件未运行、移动后有漏项或批量导入时，先用 `xpkm directories --json` 预演。仅当计划属于授权范围时执行 `xpkm directories --apply --json`。若计划涉及无关目录，按本次变更逐级补齐，从正文所在目录向上核对到根。每级只列本级文档 `- [标题](slug.md)` 与直属子目录入口 `- [目录名](child/@INDEX.md)`。缺失时参照[含子目录模板](../templates/domain-index.md)和[专题模板](../templates/topic-index.md)补齐，替换全部示例。移动时核对新旧两条路径。
-   - 日记按现有分期归档。按月时在 `diary/@INDEX.md` 链接 `YYYY-MM/@INDEX.md`，在该月索引按日期倒序链接每日文件。只处理可见知识目录，不因本机同步缺失或隐私阻断删除共享条目。
+1. **核对本机目录**
+   - M8 自动生成各级 `@INDEX.md`，只列直属子目录和同级文档。核对路径与正文 H1，日记按日期倒序。导读或使用说明写入正文，勿手工编排目录。
+   - 插件离线、批量导入或移动后，先用 `xpkm directories --json` 预演。核对新旧路径和备份范围，按授权用 `xpkm directories --apply --json` 重建。跳过受限资料。
 2. **检查结果并回查正文**
    ```bash
    python -B setup/tools/xpkm/xpkm.py --vault . lint --strict --check --json
@@ -49,7 +48,7 @@
    - 仅在本机建立全文索引时用 `xpkm index --incremental --no-embed --json`。禁止写入检索缓存或无需数据库时跳过建库。
    - 以用户常用词 `query` 验证新内容能被找到，离线指定 `--mode tree`。必要时用 `read` 再看更新后的原文，区分“已写入”和“可召回”。
 3. **按需刷新 `Home.md`**
-   - 若变更影响总览且需要刷新，先用 `xpkm home --check` 核对，再按授权运行 `xpkm home --apply`。存在 `blocked_paths` 时避免用局部视图覆盖更完整的共享内容。若返回退出码 `3`，保持原 `Home.md` 不动。
+   - 先用 `xpkm home --check` 核对，再按授权运行 `xpkm home --apply`。1.0.3 起只维护本机可见范围的生成页。权限变化按[目录隔离与验收](maintain.md#目录隔离与验收)刷新。若返回退出码 `3`，保持原文件不动。
 4. **重大变更记审计日志**：
    - 若涉及目录重组、重大 `decision` 落地或契约演进，运行：
      ```bash

@@ -87,7 +87,7 @@ git clone https://github.com/zhangyxXyz/Obsidian-XPKM.git
 cd Obsidian-XPKM/demo
 ```
 
-Click a folder to expand or collapse it. Double-click its name to open its `@INDEX.md` or create it if missing. Root, Brain, Domain, Topic and monthly diary indexes each list only immediate child indexes and local notes. XPKM Suite maintains these links automatically. The [navigation guide](docs/query-and-taxonomy.md) explains how to preserve descriptions, repair missing links and check search scope.
+Click a folder to expand or collapse it. Double-click the name to open its `@INDEX.md` or create it if missing. XPKM Suite generates each list from immediate subfolders and local notes. Folder links use the folder name. Note links use the first H1 or the filename if no H1 exists. Put reading guides in regular notes. See [navigation and search](docs/query-and-taxonomy.md).
 
 The [layout and interaction examples](demo/@example/@INDEX.md) cover seven topics, including [images and media](demo/@example/02-media-images-and-codeview.md) and [Draw.io diagrams](demo/@example/07-drawio.md). The live queries in example 05 require Dataview. Enable JavaScript queries for the section counts. Assembly preserves local installations of Dataview and Style Settings. Release packages include only their default settings.
 

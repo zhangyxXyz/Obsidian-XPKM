@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
 from .config import RESERVED_INDEX_FILENAMES, XpkmContext
-from .parser import parse_markdown_page
+from .references import parse_visible_page
 from .safety import (
     exact_dir_filenames,
     is_excluded_dir,
@@ -81,7 +81,7 @@ def trace_indexes(ctx: XpkmContext, pages: Iterable[str], score: Callable[[str],
             text, _ = read_text_with_eol(base / name, strict_utf8=True)
         except (OSError, UnicodeError):
             continue
-        page = parse_markdown_page(idx, text, vault_root=ctx.vault_root)
+        page, _ = parse_visible_page(ctx, idx, text)
         nav.indexes_read += 1
         trail = [*path, idx]
         branch = max(inherited, score(page.title) if folder else 0.0)
