@@ -28,6 +28,17 @@ class TestArticleLayout(unittest.TestCase):
         cls.kit = "\n".join(text(p) for p in KIT.glob("[0-9]*.md"))
         cls.css = re.sub(r"/\*.*?\*/", "", text(ROOT / "themes/xpkm/theme.css"), flags=re.S)
 
+    def test_font_defaults_match_style_settings_and_demo(self):
+        theme = ROOT / "themes/xpkm/theme.css"
+        self.assertEqual(theme.read_bytes(), (ROOT / "demo/.obsidian/themes/XPKM/theme.css").read_bytes())
+        for name in ("xpkm-font-sans", "xpkm-font-mono"):
+            section = text(theme).split(f"  - id: {name}\n", 1)[1].split("\n  - id:", 1)[0]
+            setting = re.search(r'(?m)^    default: "([^"]+)"$', section).group(1)
+            stack = re.search(rf"--{name}:\s*([^;]+);", self.css).group(1)
+            self.assertEqual(setting, stack)
+            self.assertTrue(stack.startswith("'0xProto Nerd Font Mono', '0xProto Nerd Font',"))
+            self.assertNotIn("monolisa", stack.casefold())
+
     def test_example_lookup_paths(self):
         # Resolve from the vault, including on machines with a user-level Skill copy.
         paths = set(re.findall(r"@example/([^`\"\s]+\.md)", self.guide))

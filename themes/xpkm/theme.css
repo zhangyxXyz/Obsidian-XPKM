@@ -276,11 +276,15 @@ settings:
   - id: xpkm-font-sans
     title: Body & reading font stack
     title.zh: 正文阅读字体栈
+    description: Put your preferred local font first here to keep it across theme updates.
+    description.zh: 可在这里将本机字体放在首位，更新主题时保留个人偏好。
     type: variable-text
     default: "'0xProto Nerd Font Mono', '0xProto Nerd Font', 'JetBrains Mono', 'MesloLGM NF', Consolas, 'Courier New', 'GenSenMaruGothic TW TTF', sans-serif"
   - id: xpkm-font-mono
     title: Monospace & file tree font stack
     title.zh: 等宽代码与文件树字体栈
+    description: Set the font order for code and the file tree independently of the reading font.
+    description.zh: 单独指定代码与文件树的字体顺序，不影响正文阅读字体。
     type: variable-text
     default: "'0xProto Nerd Font Mono', '0xProto Nerd Font', 'JetBrains Mono', 'MesloLGM NF', Consolas, 'Courier New', 'GenSenMaruGothic TW TTF', monospace"
   - id: xpkm-line-width
