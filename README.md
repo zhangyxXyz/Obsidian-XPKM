@@ -1,16 +1,24 @@
+<div align="center">
+
+<img src="docs/assets/xpkm.svg" alt="XPKM" width="88" height="88">
+
 # Obsidian-XPKM
 
-**English** | [简体中文](README.zh-CN.md)
+Keep a journal, manage tasks and search your Markdown notes offline in Obsidian.
 
-**Obsidian-XPKM** brings daily tasks, quick notes and reference material together in an Obsidian vault. Browse the Markdown files by folder or search them offline with Python. The theme, workspace plugin and search engine are also available separately.
+**English** · [简体中文](README.zh-CN.md)
 
-**[Download the demo vault](https://github.com/zhangyxXyz/Obsidian-XPKM/releases/latest)** · [Quick start](#quick-start) · [All release packages](https://github.com/zhangyxXyz/Obsidian-XPKM/releases)
+[![Release](https://img.shields.io/github/v/release/zhangyxXyz/Obsidian-XPKM?style=flat-square&label=release&color=3978de)](https://github.com/zhangyxXyz/Obsidian-XPKM/releases/latest)
+[![License](https://img.shields.io/github/license/zhangyxXyz/Obsidian-XPKM?style=flat-square&color=168572)](LICENSE)
+
+</div>
+
+![Daily notes and calendar in dark and light mode](themes/xpkm/screenshot.png)
 
 ## What's new in v1.0.3
 
 - **Local navigation.** Each device builds its own `@INDEX.md` pages and root `Home.md` from visible notes. Updates back up handwritten indexes and preserve custom home pages.
 - **Offline search on first use.** Setup builds local full-text and link indexes. Desktop maintenance can update `wiki.db` without calling a model. See the [search architecture guide in the vault (Chinese)](demo/setup/knowledge-architecture.md) and the [Syncthing template](setup/syncthing.stignore).
-
 - **Install only what you need.** Download Setup from [Releases](https://github.com/zhangyxXyz/Obsidian-XPKM/releases) and select any combination of the five components. Setup checks each package version and SHA-256 digest.
 - **Preview updates to an existing vault.** Setup preserves personal notes, settings and templates, stops on locally modified code and keeps the demo in a separate folder.
 
@@ -20,8 +28,6 @@
 - **Keep one note per track per day.** Work, personal and study diaries live under `work/diary/`, `life/diary/` and `study/diary/`, grouped by month by default. See the [daily note example](setup/examples/@example/06-diary-and-timeline.md).
 - **Review memos on Home.** Filter entries marked `#待整理` and turn a memo into a task while keeping the original entry in your diary.
 - **Work with illustrations and reading cards.** Browse a note's images in a gallery, edit Draw.io diagrams on desktop and track reading and viewing progress. Try the [seven examples](demo/@example/@INDEX.md).
-
-![Obsidian-XPKM Dual Theme Preview](themes/xpkm/screenshot.png)
 
 ---
 

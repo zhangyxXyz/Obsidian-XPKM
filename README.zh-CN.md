@@ -1,16 +1,24 @@
+<div align="center">
+
+<img src="docs/assets/xpkm.svg" alt="XPKM" width="88" height="88">
+
 # Obsidian-XPKM
 
-[English](README.md) | **简体中文**
+在 Obsidian 里写日记、管理待办，离线检索 Markdown 笔记。
 
-**Obsidian-XPKM** 把每日待办、速记和参考资料放在同一个 Obsidian 库里。你可以沿文件夹逐级浏览 Markdown 笔记，也可以用 Python 离线检索原文。主题、工作台插件和检索引擎均可单独安装。
+[English](README.md) · **简体中文**
 
-**[下载示例库](https://github.com/zhangyxXyz/Obsidian-XPKM/releases/latest)** · [快速开始](#快速开始) · [全部发布包](https://github.com/zhangyxXyz/Obsidian-XPKM/releases)
+[![最新版本](https://img.shields.io/github/v/release/zhangyxXyz/Obsidian-XPKM?style=flat-square&label=release&color=3978de)](https://github.com/zhangyxXyz/Obsidian-XPKM/releases/latest)
+[![开源协议](https://img.shields.io/github/license/zhangyxXyz/Obsidian-XPKM?style=flat-square&color=168572)](LICENSE)
+
+</div>
+
+![日记与日历侧栏的深浅主题预览](themes/xpkm/screenshot.png)
 
 ## v1.0.3 更新
 
 - **本机生成目录和总览**。同步笔记和附件后，各设备按能看到的内容生成各级 `@INDEX.md` 和根目录 `Home.md`。旧目录修改前有本机备份，自定义主页保持原样。
 - **离线建库**。Setup 在安装或升级时维护导航、全文索引和链接。桌面端可以增量更新本机 `wiki.db`，无需先配置模型。详情见知识库原文[《XPKM 知识库架构与检索设计》](demo/setup/knowledge-architecture.md)和[同步模板](setup/syncthing.stignore)。
-
 - **按需安装和升级**。从[发布页](https://github.com/zhangyxXyz/Obsidian-XPKM/releases)下载独立 Setup，选择主题、插件、引擎、配套工具或 Demo，安装器会核对每个包的版本和 SHA-256。
 - **保护已有库**。先预览变更。安装器保留笔记、模板和个人配置，遇到本地改过的程序文件会暂停。Demo 使用独立目录。
 
@@ -20,8 +28,6 @@
 - **每条轨道每天一篇日记**。工作、私人和研学分别写入 `work/diary/`、`life/diary/` 和 `study/diary/`，默认按月分目录。参见[单日日记示例](setup/examples/@example/06-diary-and-timeline.md)。
 - **在主页整理速记**。筛选带 `#待整理` 的条目，一键转成待办，原始速记仍保留在日记里。
 - **浏览插图与记录阅读进度**。用画廊翻看整篇笔记的插图，在桌面端编辑 Draw.io 图，用卡片记录阅读或观影进度。可从[七组示例](demo/@example/@INDEX.md)开始体验。
-
-![Obsidian-XPKM 明暗双主题预览](themes/xpkm/screenshot.png)
 
 ---
 

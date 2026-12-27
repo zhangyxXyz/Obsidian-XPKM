@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-labelledby="title">
+  <title id="title">XPKM</title>
+  <defs>
+    <linearGradient id="page" x1="14" y1="84" x2="82" y2="12" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5054ed"/>
+      <stop offset=".5" stop-color="#208bf7"/>
+      <stop offset="1" stop-color="#20d5bc"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="9" y1="10" x2="43" y2="44" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#b38bff"/>
+      <stop offset="1" stop-color="#6641dc"/>
+    </linearGradient>
+    <path id="leaf" d="M10 10h13c7 0 12 3 16 8l6 8-14 18L7 15a3 3 0 0 1 3-5Z"/>
+  </defs>
+  <g fill="url(#fold)">
+    <use href="#leaf"/>
+    <use href="#leaf" transform="rotate(180 48 48)"/>
+  </g>
+  <path fill="url(#page)" d="M10 86a3 3 0 0 1-2.4-4.8L57 18c4-5 9-8 16-8h13a3 3 0 0 1 2.4 4.8L39 78c-4 5-9 8-16 8Z"/>
+</svg>
