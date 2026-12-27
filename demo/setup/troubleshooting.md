@@ -2,7 +2,7 @@
 type: sop
 status: current
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-27
 summary: "诊断查错库、模型不可用、目录断链与安装冲突，核对本机状态并恢复升级前文件。"
 tags: [setup, xpkm, troubleshooting]
 aliases: [升级和回滚, 离线自检]
@@ -26,6 +26,8 @@ python -B setup/tools/xpkm/xpkm.py --vault . query "知识库" --mode tree --top
 
 | 症状 | 先做什么 | 后续 |
 | --- | --- | --- |
+| 同名技能出现多次 | 在个人库运行[本机安装预演](getting-started.md#同步后的库安装本机工具)，省略 `--clients` | 核对准备清理的副本，保留有不同内容的版本，完成后重开 AI 会话 |
+| 找不到 Codex 专用角色 | 直接用 `xpkm` 技能检索、写作和维护 | 需要角色分工时再加 `--with-agents` 安装 |
 | 模型离线或向量待补 | 直接用 `query "问题" --mode tree` | 有 FTS5 时可先 `index --no-embed`，服务恢复后 `index --incremental` |
 | 修改 YAML 后仍连接旧服务 | 检查 `status` 中的 `models` 和本机 `@local/models.json` | [重新选择服务](model-access.md)，或用 `--model-mode config` 恢复 YAML |
 | 原生链接未出现 | 检查 `blocked_paths` 和桌面端是否打开目标库 | [核对自动发现条件](obsidian-cli.md)，保留已有隐私规则 |
@@ -41,8 +43,8 @@ python -B setup/tools/xpkm/xpkm.py --vault . query "知识库" --mode tree --top
 ## 升级时保护本机修改
 
 1. 从可信的原工程或完整示例包运行[安装预演](getting-started.md)，核对目标目录。只更新库内工具时加 `--skip-user`。只安装用户工具时可从已同步的库内运行。
-2. `ADD` 表示新增，`UPDATE` 表示准备更新，`KEEP` 表示保留本地版本。遇到 `CONFLICT` 时先比较差异。需要保留两份修改时先手工合并，在副本验证。
-3. 旧版没有安装记录时，先用 `--overwrite-tools --dry-run` 核对范围。确认后去掉 `--dry-run`，备份并更新 CLI、安装脚本、技能和角色。已有的指南、模板和默认库保持原样。PowerShell 对应 `-OverwriteTools`。若工具有定制内容，请先合并。另一个互斥选项 `--overwrite` 连定制模板和指南也会替换。
+2. `ADD` 表示新增，`UPDATE` 表示更新，`KEEP` 表示保留，`RETIRE` 表示备份后移除。默认更新只清理可确认与共享技能等价且未改动的客户端副本。遇到 `CONFLICT` 时先比较差异。需要保留两份修改时先手工合并，在副本验证。
+3. 旧版没有安装记录时，先用 `--overwrite-tools --dry-run` 核对范围。确认后去掉 `--dry-run`，备份并更新所选工具。已安装的 Codex 角色和唯一一份 OpenSpec 桥接技能不会因省略选装参数而卸载。已有的指南、模板和默认库保持原样。PowerShell 对应 `-OverwriteTools`。若工具有定制内容，请先合并。另一个互斥选项 `--overwrite` 连定制模板和指南也会替换。
 4. 替换已有文件时，查看安装器打印的 `@local/backups/install-…/manifest.json`。其中 `destination` 是安装位置，`original` 对应备份文件名。恢复前先保存安装后的新编辑，按清单逐个还原。没有原件的新增文件先确认用途。不要把备份目录同步给其他设备。
 5. 重新运行 `doctor --offline` 和一次实际查询。若切换过默认库，回到原库重新登记默认路径。桌面端更新插件后重新加载插件。
 

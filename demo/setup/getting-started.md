@@ -2,7 +2,7 @@
 type: sop
 status: current
 created: 2026-12-01
-updated: 2026-12-26
+updated: 2026-12-27
 summary: "在 Windows、macOS 和 Linux 接入已有知识库或创建空白库，先离线验证，再选配 Obsidian、Skill 和混合检索。"
 tags: [setup, xpkm, onboarding]
 aliases: [新设备接入, 快速上手]
@@ -23,6 +23,8 @@ python -B setup/installers/install_xpkm.py --github --components all --vault ../
 ```
 
 `personal` 包含 `xpkm`、`xpkm-suite`、`xpkm-engine`、`xpkm-setup`。单选 `xpkm-demo` 时把 `--vault` 指向空目录或此前由 GitHub 模式安装的 Demo。与其他组件组合时单独指定 `--demo-dir`。这种方式保留用户笔记、配置和启用列表，首次安装后需手动启用主题或插件。冲突时会停止，先核对本地修改。旧库接管与备份规则见[独立 Setup 指南](https://github.com/zhangyxXyz/Obsidian-XPKM/blob/main/setup/README.md)。
+
+GitHub 模式只更新库内文件。想让本机 AI 默认查询这个库，请在个人库根目录继续[安装本机工具](#同步后的库安装本机工具)。
 
 ## 已有库先查一篇
 
@@ -84,20 +86,23 @@ python3 -B "$kit" --vault . --dry-run
 python3 -B "$kit" --vault .
 ```
 
-默认安装 `xpkm` 技能和三个 Codex 角色，并登记本机默认库。重开终端和 AI 会话后使用。安装器不改全局 `AGENTS.md`。可选参数按需要组合。
+默认只向 `~/.agents/skills/xpkm/` 安装一份共享技能，登记本机默认库，并刷新目录、总览和全文索引。Codex 和 Cursor 共用这份技能。无需专用角色，助手也能直接完成检索、整理和维护。重开终端和 AI 会话后使用。安装器不改全局 `AGENTS.md`。
+
+需要分工时可选装三个 Codex 角色，分别负责核验、整理和维护，写入 `~/.codex/agents/`。项目已经使用 OpenSpec 时，可单独选装桥接技能 `openspec-knowledge-bridge`，用来对照项目规格和个人经验。桥接技能不会安装 OpenSpec CLI 或初始化项目。
 
 | 需要 | PowerShell | Bash / Python |
 | --- | --- | --- |
 | 只部署库内工具，保持用户环境 | `-SkipUser` | `--skip-user` |
 | 安装技能，保留原默认库 | `-SkipEnvPersist` | `--skip-persist` |
-| 选择技能副本 | `-Clients agents,codex,cursor` | `--clients agents,codex,cursor` |
-| 启用 OpenSpec 桥接技能 | `-WithOpenSpec` | `--with-openspec` |
+| 选装 Codex 角色 | `-WithAgents` | `--with-agents` |
+| 选装 OpenSpec 桥接技能 | `-WithOpenSpec` | `--with-openspec` |
+| 显式指定技能目标，例如仅装到 Cursor | `-Clients cursor` | `--clients cursor` |
 | 安装或更新官方示例 | `-WithExamples` | `--with-examples` |
 | 本次跳过示例，保留已有文件 | `-WithoutExamples` | `--without-examples` |
 | 检查将要更改的文件 | `-DryRun` | `--dry-run` |
 | 接管旧版工具，保留模板、指南和默认库 | `-OverwriteTools` | `--overwrite-tools` |
 
-出现 `KEEP` 或 `CONFLICT` 时，先看[升级和恢复](troubleshooting.md)。如需从零安装前端，请保留一份原工程或完整 demo 作为资源来源。
+`--clients` 只控制技能目录。`agents`、`codex`、`cursor` 分别对应 `~/.agents/skills/`、`~/.codex/skills/`、`~/.cursor/skills/`，可用逗号组合。常规安装省略此项即可。更新前用 `--dry-run` 检查旧副本的处理计划，详见[升级和恢复](troubleshooting.md#升级时保护本机修改)。如需从零安装前端，请保留一份原工程或完整 demo 作为资源来源。
 
 ## 选择排版与交互示例
 

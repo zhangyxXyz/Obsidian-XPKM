@@ -43,7 +43,8 @@ from xpkm_core.safety import (
 from xpkm_core.yaml_lite import load_yaml_file
 
 HOME = Path.home().resolve()
-CODEX = Path(os.environ.get("CODEX_HOME") or HOME / ".codex").expanduser().resolve()
+CODEX_PATH = Path(os.environ.get("CODEX_HOME") or HOME / ".codex").expanduser().absolute()
+CODEX = CODEX_PATH.resolve()
 CLIENTS = {"agents": HOME / ".agents", "codex": CODEX, "cursor": HOME / ".cursor"}
 SCRIPTS = ("install-xpkm.ps1", "install-xpkm.sh", "install_xpkm.py", "github_assets.py", "github_install.py")
 GUIDES = ("getting-started.md", "usage.md", "troubleshooting.md", "model-access.md",
@@ -75,7 +76,8 @@ def arguments():
     parser.add_argument("--dry-run", action="store_true", help="Show planned changes without writing to the vault or user profile.")
     parser.add_argument("--skip-persist", action="store_true", help="Do not change the default vault.")
     parser.add_argument("--skip-user", action="store_true", help="Only deploy the vault kit. Do not install user tools or persist a root.")
-    parser.add_argument("--clients", help="Comma-separated skills targets: agents,codex,cursor. Default: agents plus existing copies.")
+    parser.add_argument("--clients", help="Explicit skill targets: agents,codex,cursor. Default: shared ~/.agents/skills only, retire identical client copies.")
+    parser.add_argument("--with-agents", action="store_true", help="Install three optional Codex roles under CODEX_HOME/agents.")
     parser.add_argument("--with-openspec", action="store_true", help="Also install the optional OpenSpec bridge skill.")
     examples = parser.add_mutually_exclusive_group()
     examples.add_argument("--with-examples", dest="examples", action="store_const", const=True,
@@ -103,7 +105,7 @@ def arguments():
     if args.github:
         if not args.vault or not args.components:
             parser.error("--github requires --vault and --components")
-        if (args.overwrite or args.install_obsidian or args.with_openspec or args.clients is not None
+        if (args.overwrite or args.install_obsidian or args.with_agents or args.with_openspec or args.clients is not None
                 or args.examples is not None or args.interactive or any(x is not None for x in (
                     args.model_mode, args.model_url, args.embedding_model, args.embedding_dim, args.judge_model))):
             parser.error("--github only accepts component selection, destinations, --init, --syncthing, --dry-run and --overwrite-tools")
@@ -111,8 +113,8 @@ def arguments():
         parser.error("--components and --demo-dir require --github")
     if args.init and not args.vault:
         parser.error("--init needs an explicit --vault")
-    if args.skip_user and (args.clients or args.with_openspec):
-        parser.error("--skip-user cannot be combined with --clients or --with-openspec")
+    if args.skip_user and (args.clients or args.with_agents or args.with_openspec):
+        parser.error("--skip-user cannot be combined with --clients, --with-agents or --with-openspec")
     if args.overwrite_tools and args.install_obsidian:
         parser.error("--overwrite-tools preserves local settings. Run --install-obsidian separately to merge frontend settings.")
     if args.clients is not None:
@@ -167,6 +169,8 @@ class Plan:
         self.changes: dict[Path, tuple[bytes | None, bytes | None]] = {}
         self.conflicts: list[Path] = []
         self.created_dirs: list[Path] = []
+        self.retired_dirs: set[Path] = set()
+        self.shared_copies: dict[Path, tuple[Path, bytes]] = {}
 
     def target(self, path: Path) -> Path:
         if self.vault and path.is_relative_to(self.vault):
@@ -224,6 +228,10 @@ class Plan:
         if (path.read_bytes() if path.exists() else None) != old:
             raise ValueError(f"Destination changed during install: {path}")
         if new is None:
+            if path in self.shared_copies:
+                shared, expected = self.shared_copies[path]
+                if self.target(shared).read_bytes() != expected:
+                    raise ValueError(f"Shared skill changed during install: {shared}")
             path.unlink()
             return
         if self.vault and path.is_relative_to(self.vault):
@@ -264,6 +272,11 @@ class Plan:
         except (Exception, KeyboardInterrupt):
             self.rollback(written)
             raise
+        for folder in sorted(self.retired_dirs, key=lambda p: len(p.parts), reverse=True):
+            try:
+                self.target(folder).rmdir()  # Never recurse or remove an enclosing skills directory.
+            except (OSError, ValueError, XpkmError):
+                print(f"  KEEP directory {folder}")
 
     def rollback(self, written):
         for path in reversed(written):
@@ -553,6 +566,60 @@ def install_examples(plan: Plan, args, source_policy):
     plan.add(manifest, inventory_bytes, kind="example")
 
 
+def retire_duplicate_skills(plan: Plan, name: str, kit: dict[Path, bytes], baseline: dict):
+    """Only retire a complete copy of the shared kit, before or after a managed upgrade."""
+    shared = CLIENTS["agents"] / "skills" / name
+    if Path("SKILL.md") not in kit:
+        return
+    previous = {}
+    try:
+        for rel, data in kit.items():
+            path = plan.target(shared / rel)
+            old = path.read_bytes() if path.is_file() else None
+            if plan.changes.get(path, (old, old))[1] != data:
+                return  # No shared installation (e.g. the only bridge lives in Cursor).
+            if old == data or (old is not None and baseline.get(str(path)) == digest(old)):
+                previous[rel] = old
+    except (OSError, ValueError, XpkmError):
+        return
+
+    dirs = {parent for rel in kit for parent in rel.parents}
+    for home in dict.fromkeys((CODEX, CLIENTS["cursor"])):
+        root = home / "skills" / name
+        if root == shared or (home == CODEX and CODEX_PATH != CODEX):
+            continue
+        if root.is_relative_to(ROOT) or (plan.vault and root.is_relative_to(plan.vault)):
+            continue
+        try:
+            if not plan.target(root).exists():
+                continue
+            # Enumerate only the expected directories. Extra, hidden, linked or
+            # missing entries protect the entire copy, including its entry point.
+            entries = {entry.relative_to(root) for d in dirs
+                       for entry in plan.target(root / d).iterdir()}
+            if entries != (kit.keys() | dirs) - {Path(".")}:
+                print(f"  KEEP local skill {root}")
+                continue
+            copy = {}
+            for rel in kit:
+                item = plan.target(root / rel)
+                if not item.is_file():
+                    break
+                copy[rel] = item.read_bytes()
+        except (OSError, ValueError, XpkmError):
+            print(f"  KEEP local skill {root}")
+            continue
+        if len(copy) != len(kit) or (copy != kit and copy != previous):
+            print(f"  KEEP local skill {root}")
+            continue
+        for rel, original in copy.items():
+            path = root / rel
+            plan.changes[path] = (original, None)
+            plan.shared_copies[path] = (shared / rel, kit[rel])
+            plan.hashes.pop(str(path), None)
+        plan.retired_dirs.update(root / d for d in dirs)
+
+
 def distribute(plan: Plan, args):
     vault = plan.vault
     source_policy = load_xpkm_context(cli_vault=ROOT, skip_model_profile=True).blocked_prefixes if is_vault(ROOT) else []
@@ -602,6 +669,8 @@ def distribute(plan: Plan, args):
             if file.is_file() and file.name not in ("@INDEX.md", "INDEX.md"):
                 copy(file, dest / file.name, kind="content")
 
+    deduplicate = not args.skip_user and args.clients is None
+    baseline = plan.hashes.copy()
     for name in ("xpkm", "openspec-knowledge-bridge"):
         folder = SETUP / "skills" / name
         if not (folder / "SKILL.md").is_file():
@@ -610,23 +679,29 @@ def distribute(plan: Plan, args):
             continue
         targets = [vault / "setup/skills" / name] if vault and vault != ROOT else []
         if not args.skip_user and (name == "xpkm" or args.with_openspec):
-            for client, home in CLIENTS.items():
-                target = home / "skills" / name
-                if (client in args.clients if args.clients else client == "agents" or (target / "SKILL.md").exists()):
-                    targets.append(target)
-        if not targets:
+            targets.extend(home / "skills" / name for client, home in CLIENTS.items()
+                           if client in (args.clients or {"agents"}))
+        if not targets and not deduplicate:
             continue
+        kit = {}
         for file in files(folder, (".md", ".py", ".yaml", ".yml", ".json", ".sh", ".ps1")):
-            for destination in targets:
-                copy(file, destination / file.relative_to(folder))
+            rel = file.relative_to(folder)
+            kit[rel] = checked(ROOT, file, source_policy).read_bytes()
+            for destination in dict.fromkeys(targets):
+                if destination / rel != file:
+                    plan.add(destination / rel, kit[rel], kind="tool")
+        if deduplicate:
+            retire_duplicate_skills(plan, name, kit, baseline)
 
-    agents = sorted(f for f in (SETUP / "agents").glob("xpkm-*.toml") if "sync-conflict" not in f.name)
-    if not agents:
-        raise ValueError("Missing setup/agents/xpkm-*.toml")
-    for file in agents:
+    for role in ("collector", "curator", "maintainer"):
+        file = SETUP / "agents" / f"xpkm-{role}.toml"
+        if not file.is_file():
+            if args.with_agents:
+                raise ValueError(f"Missing {file}")
+            continue
         if vault and vault != ROOT:
             copy(file, vault / "setup/agents" / file.name)
-        if not args.skip_user:
+        if args.with_agents:
             copy(file, CODEX / "agents" / file.name)
 
 

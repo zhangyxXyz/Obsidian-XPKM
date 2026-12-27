@@ -32,12 +32,24 @@ python -B setup/installers/install_xpkm.py --github --components all --vault ../
 | `xpkm` | `.obsidian/themes/XPKM/` 的主题文件和封面 |
 | `xpkm-suite` | `.obsidian/plugins/xpkm-suite/` 中的程序文件，保留 `data.json` |
 | `xpkm-engine` | `setup/tools/xpkm/` 下的 CLI、MCP 和核心代码 |
-| `xpkm-setup` | 库内安装器、私有运行环境、指南、技能和角色，补充缺少的模板、字体与 CSS 片段 |
+| `xpkm-setup` | 库内安装器、私有运行环境、指南、技能和角色模板，补充缺少的笔记模板、字体与 CSS 片段 |
 | `xpkm-demo` | 完整示例库，仅允许空目录或此前由 GitHub 模式安装的 Demo |
 
 用逗号组合任意组件。只选 Demo 时，`--vault` 指向独立示例库。与其他组件一起选时，`--demo-dir` 和 `--vault` 必须互不包含。手工解压的 Demo 没有安装记录，请先选空目录。安装不更改本机默认库、用户级技能或已有 Obsidian 启用列表。首次安装后，在 Obsidian 设置中手动选择主题、启用插件。
 
 PowerShell 可运行 `./setup/installers/install-xpkm.ps1 -GitHub -Components xpkm,xpkm-suite -VaultRoot ../MyVault -DryRun`，指定 Demo 用 `-DemoDir`。Bash 入口 `bash setup/installers/install-xpkm.sh` 接受相同的 Python 参数。更新 Setup 后，后续可以在目标库内运行新版入口，旧库可能使用 `setup/install_xpkm.py`。
+
+## 让本机 AI 使用个人库
+
+在个人库根目录运行[本机安装](guides/getting-started.md#同步后的库安装本机工具)，省略 `--github`。默认将库路径写入 `~/.config/xpkm/root`，Windows 还会登记用户环境变量 `XPKM_ROOT`。Setup 为 Codex 和 Cursor 安装一份共享技能 `~/.agents/skills/xpkm/`，并刷新本机目录、总览和全文索引。库内的 `setup/skills/` 和 `setup/agents/` 供各设备安装时取用。
+
+| 需要 | 本机安装选项 | 安装结果 |
+| --- | --- | --- |
+| 查笔记、写作、整理和维护 | 无需额外参数 | 助手按[共享技能](skills/xpkm/SKILL.md)中的工作流完成 |
+| 在 Codex 中按角色分工 | `--with-agents` | `~/.codex/agents/` 下的核验、整理、维护三个角色 |
+| 项目已使用 OpenSpec，需要对照规格与个人经验 | `--with-openspec` | [桥接技能](skills/openspec-knowledge-bridge/SKILL.md)安装到 `~/.agents/skills/openspec-knowledge-bridge/`，不装 OpenSpec CLI，也不初始化项目 |
+
+两个选项可单独使用，也可组合。常规更新保留已安装的角色和独立桥接技能。仅在客户端需要专属路径时用 `--clients` 显式指定技能目标。升级前用 `--dry-run` 核对将清理的重复副本，详见[升级与恢复](guides/troubleshooting.md#升级时保护本机修改)。
 
 ### 更新规则与恢复
 
@@ -77,7 +89,6 @@ python -B engine/xpkm/xpkm.py --vault demo directories
 - [从 NAS 按需取回知识库](guides/nas-retrieval.md)介绍如何定位库根，按原路径下载和离线核对。
 - [日常使用](guides/usage.md)提供自然语言示例、检索参数和维护流程。
 - [检索排查与升级恢复](guides/troubleshooting.md)解释冲突、备份和返回码。
-- [核心技能](skills/xpkm/SKILL.md)按需选择查阅、写入、交接、整理或维护流程。[OpenSpec 桥接](skills/openspec-knowledge-bridge/SKILL.md)用于项目变更与长期经验对照。
 
 ## 可选示例
 

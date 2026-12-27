@@ -44,7 +44,7 @@
 | [XPKM 主题](themes/xpkm/) | Obsidian 亮色与暗色主题 | [English](themes/xpkm/README.md) · [简体中文](themes/xpkm/README.zh-CN.md) | `xpkm-theme-*.zip` |
 | [XPKM Suite](plugins/xpkm-suite/) | 12 个可独立开关的模块，另有插图和阅读卡片工具 | [English](plugins/xpkm-suite/README.md) · [简体中文](plugins/xpkm-suite/README.zh-CN.md) | `xpkm-suite-*.zip` |
 | [XPKM Engine](engine/xpkm/) | Python CLI 与 MCP 服务，支持目录检索、SQLite FTS5 全文检索及可选的向量检索和精排 | [English](engine/xpkm/README.md) · [简体中文](engine/xpkm/README.zh-CN.md) | `xpkm-engine-*.zip` |
-| [配套工具](setup/) | 字体、配置、模板、技能、智能体与安装脚本 | [安装与升级](setup/README.md) | `xpkm-setup-*.zip` |
+| [配套工具](setup/) | 字体、配置、模板、安装脚本、共享技能及可选的 Codex 角色和 OpenSpec 桥接 | [安装与升级](setup/README.md) | `xpkm-setup-*.zip` |
 | [示例库](demo/) | 含示例笔记的完整 Obsidian 库 | [示例导览](demo/SHOWCASE-GUIDE.md) | `Obsidian-XPKM-demo-v*.zip` |
 
 ## 架构与设计专题文档
@@ -113,6 +113,8 @@ python -B setup/installers/install_xpkm.py --vault ../MyVault --init --install-o
 
 检查目标路径和冲突后，去掉 `--dry-run` 再运行。新库包含主题、插件、字体、模板和工具，示例日记和任务留在示例库里。保留 `--skip-user` 可避免更改用户环境和默认库。升级已有 XPKM 库时省略 `--init`，详见[升级指南](setup/README.md)。
 
+让本机 AI 使用这个库时，去掉 `--skip-user`。Setup 会登记默认库，只在 `~/.agents/skills/xpkm/` 安装一份共享技能，支持检索、写作和维护。需要 Codex 分工时加 `--with-agents`。项目已使用 OpenSpec 时，可独立选装 `--with-openspec` 桥接技能。
+
 加上 `--with-examples` 可安装[官方示例](setup/examples/@example/)，以后随升级更新。`--without-examples` 跳过本次更新。官方配图放在 `@example/@attachments/`，个人练习放在 `@example/custom/`。详见[安装与更新](setup/guides/getting-started.md#选择排版与交互示例)。
 
 ### 4. 从 GitHub 安装或更新指定组件
@@ -123,7 +125,7 @@ python -B setup/installers/install_xpkm.py --vault ../MyVault --init --install-o
 python -B setup/installers/install_xpkm.py --github --components xpkm,xpkm-suite --vault ../MyVault --dry-run
 ```
 
-把组件列表换成 `personal` 可更新主题、插件、引擎和配套工具。选 `all` 时还需指定独立的 `--demo-dir ../Demo`。首次接管旧库的方法见[安装与升级](setup/README.md)。
+把组件列表换成 `personal` 可更新主题、插件、引擎和配套工具。选 `all` 时还需指定独立的 `--demo-dir ../Demo`。GitHub 模式只更新库内文件。要登记默认库并安装共享技能，在目标库[安装本机工具](setup/guides/getting-started.md#同步后的库安装本机工具)。首次接管旧库的方法见[安装与升级](setup/README.md)。
 
 ### 参与开发
 

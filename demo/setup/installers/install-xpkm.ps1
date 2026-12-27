@@ -4,7 +4,9 @@
 .EXAMPLE
     .\setup\installers\install-xpkm.ps1 -VaultRoot . -DryRun
 .EXAMPLE
-    .\setup\installers\install-xpkm.ps1 -VaultRoot ..\MyVault -InitVault -Clients agents,cursor
+    .\setup\installers\install-xpkm.ps1 -VaultRoot ..\MyVault -InitVault
+.EXAMPLE
+    .\setup\installers\install-xpkm.ps1 -VaultRoot ..\MyVault -WithAgents -WithOpenSpec -DryRun
 .EXAMPLE
     .\setup\installers\install-xpkm.ps1 -VaultRoot ..\MyVault -SkipUser -WithExamples -DryRun
 .EXAMPLE
@@ -30,6 +32,7 @@ param(
     [switch]$DryRun,
     [switch]$SkipUser,
     [string[]]$Clients,
+    [switch]$WithAgents,
     [switch]$WithOpenSpec,
     [switch]$WithExamples,
     [switch]$WithoutExamples,
@@ -67,6 +70,7 @@ if ($InstallObsidian) { $Options += "--install-obsidian" }
 if ($DryRun)          { $Options += "--dry-run" }
 if ($SkipUser)        { $Options += "--skip-user" }
 if ($Clients)         { $Options += @("--clients", ($Clients -join ",")) }
+if ($WithAgents)      { $Options += "--with-agents" }
 if ($WithOpenSpec)    { $Options += "--with-openspec" }
 if ($WithExamples)    { $Options += "--with-examples" }
 if ($WithoutExamples) { $Options += "--without-examples" }

@@ -40,7 +40,9 @@ python -B setup/tools/xpkm/xpkm.py --vault . read "@INDEX.md" --json
 | 目录漏项、重命名、体检、刷新检索或迁移 | [维护](workflows/maintain.md) · `organize-index` / `maintain` |
 | 安装、更新或自定义排版示例 | [维护示例](workflows/maintain.md#维护示例) · 官方配图放在 `@example/@attachments/`，个人练习和改版写入 `@example/custom/` |
 
-如客户端支持并需要分工，`xpkm_collector` 只读核验，`xpkm_curator` 整理正文，`xpkm_maintainer` 维护目录和检索。传递目标库、范围、联网约束与授权的写入位置。没有这些角色时直接按工作流完成。
+默认由当前助手按工作流完成全部步骤。已安装可选 Codex 角色且需要分工时，`xpkm_collector` 只读核验，`xpkm_curator` 整理正文，`xpkm_maintainer` 维护目录和检索。交接时传递目标库、范围、联网约束与授权的写入位置。
+
+梳理工程时先查当前代码、配置和测试，说明模块边界与已验证行为。仅当项目采用 OpenSpec 且需要核对规格或提案时，才按需使用 `openspec-knowledge-bridge`。缺少桥接技能时可直接对照已有资料，无需初始化项目或创建变更单。
 
 ## 检索和写入边界
 

@@ -44,7 +44,7 @@
 | [XPKM Theme](themes/xpkm/) | Light and dark styles for Obsidian | [English](themes/xpkm/README.md) · [简体中文](themes/xpkm/README.zh-CN.md) | `xpkm-theme-*.zip` |
 | [XPKM Suite](plugins/xpkm-suite/) | 12 configurable modules, diagrams and reading cards | [English](plugins/xpkm-suite/README.md) · [简体中文](plugins/xpkm-suite/README.zh-CN.md) | `xpkm-suite-*.zip` |
 | [XPKM Engine](engine/xpkm/) | Python CLI and MCP server with tree search, SQLite FTS5, optional vectors and reranking | [English](engine/xpkm/README.md) · [简体中文](engine/xpkm/README.zh-CN.md) | `xpkm-engine-*.zip` |
-| [Setup kit](setup/) | Fonts, settings, templates, skills, agents and installers | [Installation and upgrades](setup/README.md) | `xpkm-setup-*.zip` |
+| [Setup kit](setup/) | Fonts, settings, templates, a shared skill, optional Codex roles and OpenSpec bridge, and installers | [Installation and upgrades](setup/README.md) | `xpkm-setup-*.zip` |
 | [Demo vault](demo/) | A complete vault with sample notes | [Showcase guide](demo/SHOWCASE-GUIDE.md) | `Obsidian-XPKM-demo-v*.zip` |
 
 ## Architecture & Design Documents
@@ -112,6 +112,8 @@ python -B setup/installers/install_xpkm.py --vault ../MyVault --init --install-o
 
 Review the paths and conflicts, then remove `--dry-run` to install. The new vault includes the theme, plugin, fonts, templates and tools. Demo diaries and tasks stay in the demo. Keep `--skip-user` to leave your user profile and default vault unchanged. For an existing XPKM vault, omit `--init` and consult the [upgrade guide](setup/README.md).
 
+To use this vault with a local assistant, omit `--skip-user`. Setup registers the default vault and installs one shared skill at `~/.agents/skills/xpkm/`. Add `--with-agents` for three Codex roles or `--with-openspec` for the bridge if your project already uses OpenSpec. You can use either option independently. The shared skill handles search, writing and maintenance on its own.
+
 Add `--with-examples` to install the [example pack](setup/examples/@example/) and receive updates during upgrades. Use `--without-examples` to skip one update. Official images live under `@example/@attachments/`. Keep personal examples in `@example/custom/`. The installer and release builder leave this folder alone.
 
 ### 4. Install or update selected components from GitHub
@@ -122,7 +124,7 @@ Extract the latest `xpkm-setup-*.zip`. From inside `xpkm-setup/`, preview the th
 python -B setup/installers/install_xpkm.py --github --components xpkm,xpkm-suite --vault ../MyVault --dry-run
 ```
 
-Use `personal` for the theme, plugin, engine and setup kit. Use `all` with a separate `--demo-dir ../Demo` for all five. See the [upgrade guide](setup/README.md) before adopting legacy files.
+Use `personal` for the theme, plugin, engine and setup kit. Use `all` with a separate `--demo-dir ../Demo` for all five. GitHub mode only updates vault files. To register a personal vault and install the shared skill, run the [local installer](setup/guides/getting-started.md#同步后的库安装本机工具) from that vault. See the [upgrade guide](setup/README.md) before adopting legacy files.
 
 ### For contributors
 

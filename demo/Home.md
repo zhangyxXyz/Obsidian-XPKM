@@ -55,14 +55,14 @@
 
 | 页面 | 摘要 / 说明 | 更新日期 |
 |---|---|---|
-| [新设备接入与空白库初始化](setup/getting-started.md) | 在 Windows、macOS 和 Linux 接入已有知识库或创建空白库，先离线验证，再选配 Obsidian、Skill 和混合检索。 | 2026-12-26 |
+| [新设备接入与空白库初始化](setup/getting-started.md) | 在 Windows、macOS 和 Linux 接入已有知识库或创建空白库，先离线验证，再选配 Obsidian、Skill 和混合检索。 | 2026-12-27 |
 | [XPKM 知识库架构与检索设计](setup/knowledge-architecture.md) | 从 Obsidian 快搜到全文、向量、混合检索和离线目录检索。说明每个入口使用的数据、排序方法、降级条件，以及新设备如何从 Markdown 重建本机导航和数据库。 | 2026-12-27 |
 | [模型服务的选择与接入](setup/model-access.md) | 为当前设备选择离线、本机或受信任的远端模型服务，核对模型 ID、向量维度和精排能力。 | 2026-12-25 |
 | [从 NAS 按需取回知识库](setup/nas-retrieval.md) | 用 fnos-cli 从 NAS 一次性下载知识库，保留目录与附件关系，在独立目录验证可读性。 | 2026-12-25 |
 | [Obsidian 原生 CLI 的自动发现](setup/obsidian-cli.md) | 了解 XPKM 何时自动补充 Obsidian 原生双向链接、受限设备如何跳过原生调用，以及各平台如何检查 CLI 注册。 | 2026-12-25 |
 | [Obsidian 轻量工作台部署指南](setup/obsidian-workstation-guide.md) | XPKM Obsidian 轻量前端接入指南：独立主题 XPKM、十模块插件 XPKM Suite、强制相对链接基准与双社区插件配置。 | 2026-12-25 |
-| [检索排查与升级恢复](setup/troubleshooting.md) | 诊断查错库、模型不可用、目录断链与安装冲突，核对本机状态并恢复升级前文件。 | 2026-12-25 |
-| [日常使用与检索](setup/usage.md) | 用自然语言检索、核验、整理和沉淀知识，区分目录导航、全文检索与语义检索，维护各级索引。 | 2026-12-25 |
+| [检索排查与升级恢复](setup/troubleshooting.md) | 诊断查错库、模型不可用、目录断链与安装冲突，核对本机状态并恢复升级前文件。 | 2026-12-27 |
+| [日常使用与检索](setup/usage.md) | 用自然语言检索、核验、整理和沉淀知识，区分目录导航、全文检索与语义检索，维护各级索引。 | 2026-12-27 |
 | [插图、阅读卡片与工作台命令](setup/workspace-tools.md) | 在 Obsidian 里插入可编辑的 Draw.io 图、采集书影音卡片、更新进度、复制白板文字、导出表格和打开 Copilot 分屏。 | 2026-12-25 |
 
 ## shared（6）
