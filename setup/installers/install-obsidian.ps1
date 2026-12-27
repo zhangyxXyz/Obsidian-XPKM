@@ -14,39 +14,23 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
-
 if ([string]::IsNullOrWhiteSpace($VaultPath)) {
-    $Parent1 = Split-Path -Parent $ScriptDir
-    $Parent2 = if ($Parent1) { Split-Path -Parent $Parent1 } else { "" }
-    if ((Split-Path -Leaf $ScriptDir) -eq "obsidian" -and (Split-Path -Leaf $Parent1) -eq "setup" -and $Parent2) {
-        $VaultPath = $Parent2
-    } else {
-        throw "Please specify -VaultPath <path-to-obsidian-vault> (or run from <vault>/setup/obsidian/)."
-    }
+    throw "Please specify -VaultPath <path-to-obsidian-vault>."
 }
 
-# Legacy setup/obsidian, source checkout and assembled vault all have different roots.
-$Assets = $ScriptDir
-$BaseRoot = $ScriptDir
-$TemplatesSrc = Join-Path $ScriptDir "templates"
-$ThemeSrc = Join-Path $ScriptDir "themes\XPKM"
-if ((Split-Path -Leaf $ScriptDir) -eq "installers") {
-    $Kit = Split-Path -Parent $ScriptDir
-    $Root = Split-Path -Parent $Kit
-    $BaseRoot = $Kit
-    if (Test-Path -LiteralPath (Join-Path $Kit "obsidian-base")) {
-        $Assets = $Root
-        $ThemeSrc = Join-Path $Root "themes\xpkm"
-        $TemplatesSrc = Join-Path $Kit "templates"
-        if (-not (Test-Path -LiteralPath (Join-Path $Root "plugins\xpkm-suite\main.js"))) {
-            $Assets = Join-Path $Root "demo\.obsidian"
-        }
-    } else {
-        $Assets = Join-Path $Root ".obsidian"
-        $TemplatesSrc = Join-Path $Root "@templates"
-        $ThemeSrc = Join-Path $Assets "themes\XPKM"
+$BaseRoot = Split-Path -Parent $PSScriptRoot
+$Root = Split-Path -Parent $BaseRoot
+if (Test-Path -LiteralPath (Join-Path $BaseRoot "obsidian-base") -PathType Container) {
+    $Assets = $Root
+    $ThemeSrc = Join-Path $Root "themes\xpkm"
+    $TemplatesSrc = Join-Path $BaseRoot "templates"
+    if (-not (Test-Path -LiteralPath (Join-Path $Root "plugins\xpkm-suite\main.js"))) {
+        $Assets = Join-Path $Root "demo\.obsidian"
     }
+} else {
+    $Assets = Join-Path $Root ".obsidian"
+    $TemplatesSrc = Join-Path $Root "@templates"
+    $ThemeSrc = Join-Path $Assets "themes\XPKM"
 }
 $PluginSrc = Join-Path $Assets "plugins\xpkm-suite"
 foreach ($File in @("manifest.json", "main.js", "styles.css")) {
@@ -334,8 +318,6 @@ if (Test-Path -LiteralPath $VaultTemplatesDst) {
     $TemplatesCfg["folder"] = "@templates"
 } elseif (Test-Path -LiteralPath (Join-Path $VaultRoot "@template")) {
     $TemplatesCfg["folder"] = "@template"
-} elseif (Test-Path -LiteralPath (Join-Path $VaultRoot "setup\obsidian\templates")) {
-    $TemplatesCfg["folder"] = "setup/obsidian/templates"
 } elseif (Test-Path -LiteralPath (Join-Path $VaultRoot "templates")) {
     $TemplatesCfg["folder"] = "templates"
 }

@@ -45,7 +45,8 @@ class TestCliOpsLintMigrateAndMcp(unittest.TestCase):
                     self.assertIn("- [study](study/@INDEX.md)", note)
                     self.assertIn("Home.md", [link.dst for link in page.links])
                 elif folder == "meta":
-                    self.assertEqual([link.dst for link in page.links], ["meta/knowledge-conventions.md"])
+                    self.assertEqual([link.dst for link in page.links],
+                                     ["meta/knowledge-conventions.md", "meta/writing-style.md"])
                 else:
                     self.assertFalse(page.links)
 

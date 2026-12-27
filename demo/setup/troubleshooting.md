@@ -28,7 +28,7 @@ python -B setup/tools/xpkm/xpkm.py --vault . query "知识库" --mode tree --top
 
 | 症状 | 先做什么 | 后续 |
 | --- | --- | --- |
-| 同名技能出现多次 | 在个人库运行[本机安装预演](getting-started.md#同步后的库安装本机工具)，省略 `--clients` | 核对准备清理的副本，保留有不同内容的版本，完成后重开 AI 会话 |
+| 同名技能出现多次 | 核对共享目录及[各客户端技能目录](getting-started.md#选择安装范围)，检查是否指定了 `--clients` | 默认安装保留客户端中已有的副本。若需清理，先比较内容并备份，再手动处理 |
 | 没有自动提示查库 | 核对 `~/.agents/AGENTS.md` 的 XPKM 段落，用 `--dry-run` 查看[已识别的客户端和引用位置](getting-started.md#本机技能和全局提示) | 首次启动客户端后重跑本机安装，重开 AI 会话。Cursor 可手动设置 [User Rules](usage.md#先试三个问题) |
 | 有全局提示却找不到技能 | 核对客户端技能列表和[安装目录](getting-started.md#选择安装范围)，全局提示只引用共享约定 | 需要专属技能时，用 `--clients` 选择目标安装完整技能。改过 `DSH_AGENTS_HOME` 时检查 `DSH_HOME/skills/xpkm/` |
 | 找不到 Codex 专用角色 | 直接用 `xpkm` 技能检索、写作和维护 | 需要分工时确认 `CODEX_HOME` 目录已存在，默认是 `~/.codex/`，再加 `--with-agents` 安装 |
@@ -46,9 +46,9 @@ python -B setup/tools/xpkm/xpkm.py --vault . query "知识库" --mode tree --top
 
 ## 升级时保护本机修改
 
-1. 从可信的原工程或完整示例包运行[安装预演](getting-started.md)，核对目标目录。只更新库内工具时加 `--skip-user`。只安装用户工具时可从已同步的库内运行。
-2. `ADD` 表示新增，`UPDATE` 表示更新，`KEEP` 表示保留，`RETIRE` 表示备份后移除。默认更新只清理可确认与共享技能等价且未改动的客户端副本。遇到 `CONFLICT` 时先比较差异。需要保留两份修改时先手工合并，在副本验证。
-3. 旧版没有安装记录时，先用 `--overwrite-tools --dry-run` 核对范围。确认后去掉 `--dry-run`，备份并更新所选工具。已安装的 Codex 角色和唯一一份 OpenSpec 桥接技能不会因省略选装参数而卸载。已有的指南、模板和默认库保持原样。PowerShell 对应 `-OverwriteTools`。若工具有定制内容，请先合并。另一个互斥选项 `--overwrite` 连定制模板和指南也会替换。
+1. 从可信的 Setup 解压包、原工程或完整 demo 运行[安装预演](getting-started.md)，核对目标目录。只更新库内工具时加 `--skip-user`。在已同步的目标库运行本机安装可更新用户技能和默认库。
+2. `ADD` 表示新增，`UPDATE` 表示更新，`KEEP` 表示保留。遇到 `CONFLICT` 时先比较差异。需要保留两份修改时先手工合并，在副本验证。
+3. 本地安装需要替换冲突的工具文件时，先用 `--overwrite-tools --dry-run` 核对范围。确认后去掉 `--dry-run`，备份并更新所选工具。已有的指南、模板和默认库保持原样。PowerShell 对应 `-OverwriteTools`。另一个互斥选项 `--overwrite` 连定制模板和指南也会替换。省略选装参数不会卸载 Codex 角色或 OpenSpec 桥接技能。
 4. 全局规则备份只在 `~/.config/xpkm/backups/`，不会写入知识库。已有 XPKM 提示和手工修改会保留。`--skip-rules` 仅跳过本次写入。要撤下某个客户端的引用，先对照备份，确认后只移除 `<!-- xpkm:begin -->` 到 `<!-- xpkm:end -->` 的受管段落。若 `~/.gemini/config/rules/xpkm.md` 是 Setup 新建且未改过的专用文件，可单独移除。其他客户端仍在使用时保留共享约定。
 5. 其他文件的备份见安装器打印的 `@local/backups/install-…/manifest.json`。其中 `destination` 是安装位置，`original` 对应备份文件名。恢复前先保存安装后的新编辑，按清单逐个还原。没有原件的新增文件先确认用途。不要把备份目录同步给其他设备。
 6. 重新运行 `doctor --offline` 和一次实际查询。若切换过默认库，回到原库重新登记默认路径。桌面端更新插件后重新加载插件。

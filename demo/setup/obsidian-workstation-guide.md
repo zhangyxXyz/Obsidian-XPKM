@@ -2,7 +2,7 @@
 type: sop
 status: current
 created: 2026-12-10
-updated: 2026-12-25 00:13:11
+updated: 2026-12-27 12:26:41
 summary: XPKM Obsidian 轻量前端接入指南：独立主题 XPKM、十模块插件 XPKM Suite、强制相对链接基准与双社区插件配置。
 tags:
   - obsidian
@@ -19,7 +19,7 @@ aliases:
 
 ## 一、一键初始化 `.obsidian/` 强制基准
 
-在原工程或 demo 根目录使用下列命令，仅初始化前端。完整安装与更新预演见[新设备接入](getting-started.md)。旧库若保留了 `setup/obsidian/` 的资源与安装脚本，也可使用原目录。
+在原工程或 demo 根目录使用下列命令，仅初始化前端。完整安装与更新预演见[新设备接入](getting-started.md)。
 
 ```powershell
 # Windows PowerShell

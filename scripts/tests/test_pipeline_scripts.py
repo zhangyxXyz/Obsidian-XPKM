@@ -115,43 +115,6 @@ class TestSelectTargets(unittest.TestCase):
 
 
 class TestVersionsAndAssembly(unittest.TestCase):
-    def test_upgrade_preserves_extra_sources_and_personal_preferences(self):
-        with tempfile.TemporaryDirectory() as folder:
-            data = Path(folder) / "data.json"
-            defaults = Path(folder) / "defaults.json"
-            default = {"id": "work", "label": "Work", "path": "work/diary"}
-            defaults.write_text(json.dumps({"todoTracks": [default]}), encoding="utf-8")
-            custom = {"id": "lab", "label": "Lab", "path": "lab"}
-            data.write_text(json.dumps({"color": "blue", "workTimelinePath": "work", "todoTracks": [
-                {**default, "path": "work", "paths": ["work", "extra"]}, custom]}), encoding="utf-8")
-            result = assemble_demo.upgrade_demo_tracks(data, defaults)
-            updated = json.loads(result)
-            self.assertNotIn("workTimelinePath", updated)
-            self.assertEqual(updated["color"], "blue")
-            self.assertEqual(updated["todoTracks"], [
-                {**default, "onlyDiary": True, "paths": ["work/diary", "extra"]}, custom])
-            data.write_bytes(result)
-            self.assertEqual(assemble_demo.upgrade_demo_tracks(data, defaults), data)
-
-    def test_assembly_retire_known_copy_only(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            demo = root / "demo"
-            new, (old, _) = next(iter(assemble_demo.RENAMED_KIT_NOTES.items()))
-            source = demo / old
-            source.parent.mkdir(parents=True)
-            source.write_bytes(b"official\r\n")
-            rules = {new: (old, hashlib.sha256(b"official\n").hexdigest())}
-            with patch.dict(assemble_demo.RENAMED_KIT_NOTES, rules):
-                files = {demo / new: b"current"}
-                self.assertIn(f"stale-file: demo/{old}", assemble_demo.sync_files(root, files, [], True))
-                self.assertTrue(source.exists())
-                assemble_demo.sync_files(root, files, [], False)
-                self.assertFalse(source.exists())
-                source.write_bytes(b"personal")
-                assemble_demo.sync_files(root, files, [], False)
-                self.assertEqual(source.read_bytes(), b"personal")
-
     def test_example_pack_checks_drift_and_excludes_local_notes_and_drawings(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

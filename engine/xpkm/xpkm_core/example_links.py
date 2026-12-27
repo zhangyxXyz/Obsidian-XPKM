@@ -9,8 +9,8 @@ from .parser import parse_markdown_page
 
 
 _ASSETS = "@example/@attachments/"
-# These files ship with the regular vault kit. All other local dependencies
-# must be included in the example manifest, even if the demo has a namesake.
+# Navigation is generated locally. The other targets ship with the regular kit.
+# Every other local dependency must be part of the example manifest.
 _KIT_LINKS = {"@INDEX.md", "@example/@INDEX.md", "setup/workspace-tools.md", "setup/tools/xpkm/xpkm.py",
               "@templates/scripts/getTitleSnippet.js"}
 _YAML_ASSET = re.compile(r"""^\s*(?:banner|cover_local)\s*:\s*["']?([^"'\s#]+)""")

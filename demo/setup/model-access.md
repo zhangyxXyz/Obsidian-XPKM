@@ -18,15 +18,12 @@ aliases: [模型接入, 本地模型搭建, 远端向量服务]
 
 ```powershell
 # Windows PowerShell
-$kit = if (Test-Path setup/installers/install_xpkm.py) { "setup/installers/install_xpkm.py" } else { "setup/install_xpkm.py" }
-python -B $kit --vault . --skip-user --interactive --dry-run
+python -B setup/installers/install_xpkm.py --vault . --skip-user --interactive --dry-run
 ```
 
 ```bash
 # macOS / Linux
-kit=setup/installers/install_xpkm.py
-[ -f "$kit" ] || kit=setup/install_xpkm.py
-python3 -B "$kit" --vault . --skip-user --interactive --dry-run
+python3 -B setup/installers/install_xpkm.py --vault . --skip-user --interactive --dry-run
 ```
 
 首次在交互终端接入且没有已登记的安装或自定义模型配置时，安装器会主动询问。已有库可以随时用 `--interactive` 重选。批量部署用 `--non-interactive` 和 `--model-mode`。
@@ -78,7 +75,7 @@ python3 -B "$kit" --vault . --skip-user --interactive --dry-run
 以下仅预演参数，域名、模型名和维度需替换。非交互方式显式选 `remote` 即表示已确认传输范围。
 
 ```powershell
-python -B $kit --vault . --skip-user --model-mode remote --model-url https://models.example.org/v1 --embedding-model qwen3-embedding-4b --embedding-dim 2560 --dry-run
+python -B setup/installers/install_xpkm.py --vault . --skip-user --model-mode remote --model-url https://models.example.org/v1 --embedding-model qwen3-embedding-4b --embedding-dim 2560 --dry-run
 ```
 
 ## 验证与切换

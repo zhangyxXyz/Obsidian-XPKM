@@ -37,6 +37,18 @@ class DirectoryTests(unittest.TestCase):
     def snapshot(self) -> dict[str, bytes]:
         return {p.relative_to(self.root).as_posix(): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
 
+    def test_author_style_survives_force_and_respects_privacy(self) -> None:
+        rel = "meta/writing-style.md"
+        self.assertIn("## 我的写作偏好", self.read(rel))
+        for original in ("", "## 我的写作偏好\n\n标题用问句。\n"):
+            note = self.put(rel, original)
+            run_init(self.root, force=True)
+            self.assertEqual(self.read(rel), original)
+        note.unlink()
+        self.put("@local/config.yaml", 'vault:\n  blocked_paths: ["meta"]\n')
+        run_init(self.root, force=True)
+        self.assertFalse(note.exists())
+
     def test_examples_link_once_without_entering_custom(self) -> None:
         self.put("@example/@INDEX.md", "# 示例\n")
         self.put("@example/00-guide.md", "# 示例入口\n")
@@ -91,8 +103,11 @@ class DirectoryTests(unittest.TestCase):
                 self.put("setup/examples.json", example_manifest(files).decode())
                 count = run_lint(self.ctx)["by_rule"].get("example-link", 0)
                 self.assertEqual(count, 0 if dest.startswith("./") else 1)
-        self.put("setup/examples.json", example_manifest({index: b"# Example", old: b"shared image"}).decode())
-        self.assertEqual(run_lint(self.ctx)["by_rule"].get("example-manifest"), 1)
+        for path in (old, "@example/@INDEX.md", "@example/custom/unsafe.md"):
+            with self.subTest(path=path):
+                self.put("setup/examples.json", example_manifest({index: b"# Example", path: b""}).decode())
+                issues = [i for i in run_lint(self.ctx)["issues"] if i["rule"].startswith("example-")]
+                self.assertEqual([(i["rule"], i["severity"]) for i in issues], [("example-manifest", "error")])
         self.assertEqual(self.read(old), "shared image")
 
     def test_init_noop_and_dry_run_then_bottom_up_apply_with_no_database(self) -> None:

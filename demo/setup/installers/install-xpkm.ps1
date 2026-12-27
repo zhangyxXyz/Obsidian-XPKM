@@ -27,7 +27,6 @@ param(
     [string]$VaultRoot,
     [switch]$InitVault,
     [switch]$Syncthing,
-    [Alias("SkipEnvPersist")]
     [switch]$SkipPersist,
     [switch]$InstallObsidian,
     [switch]$DryRun,

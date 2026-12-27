@@ -2,7 +2,7 @@
 
 > 本机自动生成的知识库总览。编辑笔记后自动更新，也可运行 `xpkm navigation --apply` 刷新。
 
-- **收录正式页**：`51` 篇（另含按月单日日记 `34` 篇） · **分类目录**：`9` 个
+- **收录正式页**：`52` 篇（另含按月单日日记 `34` 篇） · **分类目录**：`9` 个
 - **根目录入口**：[@INDEX.md](@INDEX.md)
 
 ## (root)（1）
@@ -45,11 +45,12 @@
 | [桌面人体工学与护眼照明配置基线](life/health/ergonomic-desk-setup.md) | 开发工作站升降桌高度、双显示器俯仰角、分体键盘倾角与 4500K 屏幕挂灯照明标准配置。 | 2026-12-23 |
 | [2026 年度个人复盘：从工具堆砌回归清晰与专注](life/personal-reviews/2026-年度个人复盘.md) | 2026 年度个人全景复盘：完成知识库与 Obsidian 轻量化彻底重构，建立低阻力双轨时间轴与每周稳态有氧闭环。 | 2026-12-23 |
 
-## meta（1）
+## meta（2）
 
 | 页面 | 摘要 / 说明 | 更新日期 |
 |---|---|---|
 | [XPKM 知识库维护规范](meta/knowledge-conventions.md) | XPKM 个人知识库唯一权威维护规范：四层 Brain/Domain/Topic 目录模型、中英混合 slug、标准相对链接与 @local 单目录隔离契约。 | 2026-12-27 |
+| [写作风格](meta/writing-style.md) | 本库作者对行文、段落、标题、排版和参考文章的偏好。 | 2026-12-27 |
 
 ## setup（10）
 
@@ -61,7 +62,7 @@
 | [模型服务的选择与接入](setup/model-access.md) | 为当前设备选择离线、本机或受信任的远端模型服务，核对模型 ID、向量维度和精排能力。 | 2026-12-25 |
 | [从 NAS 按需取回知识库](setup/nas-retrieval.md) | 用 fnos-cli 从 NAS 一次性下载知识库，保留目录与附件关系，在独立目录验证可读性。 | 2026-12-25 |
 | [Obsidian 原生 CLI 的自动发现](setup/obsidian-cli.md) | 了解 XPKM 何时自动补充 Obsidian 原生双向链接、受限设备如何跳过原生调用，以及各平台如何检查 CLI 注册。 | 2026-12-25 |
-| [Obsidian 轻量工作台部署指南](setup/obsidian-workstation-guide.md) | XPKM Obsidian 轻量前端接入指南：独立主题 XPKM、十模块插件 XPKM Suite、强制相对链接基准与双社区插件配置。 | 2026-12-25 |
+| [Obsidian 轻量工作台部署指南](setup/obsidian-workstation-guide.md) | XPKM Obsidian 轻量前端接入指南：独立主题 XPKM、十模块插件 XPKM Suite、强制相对链接基准与双社区插件配置。 | 2026-12-27 |
 | [检索排查与升级恢复](setup/troubleshooting.md) | 诊断查错库、模型不可用、目录断链与安装冲突，核对本机状态并恢复升级前文件。 | 2026-12-27 |
 | [日常使用与检索](setup/usage.md) | 用自然语言检索、核验、整理和沉淀知识，区分目录导航、全文检索与语义检索，维护各级索引。 | 2026-12-27 |
 | [插图、阅读卡片与工作台命令](setup/workspace-tools.md) | 在 Obsidian 里插入可编辑的 Draw.io 图、采集书影音卡片、更新进度、复制白板文字、导出表格和打开 Copilot 分屏。 | 2026-12-25 |

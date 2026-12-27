@@ -120,20 +120,17 @@ def engine_file(name):
     return name in ("xpkm.py", "mcp_server.py") or re.fullmatch(r"xpkm_core/[\w/]+\.py", name)
 
 
-def setup_files(plan, files, kit):
+def setup_files(files, kit):
     # Keep private installer dependencies separate from the independently selected CLI.
     runtime = {k.removeprefix("engine/xpkm/"): v for k, v in files.items() if k.startswith("engine/xpkm/")}
     if not {"xpkm.py", "mcp_server.py", "xpkm_core/config.py", "xpkm_core/__init__.py"} <= runtime.keys() or any(
             "setup/installers/" + name not in files for name in kit.SCRIPTS):
         raise ValueError("Incomplete XPKM Setup archive")
-    launchers = [d for d in ("setup", "setup/installers")
-                 if any(plan.target(plan.vault / d / n).is_file() for n in kit.SCRIPTS)]
-    for folder in launchers or ["setup/installers"]:
-        for name in kit.SCRIPTS:
-            yield f"{folder}/{name}", files["setup/installers/" + name], "tool"
-        for name, data in runtime.items():
-            if engine_file(name):
-                yield f"{folder}/runtime/{name}", data, "tool"
+    for name in kit.SCRIPTS:
+        yield f"setup/installers/{name}", files["setup/installers/" + name], "tool"
+    for name, data in runtime.items():
+        if engine_file(name):
+            yield f"setup/installers/runtime/{name}", data, "tool"
     for name, data in files.items():
         if name == "setup/" + kit.SYNC_TEMPLATE:
             yield name, data, "content"
@@ -168,7 +165,7 @@ def demo_files(plan, files):
             raise ValueError(f"Unexpected demo path: {name}")
         if name in tools or name.startswith(("setup/tools/xpkm/", "setup/installers/", "setup/skills/", "setup/agents/")):
             kind = "tool"
-        elif name.startswith((".obsidian/", "@config/", "@local/", "@templates/")):
+        elif name == "meta/writing-style.md" or name.startswith((".obsidian/", "@config/", "@local/", "@templates/")):
             kind = "seed"
         else:
             kind = "content"
@@ -188,7 +185,7 @@ def mapped_files(plan, asset, files, kit):
             if engine_file(name):
                 yield f"{ENGINE}/{name}", data, "tool"
     elif component == "xpkm-setup":
-        yield from setup_files(plan, files, kit)
+        yield from setup_files(files, kit)
     elif component == DEMO:
         yield from demo_files(plan, files)
     else:
@@ -255,11 +252,10 @@ def install(args, kit):
                     if not path.exists():
                         plan.add(path, data, kind="merged")
                     continue
-                # Explicit migration applies only to legacy, untracked tool files.
                 plan.add(path, data, kind=kind, adopt_untracked=args.overwrite_tools)
-            if component in FRONTEND:
-                kit.stage_frontend_mirror(plan, component, files, adopt_untracked=args.overwrite_tools)
             versions[component] = asset.version
+        if "xpkm-setup" in components and (args.init or kit.is_vault(plan.vault)):
+            kit.seed_writing_style(plan)
         if args.init and DEMO not in components and not kit.is_vault(plan.vault):
             scaffold(plan, kit)
         if plan.refresh:
@@ -267,7 +263,7 @@ def install(args, kit):
         plan.add(state, kit.encoded(versions), kind="merged")
         plan.add(plan.state, kit.encoded(plan.hashes), kind="merged")
         for path, (old, new) in plan.changes.items():
-            print(f"  {'RETIRE' if new is None else 'ADD' if old is None else 'UPDATE'} {path}")
+            print(f"  {'ADD' if old is None else 'UPDATE'} {path}")
         for path in plan.conflicts:
             print(f"  CONFLICT {path}", file=sys.stderr)
         print(f"[XPKM] {len(plan.changes)} file change(s), {len(plan.conflicts)} conflict(s)")

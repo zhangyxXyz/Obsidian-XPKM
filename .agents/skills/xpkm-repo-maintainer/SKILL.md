@@ -14,6 +14,7 @@ Follow this procedure whenever iterating on the **Obsidian-XPKM** repository its
    - Plugins → `plugins/<name>/`
    - Python engine → `engine/xpkm/`
    - User-facing vault kit (fonts, base JSONs, templates, vault skills/agents, installers) → `setup/`
+   - Keep the Python, PowerShell and Bash installers in `setup/installers/`. Test the extracted Setup kit, then run the target vault's `setup/installers/install_xpkm.py --vault .` twice in an isolated profile. Verify that the shared skill and client rules are installed once and existing client copies remain intact.
    - Long-form architecture/philosophy docs → `docs/`
    - Never hand-edit assembled outputs under `demo/.obsidian/themes/`, `demo/.obsidian/plugins/`, `demo/.obsidian/fonts/`, `demo/@templates/`, or `demo/setup/{tools,skills,agents,installers}/`.
    - Maintain official notes and images under `setup/examples/@example/`. Keep the example guide in `00-guide.md`. Store their images in `@example/@attachments/` and verify Markdown, banner and cover paths against the kit manifest. Preserve shared root assets during upgrades. Never import, overwrite, prune, package or publish `@example/custom/`. Check clean installation, opt-out and repeat updates with `scripts.tests.test_install_xpkm` and verify demo links with `scripts.tests.test_demo_navigation`.

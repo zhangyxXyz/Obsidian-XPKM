@@ -82,29 +82,6 @@ class GitHubInstallerTest(unittest.TestCase):
         path.write_bytes(data)
         return path
 
-    def test_renamed_note_backup_rollback_and_custom_copy(self):
-        new, (old, _) = next(iter(kit.RENAMED_KIT_NOTES.items()))
-        rule = {new: (old, kit.digest(b'official\n'))}
-        previous = self.write(old, b'official\r\n')
-        current = self.vault / new
-        with patch.dict(kit.RENAMED_KIT_NOTES, rule):
-            plan = kit.Plan(self.vault, False, False)
-            plan.add(current, b'new', kind='example')
-            self.assertTrue(previous.exists())
-            self.assertEqual(plan.changes[previous], (b'official\r\n', None))
-            plan.apply()
-            self.assertFalse(previous.exists())
-            self.assertEqual(current.read_bytes(), b'new')
-            backup = next(plan.base.glob('install-*/*-' + previous.name))
-            self.assertEqual(backup.read_bytes(), b'official\r\n')
-            plan.rollback(plan.changes)
-            self.assertEqual(previous.read_bytes(), b'official\r\n')
-            self.assertFalse(current.exists())
-            previous.write_bytes(b'my changes')
-            plan = kit.Plan(self.vault, True, False)
-            plan.add(current, b'new', kind='example')
-            self.assertNotIn(previous, plan.changes)
-
     def test_selected_only_preview_idempotence_and_safe_update(self):
         self.install("xpkm-suite", "--dry-run")
         self.assertFalse(self.vault.exists())
@@ -142,36 +119,26 @@ class GitHubInstallerTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(b"--github", result.stdout)
 
-    def test_plugin_mirror_follows_same_version_rebuild_without_copying_settings(self):
-        mirror = "setup/obsidian/plugins/xpkm-suite/"
-        self.install("xpkm-suite")
-        self.assertFalse((self.vault / mirror).exists())
-        settings = self.write(mirror + "data.json", b"local")
-        self.write(mirror + "main.js", b"previous build")
-        with self.assertRaisesRegex(ValueError, "No changes applied"):
-            self.install("xpkm-suite")
-        self.install("xpkm-suite", "--overwrite-tools")
-        for name in ("manifest.json", "main.js", "styles.css"):
-            self.assertEqual((self.vault / mirror / name).read_bytes(), (self.vault / SUITE / name).read_bytes())
-        self.assertEqual(settings.read_bytes(), b"local")
-        self.assertIn("0 file change(s)", self.install("xpkm-suite"))
+    def test_setup_seeds_style_but_never_replaces_it(self):
+        self.write("@config/config.yaml", b"vault: {}\n")
+        self.install("xpkm-setup")
+        style = self.vault / "meta/writing-style.md"
+        self.assertIn("## 我的写作偏好", style.read_text(encoding="utf-8"))
+        style.write_bytes(b"my own style")
+        self.install("xpkm-setup", "--overwrite-tools")
+        self.assertEqual(style.read_bytes(), b"my own style")
 
-    def test_theme_upgrade_keeps_existing_offline_kit_in_sync(self):
-        mirror = "setup/obsidian/themes/XPKM/"
-        self.install("xpkm")
-        self.assertFalse((self.vault / mirror).exists())
-        manifest = self.write(mirror + "manifest.json", kit.encoded({"name": "XPKM", "version": "1.0.0"}))
-        self.write(mirror + "theme.css", b"legacy")
-        with self.assertRaisesRegex(ValueError, "No changes applied"):
-            self.install("xpkm")
-        self.install("xpkm", "--overwrite-tools")
-        self.version = "1.2.4"
-        self.install("xpkm")
-        for name in ("manifest.json", "theme.css"):
-            self.assertEqual((self.vault / mirror / name).read_bytes(), (self.vault / THEME / name).read_bytes())
-        manifest.write_bytes(kit.encoded({"name": "XPKM", "version": "1.3.0"}))
-        with self.assertRaisesRegex(ValueError, "downgrade"):
-            self.install("xpkm", "--overwrite-tools")
+    def test_only_current_installation_paths_are_managed(self):
+        untouched = [self.write(path, b"custom") for path in (
+            "setup/install_xpkm.py", "setup/runtime/xpkm.py",
+            "setup/obsidian/plugins/xpkm-suite/main.js", "setup/obsidian/themes/XPKM/theme.css",
+            SUITE + "data.json")]
+        self.install("personal")
+        self.assertTrue((self.vault / "setup/installers/install_xpkm.py").is_file())
+        self.assertTrue((self.vault / "setup/installers/runtime/xpkm.py").is_file())
+        self.assertIn("0 file change(s)", self.install("personal"))
+        for path in untouched:
+            self.assertEqual(path.read_bytes(), b"custom")
 
     def test_synced_setup_rebuilds_only_for_relevant_components(self):
         self.write("@config/config.yaml", b"vault: {}\n")

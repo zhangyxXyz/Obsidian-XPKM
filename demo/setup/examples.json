@@ -2,7 +2,7 @@
   "files": {
     "@example/00-guide.md": "01c9530f625be61d76c72006c7775671a2def07724fdbe14d63e71436d8793cd",
     "@example/01-callouts-and-outlines.md": "0b9c311dc5167393628ef01078c990576d9f2772fc8a18a10310a1df51eb0c3e",
-    "@example/02-media-images-and-codeview.md": "46ea343e9e8d7145cd3671f8a9340c8a00b7f9ddd9287df1873b823b5946525f",
+    "@example/02-media-images-and-codeview.md": "f392c2952b7e7d81cb9cad719013cecc6c9514b5ddb05de438fd0572a720eb5c",
     "@example/03-typography-highlights-and-tables.md": "b3d1af5c62b78064efa9a3ec486906d946f3cea26521e587c2cb0949cc63e9a3",
     "@example/04-cssclasses-and-layouts.md": "d2fbc9c520dcddac9511622089791168b8bd46bc854c9868f95df22fb9c7f323",
     "@example/05-dataview-queries-and-cards.md": "46c0fecbb7ea1a1b10729650ba8999278a0fbca713ed3a94ff0c1e324993b127",

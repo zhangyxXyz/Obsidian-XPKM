@@ -67,4 +67,4 @@ Bilibili 或 YouTube 视频可用图片嵌入语法。下方示例把播放器�
 - [Python 命令行入口](../setup/tools/xpkm/xpkm.py)
 - [JavaScript 标题模板](../@templates/scripts/getTitleSnippet.js)
 
-也可以在文件列表中打开 `setup/installers/install-xpkm.ps1`。旧布局的安装脚本位于 `setup/install-xpkm.ps1`。
+也可以在文件列表中打开 `setup/installers/install-xpkm.ps1`。

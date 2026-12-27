@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 import os
 import re
 import shutil
@@ -22,10 +21,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "engine/xpkm"))
 from xpkm_core.config import load_xpkm_context  # noqa: E402
 from xpkm_core.directory import article_label, render_index  # noqa: E402
 from xpkm_core.example_links import check_example_links  # noqa: E402
-from xpkm_core.example_paths import RENAMED_KIT_NOTES, example_manifest, example_sources, is_published_copy  # noqa: E402
-from xpkm_core.ops import run_navigation  # noqa: E402
+from xpkm_core.example_paths import example_manifest, example_sources  # noqa: E402
+from xpkm_core.ops import WRITING_STYLE_PATH, WRITING_STYLE_TEMPLATE, run_navigation  # noqa: E402
 from xpkm_core.parser import parse_markdown_page  # noqa: E402
-from xpkm_core.safety import is_reparse_or_symlink  # noqa: E402
+from xpkm_core.safety import is_rel_path_blocked, is_reparse_or_symlink  # noqa: E402
 
 SKIP_DIR_NAMES = {"__pycache__", ".pytest_cache", "node_modules", ".git"}
 # Standalone demo notes also use banners and diagrams. Keep this explicit
@@ -163,29 +162,6 @@ def check_example_target(demo: Path, dst: Path) -> None:
             raise ValueError(f"Linked demo example destination: {path}")
 
 
-def upgrade_demo_tracks(target: Path, defaults: Path) -> Path | bytes:
-    """Update only former built-in tracks. Preserve unrelated curated settings."""
-    settings = json.loads(target.read_text(encoding="utf-8-sig"))
-    obsolete = {"timelineUseDiaryShards", "workTimelinePath", "lifeTimelinePath",
-                "archiveThresholdLines", "includeCurrentYearArchiveInStats"}
-    if not obsolete.intersection(settings):
-        return target
-    for key in obsolete:
-        settings.pop(key, None)
-    presets = json.loads(defaults.read_text(encoding="utf-8"))["todoTracks"]
-    for tr in settings.get("todoTracks", []):
-        for preset in presets:
-            root = preset["id"]
-            if tr.get("id") != root or tr.get("label") != preset["label"]:
-                continue
-            if tr.get("path") != root or (tr.get("paths") or [root])[0] != root:
-                continue
-            tr["path"] = preset["path"]
-            tr["paths"] = list(dict.fromkeys([preset["path"], *(tr.get("paths") or [])[1:]]))
-            tr["onlyDiary"] = True
-    return (json.dumps(settings, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-
-
 def build_assembly_map(root: Path, catalog: dict[str, dict], reset_demo_data: bool = False) -> tuple[dict[Path, Path | bytes], list[Path]]:
     """Return (destination -> source path or generated data, managed directories to prune)."""
     files: dict[Path, Path | bytes] = {}
@@ -214,10 +190,8 @@ def build_assembly_map(root: Path, catalog: dict[str, dict], reset_demo_data: bo
                 target_data = dst_dir / "data.json"
                 if default_data.is_file() and (reset_demo_data or not target_data.is_file()):
                     files[target_data] = default_data
-                elif name == "xpkm-suite" and target_data.is_file() and default_data.is_file():
-                    check_example_target(demo, target_data)
-                    files[target_data] = upgrade_demo_tracks(target_data, default_data)
                 elif target_data.is_file():
+                    check_example_target(demo, target_data)
                     # Keep existing curated demo data.json untouched during pruning
                     files[target_data] = target_data
         elif ctype == "engine":
@@ -268,6 +242,13 @@ def build_assembly_map(root: Path, catalog: dict[str, dict], reset_demo_data: bo
         files[demo / "setup/syncthing.stignore"] = sync_template
 
     # Navigation is rebuilt from the installed guides and other visible notes below.
+    if (demo / "@config/config.yaml").is_file():
+        style = demo / WRITING_STYLE_PATH
+        policy = load_xpkm_context(cli_vault=demo, allow_desktop_fallback=False, skip_model_profile=True)
+        if not is_rel_path_blocked(WRITING_STYLE_PATH, policy.blocked_prefixes):
+            check_example_target(demo, style)
+            if not style.exists():
+                files[style] = WRITING_STYLE_TEMPLATE.encode("utf-8")
     for guide in (setup_src / "guides").glob("*.md"):
         if guide.name not in ("@INDEX.md", "INDEX.md"):
             files[demo / "setup" / guide.name] = guide
@@ -285,7 +266,7 @@ def build_assembly_map(root: Path, catalog: dict[str, dict], reset_demo_data: bo
         files[manifest] = example_manifest(sources)
         for note in sorted(public_files(demo / "@example")):
             rel = note.relative_to(demo).as_posix()
-            if rel not in sources and rel != "@example/@INDEX.md" and rel not in {v[0] for v in RENAMED_KIT_NOTES.values()}:
+            if rel not in sources and rel != "@example/@INDEX.md":
                 print(f"Local example preserved and excluded from release: {rel}", file=sys.stderr)
 
     return files, managed_dirs
@@ -314,24 +295,6 @@ def sync_files(root: Path, file_map: dict[Path, Path | bytes], managed_dirs: lis
                 else:
                     shutil.copy2(src, dst)
                 drifts.append(f"updated: {rel}")
-
-    demo = root / "demo"
-    for replacement, (old, checksum) in RENAMED_KIT_NOTES.items():
-        previous = demo / old
-        if previous in expected_paths:
-            continue
-        check_example_target(demo, previous)
-        if not previous.is_file():
-            continue
-        expected_paths.add(previous)  # Exempt customized originals from generic pruning.
-        if demo / replacement not in file_map or not is_published_copy(previous.read_bytes(), checksum):
-            print(f"Local note preserved: {old}", file=sys.stderr)
-            continue
-        if check_only:
-            drifts.append(f"stale-file: demo/{old}")
-        else:
-            previous.unlink()
-            drifts.append(f"removed: demo/{old}")
 
     # Prune stale files inside managed directories
     for mdir in managed_dirs:
@@ -383,6 +346,9 @@ def package_demo_zip(root: Path, out_zip: Path) -> Path:
             zf.writestr(f"Obsidian-XPKM-demo/{rel}", data)
         for p in sorted(public_files(demo)):
             rel = p.relative_to(demo).as_posix()
+            if rel == WRITING_STYLE_PATH:
+                zf.writestr(f"Obsidian-XPKM-demo/{rel}", WRITING_STYLE_TEMPLATE.encode("utf-8"))
+                continue
             if rel in examples or rel.casefold().startswith(("setup/examples/", "@example/")):
                 continue
             if rel.casefold().startswith("@attachments/") and rel not in DEMO_PUBLIC_ATTACHMENTS:

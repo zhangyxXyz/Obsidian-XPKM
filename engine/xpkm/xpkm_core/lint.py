@@ -106,16 +106,12 @@ def _check_examples(ctx: XpkmContext) -> list[LintIssue]:
     try:
         if not inventory.is_file() or inventory.stat().st_nlink != 1:
             raise ValueError("unsafe example manifest")
-        files = parse_example_manifest(inventory.read_bytes(), allow_legacy=True)
+        files = parse_example_manifest(inventory.read_bytes())
     except (ValueError, OSError):
         return [LintIssue("example-manifest", "error", manifest, 1,
                           "示例清单无效。请从原工程或完整 demo 重新安装示例。")]
-    if any(rel.startswith("@attachments/") for rel in files):
-        return [LintIssue("example-manifest", "warn", manifest, 1,
-                          "旧版示例使用库根附件。请从新版原工程或 demo 用 --with-examples 升级，保留原有附件。")]
     for rel, expected in files.items():
-        # Legacy kit manifests tracked the landing page. It is now a local view.
-        if rel == "@example/@INDEX.md" or not safe(rel):
+        if not safe(rel):
             continue
         path = root / rel
         try:

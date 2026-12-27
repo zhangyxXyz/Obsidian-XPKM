@@ -42,7 +42,7 @@ python -B setup/installers/install_xpkm.py --github --components all --vault ../
 
 PowerShell 可运行 `./setup/installers/install-xpkm.ps1 -GitHub -Components xpkm,xpkm-suite -VaultRoot ../MyVault -DryRun`，指定 Demo 用 `-DemoDir`。Bash 入口 `bash setup/installers/install-xpkm.sh` 接受相同的 Python 参数。
 
-GitHub 模式必须指定 `--vault`。升级旧库时从最新解压目录执行，以便识别新增指南。若旧入口已更新但缺少 `setup/article-layout.md`，可从最新解压目录再更新 `xpkm-setup` 组件。已选装[官方示例](#可选示例)的库在这里另跑一次本地示例更新。最后在目标库执行本机安装，旧库的入口可能是 `setup/install_xpkm.py`。
+GitHub 模式必须指定 `--vault`。在最新解压目录更新 `xpkm-setup` 组件可获取安装器、技能和指南。已选装[官方示例](#可选示例)的库在这里另跑一次本地示例更新。最后在目标库根目录执行 `python -B setup/installers/install_xpkm.py --vault .` 完成本机安装。
 
 ## 让本机 AI 使用个人库
 
@@ -58,12 +58,12 @@ GitHub 模式必须指定 `--vault`。升级旧库时从最新解压目录执行
 | 在 Codex 中按角色分工 | `--with-agents` | 仅在已有 Codex 配置目录下安装核验、整理、维护三个角色，默认路径为 `~/.codex/agents/` |
 | 项目已使用 OpenSpec，需要对照规格与个人经验 | `--with-openspec` | [桥接技能](skills/openspec-knowledge-bridge/SKILL.md)跟随 `xpkm` 的安装位置，默认在 `~/.agents/skills/openspec-knowledge-bridge/`，不装 OpenSpec CLI，也不初始化项目 |
 
-两个选项可单独使用，也可组合。常规更新保留已安装的角色和独立桥接技能。仅在客户端需要专属路径时用 `--clients` 显式指定技能目标。升级前用 `--dry-run` 核对将清理的重复副本，详见[升级与恢复](guides/troubleshooting.md#升级时保护本机修改)。
+两个选项可单独使用，也可组合。常规更新保留已安装的角色、桥接技能和客户端副本。仅在客户端需要专属路径时用 `--clients` 显式指定技能目标。安装器会检查已有规则及共享引用，避免重复追加。更新前用 `--dry-run` 核对变更，详见[升级与恢复](guides/troubleshooting.md#升级时保护本机修改)。
 
 ### 更新规则与恢复
 
 - Setup 查询正式发布，按每个 ZIP 自己的版本号比较单发包与全量包，拒绝降级。它只下载选中的 ZIP 和校验文件，先核验 SHA-256，再检查目标。匿名 API 限流时会尝试使用标准安装位置已登录的 GitHub CLI 查询列表，未登录可稍后重试。
-- 笔记、现有模板、插件设置、`@config/` 和 `@local/` 中的个人配置保留。遇到被本地改过的受管代码或主题 CSS，整批更新暂停。先对比并另存改动。旧版未登记的工具文件只有在明确指定 `--overwrite-tools` 后才会备份并替换。已有安装记录且已改动的代码仍会阻止写入。
+- GitHub 模式保留笔记、现有模板、插件设置、`@config/` 和 `@local/` 中的个人配置。主题和插件安装在 `.obsidian/` 下。未登记的工具文件与发布包冲突时，用 `--overwrite-tools` 可在备份后替换。遇到被本地改过的受管代码或主题 CSS，整批更新仍会暂停。先对比并另存改动。
 - `@local/backups/github-components.json` 记录已安装版本，`install-state.json` 记录文件校验值。替换前的副本与恢复清单在 `@local/backups/install-*/`。发生写入错误时安装器会尝试回滚。请保留这些记录并提前备份个人库。
 
 ## 从源码或完整 Demo 离线安装
@@ -85,11 +85,11 @@ python -B engine/xpkm/xpkm.py --vault demo directories
 | 创建自己的空白库，同时预览 Obsidian 安装 | `python -B setup/installers/install_xpkm.py --vault ../MyVault --init --install-obsidian --dry-run` |
 | 只更新已有库内的工具和指南 | `python -B setup/installers/install_xpkm.py --vault ../MyVault --skip-user --dry-run` |
 | 更新库和本机技能，保留当前默认库 | `python -B setup/installers/install_xpkm.py --vault ../MyVault --skip-persist --dry-run` |
-| 旧库首次升级工具，保留已有指南和模板 | `python -B setup/installers/install_xpkm.py --vault ../MyVault --overwrite-tools --dry-run` |
+| 备份并替换冲突的工具，保留已有指南和模板 | `python -B setup/installers/install_xpkm.py --vault ../MyVault --overwrite-tools --dry-run` |
 
 先核对目标和冲突，再移除 `--dry-run`。默认安装会设置用户级默认库。请勿将演示库注册为个人默认库。新库默认带工具、模板和指南，安装前端需显式选择 `--install-obsidian`。可选社区插件单独安装。
 
-旧库首次升级前请先对比自定义脚本和技能。`--overwrite-tools` 会备份并替换冲突的工具文件，同时保留默认库设置。只更新库内副本时再加 `--skip-user`。之后常规更新可去掉 `--overwrite-tools`，按安装记录识别本地编辑。
+替换前请先对比自定义脚本和技能。`--overwrite-tools` 会备份并替换冲突的工具文件，同时保留默认库设置。只更新库内副本时再加 `--skip-user`。常规更新省略 `--overwrite-tools`，按安装记录识别本地编辑。
 
 - [新设备接入](guides/getting-started.md)包含 Windows、macOS、Linux 命令和本机隐私设置。
 - [模型服务的选择与接入](guides/model-access.md)说明本机搭建、远端授权和回到 YAML 的方法。首次终端安装可按提示选择，已有设备可用 `--interactive`，批量安装可用 `--non-interactive --model-mode offline`。

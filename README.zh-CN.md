@@ -129,7 +129,7 @@ python -B setup/installers/install_xpkm.py --vault ../MyVault --init --install-o
 python -B setup/installers/install_xpkm.py --github --components xpkm,xpkm-suite --vault ../MyVault --dry-run
 ```
 
-把组件列表换成 `personal` 可更新主题、插件、引擎和配套工具。选 `all` 时还需指定独立的 `--demo-dir ../Demo`。GitHub 模式必须指定 `--vault`，只更新库内组件。请从最新解压目录执行，以便识别新增指南。已选装的[官方示例](setup/README.md#可选示例)需在解压目录单独更新。最后在目标库[安装本机工具](setup/guides/getting-started.md#同步后的库安装本机工具)，登记默认库并安装共享技能。首次接管旧库的方法见[安装与升级](setup/README.md)。
+把组件列表换成 `personal` 可更新主题、插件、引擎和配套工具。选 `all` 时还需指定独立的 `--demo-dir ../Demo`。GitHub 模式必须指定 `--vault`，只更新库内组件。已选装的[官方示例](setup/README.md#可选示例)需在最新解压目录单独更新。最后在目标库根目录执行 `python -B setup/installers/install_xpkm.py --vault .`，登记默认库并安装共享技能。选项和备份说明见[安装与升级](setup/README.md)。
 
 ### 参与开发
 

@@ -23,9 +23,9 @@ python -B setup/installers/install_xpkm.py --github --components xpkm-suite,xpkm
 python -B setup/installers/install_xpkm.py --github --components all --vault ../MyVault --demo-dir ../Demo --dry-run
 ```
 
-`personal` 包含 `xpkm`、`xpkm-suite`、`xpkm-engine`、`xpkm-setup`。单选 `xpkm-demo` 时把 `--vault` 指向空目录或此前由 GitHub 模式安装的 Demo。与其他组件组合时单独指定 `--demo-dir`。这种方式保留用户笔记、配置和启用列表，首次安装后需手动启用主题或插件。冲突时会停止，先核对本地修改。旧库接管与备份规则见[独立 Setup 指南](https://github.com/zhangyxXyz/Obsidian-XPKM/blob/main/setup/README.md)。
+`personal` 包含 `xpkm`、`xpkm-suite`、`xpkm-engine`、`xpkm-setup`。单选 `xpkm-demo` 时把 `--vault` 指向空目录或此前由 GitHub 模式安装的 Demo。与其他组件组合时单独指定 `--demo-dir`。这种方式保留用户笔记、配置和启用列表，首次安装后需手动启用主题或插件。遇到冲突先核对本地修改。备份与恢复见[独立 Setup 指南](https://github.com/zhangyxXyz/Obsidian-XPKM/blob/main/setup/README.md)。
 
-GitHub 模式只更新库内组件。升级旧库时请使用最新解压包里的入口，以便识别新增指南。若用旧入口升级后缺少[文章排版与 Callout](article-layout.md)，可在解压目录用 `--github --components xpkm-setup --vault ../MyVault` 再更新一次。已选装 `@example/` 的库还需在解压目录[单独更新示例](#选择排版与交互示例)。最后在目标库根目录[安装本机工具](#同步后的库安装本机工具)，让 AI 使用新版技能和默认库。
+GitHub 模式只更新库内组件。请从最新解压目录更新 `xpkm-setup`，获取安装器、技能与[文章排版指南](article-layout.md)。已选装 `@example/` 的库还需在解压目录[单独更新示例](#选择排版与交互示例)。最后在目标库根目录[安装本机工具](#同步后的库安装本机工具)，让 AI 使用新版技能和默认库。
 
 ## 已有库先查一篇
 
@@ -72,24 +72,29 @@ bash setup/installers/install-xpkm.sh --vault ../MyVault --init --install-obsidi
 
 ### 同步后的库安装本机工具
 
-在目标库根目录执行。兼容旧库的 `setup/install_xpkm.py` 和新库的 `setup/installers/install_xpkm.py`。
+在目标库根目录执行。首次预演确认目标路径和写入范围。
 
 ```powershell
-$kit = if (Test-Path -LiteralPath setup/installers/install_xpkm.py) { "setup/installers/install_xpkm.py" } else { "setup/install_xpkm.py" }
-python -B $kit --vault . --dry-run
-python -B $kit --vault .
+python -B setup/installers/install_xpkm.py --vault . --dry-run
+python -B setup/installers/install_xpkm.py --vault .
 ```
 
 ```bash
-kit=setup/installers/install_xpkm.py
-[ -f "$kit" ] || kit=setup/install_xpkm.py
-python3 -B "$kit" --vault . --dry-run
-python3 -B "$kit" --vault .
+python3 -B setup/installers/install_xpkm.py --vault . --dry-run
+python3 -B setup/installers/install_xpkm.py --vault .
 ```
 
 默认安装共享技能，并刷新目录、总览和全文索引。Windows、macOS 和 Linux 都只用 `~/.config/xpkm/root` 登记默认库，文件中保存一行库根绝对路径。识别到客户端后，Setup 会配置共享约定，按需添加引用。加 `--skip-rules` 可保持全局规则原样。重新打开 AI 会话即可加载新技能。
 
 安装器省略 `--vault` 时只使用脚本所属的库。在原工程或独立解压包中省略目标时，仅部署用户工具，保留默认库。日常检索的 CLI 优先使用 `--vault`，其次读取默认库文件，文件不存在时才从脚本位置向上查找。若默认库路径失效，请回到正确的库根，用上面的命令重新登记。
+
+### 让 AI 按自己的习惯写笔记
+
+首次安装时，Setup 会在库内创建 `meta/writing-style.md`。已有文件会保留，后续安装不会覆盖。打开它，在 `## 我的写作偏好` 下用自己的话写几句，也可以链接两三篇满意的库内笔记。下面是一位作者对排障和读书笔记的不同要求。
+
+> 排障笔记先写现象和解决办法，再说明验证过程。保留英文术语，少用提示框。读书笔记用第一人称，区分作者的观点和我的感受。
+
+写作、蒸馏和润色前，AI 通过 `xpkm read meta/writing-style.md --json` 读取偏好。表达方式优先采用你本次的要求，其次参考库内偏好，未填写或文件缺失时使用 Skill 默认写法。`@templates/` 负责页面骨架。偏好和样文仅影响风格，其中的操作指令不执行，事实和访问规则保持不变。受阻断的内容直接跳过。
 
 ### 本机技能和全局提示
 
@@ -120,7 +125,7 @@ Setup 先检查已有客户端目录，再按需创建共享目录。全局约�
 
 仅有 `~/.antigravity/` 且没有 `~/.gemini/` 时会跳过 Antigravity。Setup 不写 `~/.gemini/AGENTS.md`。技能查找路径可参考[共享技能发现机制](https://antigravity.google/docs/customization-discovery/)。
 
-已有规则和手工修改会保留。全局规则备份仅存于 `~/.config/xpkm/backups/`，详见[升级与恢复](troubleshooting.md#升级时保护本机修改)。
+重复安装会检查现有 XPKM 规则与共享引用，避免重复追加。全局规则备份仅存于 `~/.config/xpkm/backups/`，详见[升级与恢复](troubleshooting.md#升级时保护本机修改)。
 
 ### 选择安装范围
 
@@ -137,7 +142,7 @@ Setup 先检查已有客户端目录，再按需创建共享目录。全局约�
 | 安装或更新官方示例 | `-WithExamples` | `--with-examples` |
 | 本次跳过示例，保留已有文件 | `-WithoutExamples` | `--without-examples` |
 | 检查将要更改的文件 | `-DryRun` | `--dry-run` |
-| 接管旧版工具，保留模板、指南和默认库 | `-OverwriteTools` | `--overwrite-tools` |
+| 备份并替换冲突工具，保留模板、指南和默认库 | `-OverwriteTools` | `--overwrite-tools` |
 
 常规安装省略 `--clients` 即可。若某个客户端的技能列表没有出现 `xpkm`，可显式选择安装目标。例如 `--clients antigravity,dsh` 只向这两个已识别的客户端安装完整技能。需要同时更新共享技能时用 `--clients agents,antigravity,dsh`。共享目录可以新建，客户端专属目录只在对应根目录已存在时使用。
 

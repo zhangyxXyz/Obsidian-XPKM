@@ -8,7 +8,7 @@
 
 ## What's new in v1.0.3
 
-- **Local navigation.** Each device builds its own `@INDEX.md` pages and root `Home.md` from visible notes. Updates back up legacy navigation and preserve custom home pages.
+- **Local navigation.** Each device builds its own `@INDEX.md` pages and root `Home.md` from visible notes. Updates back up handwritten indexes and preserve custom home pages.
 - **Offline search on first use.** Setup builds local full-text and link indexes. Desktop maintenance can update `wiki.db` without calling a model. See the [search architecture guide in the vault (Chinese)](demo/setup/knowledge-architecture.md) and the [Syncthing template](setup/syncthing.stignore).
 
 - **Install only what you need.** Download Setup from [Releases](https://github.com/zhangyxXyz/Obsidian-XPKM/releases) and select any combination of the five components. Setup checks each package version and SHA-256 digest.
@@ -128,7 +128,7 @@ Extract the latest `xpkm-setup-*.zip`. From inside `xpkm-setup/`, preview the th
 python -B setup/installers/install_xpkm.py --github --components xpkm,xpkm-suite --vault ../MyVault --dry-run
 ```
 
-Use `personal` for the theme, plugin, engine and setup kit. Use `all` with a separate `--demo-dir ../Demo` for all five. GitHub mode requires `--vault` and updates only vault components. Use the latest extracted installer to pick up new guides. If you use the example pack, [update it separately](setup/README.md#可选示例) from the extracted kit. Then run the [local installer](setup/guides/getting-started.md#同步后的库安装本机工具) from the target vault to set the default and install the shared skill. See the [upgrade guide](setup/README.md) before adopting legacy files.
+Use `personal` for the theme, plugin, engine and setup kit. Use `all` with a separate `--demo-dir ../Demo` for all five. GitHub mode requires `--vault` and updates only vault components. If you use the example pack, [update it separately](setup/README.md#可选示例) from the extracted kit. Then run `python -B setup/installers/install_xpkm.py --vault .` from the target vault to set the default and install the shared skill. See the [upgrade guide](setup/README.md) for options and backups.
 
 ### For contributors
 

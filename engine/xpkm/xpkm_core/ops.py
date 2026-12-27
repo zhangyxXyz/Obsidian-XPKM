@@ -84,6 +84,29 @@ def _strip_html_comments(val: str) -> str:
 # ---------------------------------------------------------------------------
 # 1. `xpkm init`
 # ---------------------------------------------------------------------------
+WRITING_STYLE_PATH = "meta/writing-style.md"
+WRITING_STYLE_TEMPLATE = """---
+type: convention
+status: current
+summary: 本库作者对行文、段落、标题、排版和参考文章的偏好。
+tags: [xpkm, writing]
+---
+
+# 写作风格
+
+在「我的写作偏好」下直接写几句话。可以按文章类型分开写，也可以链接本库中一两篇喜欢的文章，注明想借鉴的地方。
+
+> [!example]- 可以这样写（示例，不会自动生效）
+> - 排障笔记先写现象和验证结果，再给操作步骤。命令放在可复制的代码块里。
+> - 读书笔记保留第一人称，把作者的观点和我的想法分开写。
+> - 只有容易遗漏的风险才用警告框，其他内容用普通段落。
+
+## 我的写作偏好
+
+<!-- 从这里开始添加。留空时沿用 XPKM 默认写法。 -->
+"""
+
+
 def run_init(vault_path: Path, *, force: bool = False) -> dict[str, Any]:
     """
     Idempotently scaffold an XPKM vault (policy-aware):
@@ -197,6 +220,7 @@ def run_init(vault_path: Path, *, force: bool = False) -> dict[str, Any]:
         "@logs/log.md",
         "# XPKM 架构与重大变更日志\n\n> 仅记录重大结构调整、契约演进与决策落地（禁写流水账或被阻断私密明细）。\n",
     )
+    _write_if_needed(WRITING_STYLE_PATH, WRITING_STYLE_TEMPLATE, never_clobber=True)
     _write_if_needed(
         "meta/knowledge-conventions.md",
         "# XPKM 知识库维护规范\n\n"

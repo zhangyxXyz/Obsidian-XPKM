@@ -23,7 +23,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h|--help)
-      echo "Usage: $0 [--vault <vault-path>] [--install-community]"
+      echo "Usage: $0 --vault <vault-path> [--install-community]"
       exit 0
       ;;
     *)
@@ -39,14 +39,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ -z "$VAULT_PATH" ]]; then
-  PARENT1="$(dirname "$SCRIPT_DIR")"
-  PARENT2="$(dirname "$PARENT1")"
-  if [[ "$(basename "$SCRIPT_DIR")" == "obsidian" && "$(basename "$PARENT1")" == "setup" ]]; then
-    VAULT_PATH="$PARENT2"
-  else
-    echo "Error: Please pass --vault <path-to-obsidian-vault> (or run from <vault>/setup/obsidian/)." >&2
-    exit 2
-  fi
+  echo "Error: Please pass --vault <path-to-obsidian-vault>." >&2
+  exit 2
 fi
 
 # 1. Pre-flight check: Python 3 & built plugin artifacts BEFORE writing any files
@@ -60,23 +54,17 @@ else
   exit 2
 fi
 
-ASSETS="$SCRIPT_DIR"
-BASE_ROOT="$SCRIPT_DIR"
-THEME_SRC="$ASSETS/themes/XPKM"
-TEMPLATES_SRC="$SCRIPT_DIR/templates"
-if [[ "$(basename "$SCRIPT_DIR")" == "installers" ]]; then
-  BASE_ROOT="$(dirname "$SCRIPT_DIR")"
-  ROOT="$(dirname "$BASE_ROOT")"
-  if [[ -d "$BASE_ROOT/obsidian-base" ]]; then
-    ASSETS="$ROOT"
-    THEME_SRC="$ROOT/themes/xpkm"
-    TEMPLATES_SRC="$BASE_ROOT/templates"
-    if [[ ! -f "$ASSETS/plugins/xpkm-suite/main.js" ]]; then ASSETS="$ROOT/demo/.obsidian"; fi
-  else
-    ASSETS="$ROOT/.obsidian"
-    THEME_SRC="$ASSETS/themes/XPKM"
-    TEMPLATES_SRC="$ROOT/@templates"
-  fi
+BASE_ROOT="$(dirname "$SCRIPT_DIR")"
+ROOT="$(dirname "$BASE_ROOT")"
+if [[ -d "$BASE_ROOT/obsidian-base" ]]; then
+  ASSETS="$ROOT"
+  THEME_SRC="$ROOT/themes/xpkm"
+  TEMPLATES_SRC="$BASE_ROOT/templates"
+  if [[ ! -f "$ASSETS/plugins/xpkm-suite/main.js" ]]; then ASSETS="$ROOT/demo/.obsidian"; fi
+else
+  ASSETS="$ROOT/.obsidian"
+  THEME_SRC="$ASSETS/themes/XPKM"
+  TEMPLATES_SRC="$ROOT/@templates"
 fi
 for f in manifest.json main.js styles.css; do
   SRC="$ASSETS/plugins/xpkm-suite/$f"
@@ -279,8 +267,6 @@ if os.path.isdir(dst_tpl_dir):
     tpl_cfg["folder"] = "@templates"
 elif os.path.isdir(os.path.join(vault_root, "@template")):
     tpl_cfg["folder"] = "@template"
-elif os.path.isdir(os.path.join(vault_root, "setup", "obsidian", "templates")):
-    tpl_cfg["folder"] = "setup/obsidian/templates"
 elif os.path.isdir(os.path.join(vault_root, "templates")):
     tpl_cfg["folder"] = "templates"
 tpl_cfg["dateFormat"] = "YYYY-MM-DD"
