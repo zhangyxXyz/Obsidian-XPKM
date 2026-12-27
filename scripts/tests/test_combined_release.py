@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import sys
+import tempfile
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
@@ -15,6 +16,39 @@ import draft_releases as releases  # noqa: E402
 
 def checksums(files):
     return "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in sorted(files.items())).encode()
+
+
+class ReleaseNotesTests(unittest.TestCase):
+    def test_component_and_bundle_entries_have_separate_anchors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for filename in ("CHANGELOG.md", "CHANGELOG.zh-CN.md"):
+                (root / filename).write_text("## v1.2.3\n\n## xpkm-suite v1.2.3\n", encoding="utf-8")
+            for tag, fragment in (("v1.2.3", "#v123"), ("xpkm-suite/v1.2.3", "#xpkm-suite-v123"),
+                                  ("xpkm-engine/v1.2.3", "")):
+                with self.subTest(tag=tag):
+                    self.assertEqual(
+                        releases.changelog_links(root, "blob", tag),
+                        f"[Changelog](blob/CHANGELOG.md{fragment}) · [更新日志](blob/CHANGELOG.zh-CN.md{fragment})",
+                    )
+
+    @patch.dict(os.environ, GITHUB_REPOSITORY="owner/project", GITHUB_SHA="abc123",
+                GITHUB_RUN_ID="1", GITHUB_RUN_ATTEMPT="1", GITHUB_OUTPUT="")
+    def test_draft_ends_with_changelog_at_build_commit(self):
+        def fake_api(endpoint, method="GET", payload=None):
+            if endpoint.startswith("git/matching-refs/"):
+                return []
+            return {"sha": "abc123", "id": 1}
+
+        with patch.object(releases, "list_releases", return_value=[]), \
+                patch.object(releases, "gh_api", side_effect=fake_api) as api:
+            releases.prepare(["xpkm-suite"], include_bundle=False)
+        body = api.call_args.args[2]["body"]
+        blob = "https://github.com/owner/project/blob/abc123"
+        self.assertIn(f"({blob}/setup/README.md)", body)
+        self.assertIn("xpkm-suite-", body)
+        self.assertRegex(body, rf"\[Changelog\]\({blob}/CHANGELOG\.md[^)]*\) · "
+                               rf"\[更新日志\]\({blob}/CHANGELOG\.zh-CN\.md[^)]*\)$")
 
 
 class CombinedReleaseTests(unittest.TestCase):

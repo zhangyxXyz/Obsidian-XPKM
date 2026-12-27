@@ -28,6 +28,8 @@ def validate_repo(root: Path) -> list[str]:
     required_files = [
         "README.md",
         "README.zh-CN.md",
+        "CHANGELOG.md",
+        "CHANGELOG.zh-CN.md",
         "AGENTS.md",
         ".agents/architecture.md",
         ".agents/release-playbook.md",
@@ -67,11 +69,12 @@ def validate_repo(root: Path) -> list[str]:
         if not (root / "demo" / path).is_file():
             errors.append(f"Missing standalone demo attachment: {path}")
 
-    # 2. Bilingual README switchers
-    if "README.zh-CN.md" not in (root / "README.md").read_text(encoding="utf-8"):
-        errors.append("Root README.md must link to README.zh-CN.md")
-    if "README.md" not in (root / "README.zh-CN.md").read_text(encoding="utf-8"):
-        errors.append("Root README.zh-CN.md must link to README.md")
+    # 2. Bilingual navigation and release history
+    for suffix, other in ((".md", ".zh-CN.md"), (".zh-CN.md", ".md")):
+        readme = (root / f"README{suffix}").read_text(encoding="utf-8")
+        for target in (f"README{other}", f"CHANGELOG{suffix}"):
+            if f"]({target})" not in readme:
+                errors.append(f"Root README{suffix} must link to {target}")
 
     # 3. Catalog, versions.ini, atomic workflows, and component READMEs
     catalog = load_catalog(root)

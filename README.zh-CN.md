@@ -15,13 +15,6 @@
 
 ![日记与日历侧栏的深浅主题预览](themes/xpkm/screenshot.png)
 
-## v1.0.3 更新
-
-- **本机生成目录和总览**。同步笔记和附件后，各设备按能看到的内容生成各级 `@INDEX.md` 和根目录 `Home.md`。旧目录修改前有本机备份，自定义主页保持原样。
-- **离线建库**。Setup 在安装或升级时维护导航、全文索引和链接。桌面端可以增量更新本机 `wiki.db`，无需先配置模型。详情见知识库原文[《XPKM 知识库架构与检索设计》](demo/setup/knowledge-architecture.md)和[同步模板](setup/syncthing.stignore)。
-- **按需安装和升级**。从[发布页](https://github.com/zhangyxXyz/Obsidian-XPKM/releases)下载独立 Setup，选择主题、插件、引擎、配套工具或 Demo，安装器会核对每个包的版本和 SHA-256。
-- **保护已有库**。先预览变更。安装器保留笔记、模板和个人配置，遇到本地改过的程序文件会暂停。Demo 使用独立目录。
-
 ## 在示例库里试试
 
 - **离线查找原文**。双击文件夹名打开本级 `@INDEX.md`。目录检索沿链接查找原文，返回文件路径和行号，无需数据库或模型。
@@ -55,6 +48,7 @@
 
 ## 架构与设计专题文档
 
+- [知识库架构与检索设计](demo/setup/knowledge-architecture.md) · [Syncthing 同步模板](setup/syncthing.stignore)
 - [安装与升级入口](setup/README.md) · [日常检索与写作](setup/guides/usage.md) · [离线排查](setup/guides/troubleshooting.md)
 - [本机搭建与远端模型接入](setup/guides/model-access.md) · [Obsidian CLI 自动发现](setup/guides/obsidian-cli.md)
 - [插图、阅读卡片与工作台命令](setup/guides/workspace-tools.md) · [从 NAS 按需取回知识库](setup/guides/nas-retrieval.md)
@@ -156,10 +150,12 @@ python scripts/assemble_demo.py --check   # 校验 demo/ 与最新源码构建�
 
 ## 版本管理与发布
 
+[更新日志](CHANGELOG.zh-CN.md) · [版本下载](https://github.com/zhangyxXyz/Obsidian-XPKM/releases)
+
 向 `main` 推送或提交 PR 时，工作流会运行仓库校验、测试和示例库组装检查。根目录的 [`versions.ini`](versions.ini) 分别记录总包和各组件的版本。
 
-- 全量发布（如 `v1.0.3`）把五个 ZIP 和一份 SHA-256 校验文件放在同一条 Release。
-- 推送组件标签（如 `xpkm-suite/v1.0.3`），只发布该组件。
+- 全量发布（`vX.Y.Z`）把五个 ZIP 和一份 SHA-256 校验文件放在同一条 Release。
+- 推送组件标签（如 `xpkm-suite/vX.Y.Z`），只发布该组件。
 - 在 [GitHub Actions](https://github.com/zhangyxXyz/Obsidian-XPKM/actions/workflows/release.yml) 选择 `mode=publish` 和 `targets=xpkm-suite,xpkm-demo`，即可分别发布插件和 Demo。任选五项中的一到四项会分别发布，填 `all` 或选五项会合并发布。默认清理已被新版取代的 Release，保留最新全量包和 Git 标签。
 
 工作流先把产物上传到临时草稿，等所选构建全部通过并核对 SHA-256 后再发布。详见[发布指南](.agents/release-playbook.md)。

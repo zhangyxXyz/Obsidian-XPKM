@@ -66,7 +66,7 @@ Default branch is **`main`**. Regular pushes and PRs only run `check` mode (zero
 
 ### Release Checklist
 
-1. Bump target version(s) in `versions.ini`.
+1. Bump target version(s) in `versions.ini`. Record user-facing changes in [CHANGELOG.md](../CHANGELOG.md) and [CHANGELOG.zh-CN.md](../CHANGELOG.zh-CN.md). Use `## vX.Y.Z` for a bundle or `## xpkm-suite vX.Y.Z` for a standalone component, substituting its catalog ID. Put the date on the next line. Drafts link to these headings at the build commit, or to the top of the log when a heading is missing.
 2. Run `python scripts/assemble_demo.py` (automatically stamps `manifest.json` / `package.json` and refreshes `demo/`).
 3. Run `python scripts/validate.py` and all test suites.
 4. Commit and push to `main`.

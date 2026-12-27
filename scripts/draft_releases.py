@@ -63,6 +63,18 @@ def archive_prefix(name: str) -> str:
     return {"xpkm-demo": "Obsidian-XPKM-demo-v", "xpkm": "xpkm-theme-"}.get(name, f"{name}-")
 
 
+def changelog_links(root: Path, blob: str, tag: str) -> str:
+    """Link a release to its own entry, or to the log if the entry is absent."""
+    heading = tag.replace("/", " ")
+    anchor = heading.lower().replace(" ", "-").replace(".", "")
+    links = []
+    for label, filename in (("Changelog", "CHANGELOG.md"), ("更新日志", "CHANGELOG.zh-CN.md")):
+        lines = (root / filename).read_text(encoding="utf-8").splitlines()
+        fragment = f"#{anchor}" if f"## {heading}" in lines else ""
+        links.append(f"[{label}]({blob}/{filename}{fragment})")
+    return " · ".join(links)
+
+
 def prepare(selected: list[str], include_bundle: bool) -> None:
     root = repo_root()
     catalog = load_catalog(root)
@@ -105,8 +117,9 @@ def prepare(selected: list[str], include_bundle: bool) -> None:
                 f"- {catalog[key]['display_name']} · `{archive_prefix(key)}{versions[key]}.zip`"
                 for key in packages
             )
-            body += (f"\n\n[Setup guide / 安装说明](https://github.com/{os.environ['GITHUB_REPOSITORY']}"
-                     f"/blob/{sha}/setup/README.md) · `{sha}`")
+            blob = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/blob/{sha}"
+            body += f"\n\n[Setup guide / 安装说明]({blob}/setup/README.md) · `{sha}`"
+            body += "\n\n" + changelog_links(root, blob, ftag)
             rel = gh_api(
                 "releases",
                 "POST",

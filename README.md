@@ -15,13 +15,6 @@ Keep a journal, manage tasks and search your Markdown notes offline in Obsidian.
 
 ![Daily notes and calendar in dark and light mode](themes/xpkm/screenshot.png)
 
-## What's new in v1.0.3
-
-- **Local navigation.** Each device builds its own `@INDEX.md` pages and root `Home.md` from visible notes. Updates back up handwritten indexes and preserve custom home pages.
-- **Offline search on first use.** Setup builds local full-text and link indexes. Desktop maintenance can update `wiki.db` without calling a model. See the [search architecture guide in the vault (Chinese)](demo/setup/knowledge-architecture.md) and the [Syncthing template](setup/syncthing.stignore).
-- **Install only what you need.** Download Setup from [Releases](https://github.com/zhangyxXyz/Obsidian-XPKM/releases) and select any combination of the five components. Setup checks each package version and SHA-256 digest.
-- **Preview updates to an existing vault.** Setup preserves personal notes, settings and templates, stops on locally modified code and keeps the demo in a separate folder.
-
 ## Try it in the demo
 
 - **Find a note offline.** Double-click a folder to open its `@INDEX.md`. Tree search follows these links and returns matching passages with file paths and line numbers, even without a database or model.
@@ -54,6 +47,8 @@ Keep a journal, manage tasks and search your Markdown notes offline in Obsidian.
 | [Demo vault](demo/) | A complete vault with sample notes | [Showcase guide](demo/SHOWCASE-GUIDE.md) | `Obsidian-XPKM-demo-v*.zip` |
 
 ## Architecture & Design Documents
+
+See the [search architecture guide (Chinese)](demo/setup/knowledge-architecture.md) and the [Syncthing template](setup/syncthing.stignore) for details on local indexing and sync.
 
 See the Chinese guides for [Draw.io, reading cards and workspace commands](setup/guides/workspace-tools.md) and [one-time NAS retrieval](setup/guides/nas-retrieval.md).
 
@@ -155,10 +150,12 @@ python scripts/assemble_demo.py --check   # Verify zero drift between sources an
 
 ## Versioning & Release Pipelines
 
+[Changelog](CHANGELOG.md) · [Release downloads](https://github.com/zhangyxXyz/Obsidian-XPKM/releases)
+
 Pushes and pull requests to `main` run validation, tests and demo assembly checks. [`versions.ini`](versions.ini) sets the bundle and component versions independently.
 
-- A full release such as `v1.0.3` has one download page with five ZIPs and one SHA-256 checksum file.
-- Push a component tag such as `xpkm-suite/v1.0.3` to release just that component.
+- A full release (`vX.Y.Z`) has one download page with five ZIPs and one SHA-256 checksum file.
+- Push a component tag such as `xpkm-suite/vX.Y.Z` to release just that component.
 - To release the plugin and demo together, [run the workflow](https://github.com/zhangyxXyz/Obsidian-XPKM/actions/workflows/release.yml) with `mode=publish` and `targets=xpkm-suite,xpkm-demo`. Any subset gets one release per selected component. Selecting all five or `all` produces one bundle. Cleanup removes superseded releases and retains the latest full bundle and Git tags.
 
 The workflow stages packages as drafts, verifies SHA-256 checksums and publishes after all selected builds pass. See the [release guide](.agents/release-playbook.md) for details.
