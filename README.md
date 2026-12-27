@@ -164,7 +164,7 @@ The [weekly cleanup](.github/workflows/delete-old-workflow-runs.yml) keeps each 
 
 ---
 
-## Acknowledgements
+## Thanks
 
 Special thanks to [**Blue Topaz for Obsidian**](https://github.com/pkm-er/Blue-Topaz_Obsidian-css) (`https://github.com/pkm-er/Blue-Topaz_Obsidian-css`). A substantial portion of the CSS source code and styling in `themes/xpkm/`—including workspace backgrounds, custom Callouts, rainbow outlines, colorful file-tree styling, and layout `cssclasses`—is directly referenced and adapted from Blue Topaz. Full credit to the original authors and contributors.
 
