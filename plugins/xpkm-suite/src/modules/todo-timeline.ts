@@ -19,6 +19,7 @@ import {
   type ViewStateResult,
 } from "obsidian";
 import type { XpkmSuiteHost } from "../context.ts";
+import { refreshTimelineTitle } from "../utils/timeline-title.ts";
 import {
   TIMELINE_TABS,
   VIEW_TYPE_TIMELINE_PAGE,
@@ -49,6 +50,7 @@ import {
   formatTimelinePeriodFolder,
   formatTimelinePeriodLabel,
   getISOWeekInfo,
+  memoCardLine,
   normalizeVaultPath,
   stripObsidianNoise,
 } from "../utils/markdown.ts";
@@ -848,7 +850,7 @@ export function renderMemoCard(
   }
   const body = div(card, "xpkm-memo-body");
   for (const line of memo.bodyLines) {
-    const text = stripObsidianNoise(line);
+    const text = memoCardLine(line);
     if (!text) continue;
     const bullet = /^[-*+]\s+/.test(text);
     const row = div(body, bullet ? "xpkm-memo-line is-bullet" : "xpkm-memo-line");
@@ -1234,7 +1236,7 @@ export class XpkmTimelinePageView extends ItemView {
       this.#activeTags = [];
       this.#query = "";
     }
-    (this.leaf as unknown as { updateHeader?: () => void }).updateHeader?.();
+    refreshTimelineTitle(this);
     await this.#reloadData();
   }
 
@@ -1319,7 +1321,8 @@ export class XpkmTimelinePageView extends ItemView {
     if (this.#closed || seq !== this.#rs) return;
 
     const slots = this.#ensureLayout();
-    (this.leaf as unknown as { updateHeader?: () => void }).updateHeader?.();
+    const track = this.#effectiveTrack();
+    refreshTimelineTitle(this);
 
     if (!host.on("todo-timeline")) {
       this.#killComposer();
@@ -1330,7 +1333,6 @@ export class XpkmTimelinePageView extends ItemView {
       return;
     }
 
-    const track = this.#effectiveTrack();
     const trackPaths = getTrackPaths(host, track);
     if (trackPaths.length === 0 || host.fc()) {
       this.#doc = null;
@@ -1395,7 +1397,7 @@ export class XpkmTimelinePageView extends ItemView {
         this.#page = 1;
         host.st.update({ activeTrack: picked.id });
         host.emit("timeline");
-        (this.leaf as unknown as { updateHeader?: () => void }).updateHeader?.();
+        refreshTimelineTitle(this);
       },
     });
 

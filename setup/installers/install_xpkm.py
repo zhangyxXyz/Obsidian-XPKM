@@ -630,6 +630,28 @@ def distribute(plan: Plan, args):
             copy(file, CODEX / "agents" / file.name)
 
 
+def stage_theme_mirror(plan: Plan, files, *, adopt_untracked=False):
+    """Keep an existing offline theme kit paired with its installed theme."""
+    folder = "setup/obsidian/themes/XPKM"
+    names = ("manifest.json", "theme.css")
+    if any(is_rel_path_blocked(f"{folder}/{name}", plan.blocked) for name in names):
+        return
+    mirror = plan.target(plan.vault / folder)
+    if not mirror.is_dir():
+        return
+    if __package__:
+        from . import github_install
+    else:
+        import github_install
+    current = plan.target(mirror / "manifest.json")
+    incoming = github_install.manifest_version("xpkm", files["manifest.json"])
+    if current.is_file():
+        previous = github_install.manifest_version("xpkm", current.read_bytes())
+        github_install.check_upgrade("xpkm", previous, incoming)
+    for name in names:
+        plan.add(mirror / name, files[name], kind="tool", adopt_untracked=adopt_untracked)
+
+
 def stage_obsidian(plan: Plan):
     """Let the platform installer merge known JSON in isolation. Never import a workspace or plugin data."""
     vault = plan.vault
@@ -664,6 +686,9 @@ def stage_obsidian(plan: Plan):
                      "themes/XPKM/theme.css", "themes/XPKM/manifest.json", "fonts/*.woff2", "snippets/*.css"):
             for file in obs.glob(glob):
                 plan.add(destination / file.relative_to(obs), file.read_bytes(), kind="frontend")
+        theme = obs / "themes/XPKM"
+        if theme.is_dir() and any(theme.iterdir()):
+            stage_theme_mirror(plan, {name: (theme / name).read_bytes() for name in ("manifest.json", "theme.css")})
 
 
 def run_cli(vault: Path, *args):

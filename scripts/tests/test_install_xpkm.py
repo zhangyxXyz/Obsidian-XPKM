@@ -608,6 +608,8 @@ class InstallerTest(unittest.TestCase):
 
     def test_offline_frontend_preserves_local_plugin_and_workspace_data(self):
         obs = self.vault / ".obsidian"
+        mirror = self.vault / "setup/obsidian/themes/XPKM"
+        mirror.mkdir(parents=True)
         plugin = obs / "plugins/xpkm-suite"
         plugin.mkdir(parents=True)
         (obs / "app.json").write_text('{"myOption": true}', encoding="utf-8")
@@ -619,6 +621,8 @@ class InstallerTest(unittest.TestCase):
         self.install("--skip-user", "--install-obsidian", "--init")
         self.assertTrue((plugin / "main.js").is_file())
         self.assertTrue((obs / "themes/XPKM/theme.css").is_file())
+        for name in ("manifest.json", "theme.css"):
+            self.assertEqual((mirror / name).read_bytes(), (ROOT / "themes/xpkm" / name).read_bytes())
         self.assertTrue(json.loads((obs / "app.json").read_text(encoding="utf-8"))["myOption"])
         self.assertEqual((plugin / "data.json").read_bytes(), b'{"myPluginOption": 42}')
         self.assertEqual((obs / "workspace.json").read_bytes(), b'{"myWorkspace": "untouched"}')

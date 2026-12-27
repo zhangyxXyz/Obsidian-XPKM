@@ -4,10 +4,20 @@ import {
   applyMemoAction, applyQuickAddTask, buildDailySummaryDraftLines, buildWeeklyReportDraft,
   createDiaryDailySkeleton, mergeAndSortTimelineDocuments, parseTimelineDocument,
 } from "../src/services/timeline-store.ts";
+import { memoCardLine } from "../src/utils/markdown.ts";
 
 const day = "2026-12-24";
 const path = "work/diary/2026-12/2026-12-24.md";
 const parse = (src: string) => parseTimelineDocument(src, path);
+
+test("memo cards hide standalone and trailing block IDs without changing source or block links", () => {
+  const lines = ["- First ^one-2", "- Second", "", "^abc123", "`^literal`", "[[Note#^abc123]]", "x^2", "\\^escaped", "^not an ID"];
+  const memo = parse(["#memo", "09:00:00", ...lines].join("\n")).allMemos[0];
+  assert.deepEqual(memo.bodyLines.map(memoCardLine).filter(Boolean), ["- First", "- Second", ...lines.slice(4)]);
+  assert.deepEqual(memo.bodyLines, lines);
+  assert.deepEqual(memo.rawLines.slice(1), lines);
+});
+
 const example = [
   "## 📋 待办清单", "", "#todo #工作日志", "", "09:00:00 #xpkm",
   "- [ ] 优化", "", "- [x] 测试", "", "10:01:00", "- [ ] 发布",

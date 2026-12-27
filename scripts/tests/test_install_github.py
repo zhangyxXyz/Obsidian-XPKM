@@ -142,6 +142,23 @@ class GitHubInstallerTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(b"--github", result.stdout)
 
+    def test_theme_upgrade_keeps_existing_offline_kit_in_sync(self):
+        mirror = "setup/obsidian/themes/XPKM/"
+        self.install("xpkm")
+        self.assertFalse((self.vault / mirror).exists())
+        manifest = self.write(mirror + "manifest.json", kit.encoded({"name": "XPKM", "version": "1.0.0"}))
+        self.write(mirror + "theme.css", b"legacy")
+        with self.assertRaisesRegex(ValueError, "No changes applied"):
+            self.install("xpkm")
+        self.install("xpkm", "--overwrite-tools")
+        self.version = "1.2.4"
+        self.install("xpkm")
+        for name in ("manifest.json", "theme.css"):
+            self.assertEqual((self.vault / mirror / name).read_bytes(), (self.vault / THEME / name).read_bytes())
+        manifest.write_bytes(kit.encoded({"name": "XPKM", "version": "1.3.0"}))
+        with self.assertRaisesRegex(ValueError, "downgrade"):
+            self.install("xpkm", "--overwrite-tools")
+
     def test_synced_setup_rebuilds_only_for_relevant_components(self):
         self.write("@config/config.yaml", b"vault: {}\n")
         self.write("study/lesson.md", b"# An offline note\n")

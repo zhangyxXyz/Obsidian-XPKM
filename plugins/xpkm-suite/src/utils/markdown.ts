@@ -16,6 +16,11 @@ export function stripObsidianNoise(input: string): string {
     .trim();
 }
 
+// Hide block IDs only on cards. Memo source ranges and editable text stay intact.
+export function memoCardLine(line: string): string {
+  return stripObsidianNoise(line).replace(/(?:^| )\^[a-zA-Z0-9-]+$/, "");
+}
+
 /**
  * Strip inline Markdown formatting from heading text for clean TOC display.
  */
