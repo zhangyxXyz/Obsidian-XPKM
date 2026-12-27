@@ -65,6 +65,19 @@ class TestArticleLayout(unittest.TestCase):
                 for token in metadata.split():
                     self.assertRegex(self.css, rf'\[data-callout-metadata[*~^]?="{re.escape(token)}"')
 
+    def test_skill_and_searchable_guide_cover_themes_callouts(self):
+        kinds = set(re.findall(r'\[data-callout[*~^]?="([\w-]+)"', self.css))
+        modifiers = set(re.findall(r'\[data-callout-metadata[*~^]?="([\w-]+)"', self.css))
+        # The icon callout also accepts icon-prefixed metadata.
+        custom = kinds - (modifiers - {"icon"}) - NATIVE
+        self.assertTrue({"bookinfo", "flex", "cornell", "stickies2", "page-preview"} <= custom)
+        for guide in (GUIDE, ROOT / "setup/guides/article-layout.md"):
+            with self.subTest(guide=guide):
+                documented = {kind for kind, _ in re.findall(CALLOUT, text(guide))}
+                self.assertEqual(custom, documented - NATIVE)
+        self.assertIn("](article-layout.md)", text(ROOT / "setup/guides/usage.md"))
+        self.assertIn("](reference/article-layout.md)", text(ROOT / "setup/skills/xpkm/SKILL.md"))
+
     def test_page_classes_match_layout_examples_and_theme(self):
         layouts = text(KIT / "04-cssclasses-and-layouts.md")
         classes = {

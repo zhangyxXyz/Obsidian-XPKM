@@ -26,10 +26,28 @@
 
 ### XPKM 主题的局部样式
 
-- **资料卡和书卡**用 `[!infobox]+` 或 `[!bookinfo]+`。封面下接两列属性，长解释留在正文。宽屏侧栏可用 `[!infobox|notitle right 45%]+`，`notitle` 会隐藏标题栏，正文中要保留名称。
-- **复习卡**可用 `[!cloze]` 并把题干写在框外，或用 `[!hibox]` 放短提示。遮罩依赖悬停或焦点，手机优先原生折叠问答。
-- **小型看板**用 `[!kanban]+`，一级列表作列名，二级列表作条目。彩色便签如 `[!stickies3|yellow]` 适合短摘录，保留文字标签。并排便签的 `ad-flex` 围栏及旧式 `ad-kanban` 需要 XPKM Suite 的 M6。
-- **图集和表格**用 `[!example|noborder grid]+` 自动排图，连续横向图带可用 `[!example|nowrap]`。短数值表可放进 `[!blank|wideTable centerAlign]`，边界条件多的表格优先拆段或改成列表。
+按段落用途选一种即可。以下样式只需 XPKM 主题，可直接写进普通笔记。共享技能随附这份速查，库内的 `setup/article-layout.md` 供读者检索和复制。
+
+| 用途 | 写法 | 内容与边界 |
+| --- | --- | --- |
+| 补充技巧 | `[!tips]` | 主题用火焰图标标注。跨主题优先原生 `[!tip]` |
+| 无边框容器 | `[!blank]` | 常显时隐藏标题，适合嵌套表格或图片 |
+| 小图标 | `[!icon]` | 适合短小的 SVG 图标。标题默认隐藏，说明放在框外 |
+| 并排内容 | `[!flex]` | 将段落或嵌套的 `> >` 提示框排成一行，空间不足时换行 |
+| 线索与解释 | `[!cornell]` | 用 `>>` 写左栏线索，空一行 `>` 后用 `>` 写右栏解释。窄屏按顺序阅读 |
+| 时间节点 | `[!timeline]` | 搭配页面类 `timeline` 排成时间轴。普通页有直接子引用时兼容康奈尔双栏，写新笔记优先用 `[!cornell]` 表达双栏 |
+| 复习与提示 | `[!cloze]`、`[!hibox]` | 前者模糊答案，后者压缩短提示。题干留在框外。两者依赖悬停或焦点，触屏优先 `[!question]-` |
+| 局部看板 | `[!kanban]+` | 顶层无序列表作列名，缩进子项作任务。只影响框内列表 |
+| 资料卡与书卡 | `[!infobox]+`、`[!bookinfo]+` | 用两列属性表说明对象。书卡把封面和表格分成两个块，方便换行 |
+| 便签 | `[!stickies]`、`[!stickies2]`、`[!stickies3]` | 胶带、图钉、居中三款。标题始终隐藏，标签写入正文，不加折叠符号 |
+| 悬浮预览 | `[!page-preview]` | 首段写可独立理解的摘要，末段可放图。Obsidian 显示页面悬浮预览时，主题会隐藏其余正文和卡片标题 |
+
+### 组合样式和依赖
+
+- **侧栏**用 `[!infobox|notitle right 45%]`。竖线后的修饰词用空格分隔，`noicon` 隐藏图标，`notitle` 隐藏整个标题栏。隐藏标题时把名称写入正文，不用默认收起。位置可选 `left`、`right`、`center`，窄窗下优先单栏。`indent` 为段落添加首行缩进，`justify` 两端对齐，`banner` 为标题区的图片提供横幅样式。
+- **图集和表格**用 `[!example|noborder grid]+` 自动排图，连续横向图带用 `[!example|nowrap]`。多张图放在同一段。短数值表可放进 `[!blank|wideTable centerAlign]`，长说明优先拆成列表。
+- **便签配色**可用 `[!stickies3|yellow]`，还支持 `blue`、`pink` 和 `green`。用文字表明含义。
+- **旧稿代码围栏**中的 `ad-icon`、`ad-flex`、`ad-kanban`、`ad-tip`、`ad-note`、`ad-info`、`ad-warning`、`ad-quote`、`ad-example` 依赖 XPKM Suite 的 M6。新文优先上表的提示框。日记页头专用的 `ad-diary` 也依赖 M6。
 
 ```markdown
 > [!infobox]+ 运行范围
@@ -63,8 +81,10 @@ flowchart TD
 | 导航和分组 | `cssclasses: [moc-index, gridlist]` 分别作用于带内部链接的顶层列表和嵌套列表。`@INDEX.md` 仍用普通列表，只列直属内容 |
 | 分列或紧凑条目 | `cssclasses: [kanban]` 把顶层列表排成卡片，避免和 `moc-index` 混用。`cssclasses: [list2table]` 适合短条目 |
 | 连续短段落 | `cssclasses: [two-columns]` 或 `cssclasses: [three-columns]`。长代码和跨栏图表保留单栏 |
+| 条件分栏 | `hr-column` 在阅读视图检测到连续两条分隔线且后面还有正文时启用双栏 |
+| 全页表格 | `wideTable` 撑满宽度，`leftAlign` 或 `centerAlign` 控制单元格对齐。`fixedFc` 固定首列宽度，`wideFc` 让首列单行显示并截断过长文字 |
 | 查询结果卡片 | `cssclasses: [cards]` 或 `cssclasses: [zettelkasten]` 作用于 Dataview 表格。普通表格保持原样。Dataview 不遵循 XPKM 的 `blocked_paths`，受限内容优先写静态列表 |
-| 日记与时间轴 | 每天一篇 `type: diary`，用 `#todo` 和 `#memo` 区分待办与速记，用 `[!summary]` 展示[每日总结](diary.md) |
+| 日记与时间轴 | 每天一篇 `type: diary`，用 `#todo` 和 `#memo` 区分待办与速记，用原生 `[!summary]` 展示[每日总结](diary.md)。插件汇总日记无需添加 `timeline` 页面类或改写为时间节点 |
 
 ## 核对样式和可读性
 

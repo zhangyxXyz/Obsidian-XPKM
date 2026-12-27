@@ -29,11 +29,19 @@ class InstallerTest(unittest.TestCase):
         self.vault = self.base / "测试 vault"
         self.home = self.base / "profile"
         self.codex = self.base / "custom codex"
+        self.cursor = self.home / ".cursor"
         self.env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home),
-                        CODEX_HOME=str(self.codex), PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
+                        CODEX_HOME=str(self.codex), XDG_CONFIG_HOME=str(self.home / ".config"),
+                        PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
         for name in tuple(self.env):
-            if name.startswith("XPKM_") or name == "OPENAI_API_KEY":
+            if name.startswith(("XPKM_", "DSH_")) or name in {
+                "OPENAI_API_KEY", "CLAUDE_CONFIG_DIR", "CURSOR_CONFIG_DIR", "CURSOR_HOME", "GEMINI_CLI_HOME",
+            }:
                 self.env.pop(name, None)
+
+    def prepare_client_roots(self):
+        self.codex.mkdir()
+        self.cursor.mkdir(parents=True)
 
     def invoke(self, *args, command=None, code=0, stdin=""):
         cmd = command or [sys.executable, "-B", SCRIPT]
@@ -72,12 +80,16 @@ class InstallerTest(unittest.TestCase):
         self.assertTrue(bridge.is_file())
         self.assertFalse(self.codex.exists())
         bridge.write_bytes(b"custom project bridge")
+        self.assertIn("SKIP", self.invoke("--skip-persist", "--with-agents"))
+        self.assertFalse(self.codex.exists())
+        self.codex.mkdir()
         self.invoke("--skip-persist", "--with-agents")
         roles = self.codex / "agents"
         self.assertEqual({p.name for p in roles.glob("*.toml")}, {
             "xpkm-collector.toml", "xpkm-curator.toml", "xpkm-maintainer.toml",
         })
         self.assertFalse((self.codex / "skills").exists())
+        self.assertTrue((self.codex / "AGENTS.md").is_file())
         role = roles / "xpkm-collector.toml"
         role.write_bytes(b"custom role")
         self.assertIn("[XPKM] 0 file change(s)", self.invoke("--skip-persist"))
@@ -85,9 +97,13 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(bridge.read_bytes(), b"custom project bridge")
 
     def test_client_choice_does_not_enable_roles_or_erase_only_bridge(self):
-        cursor = self.home / ".cursor/skills"
+        cursor = self.cursor / "skills"
         shared = self.home / ".agents/skills"
         bridge = "openspec-knowledge-bridge/SKILL.md"
+        self.assertIn("SKIP", self.invoke("--skip-persist", "--clients", "codex,cursor"))
+        self.assertFalse(self.codex.exists())
+        self.assertFalse(self.cursor.exists())
+        self.cursor.mkdir(parents=True)
         self.invoke("--skip-persist", "--clients", "cursor", "--with-openspec")
         self.assertTrue((cursor / "xpkm/SKILL.md").exists())
         self.assertFalse(shared.exists())
@@ -109,14 +125,17 @@ class InstallerTest(unittest.TestCase):
         (setup / "agents").rename(self.base / "unused templates")
         command = [sys.executable, "-B", setup / "installers" / SCRIPT.name]
         self.invoke("--skip-user", command=command)
+        self.codex.mkdir()
         self.invoke("--skip-persist", "--with-agents", command=command, code=2)
         self.assertFalse(self.home.exists())
-        self.assertFalse(self.codex.exists())
+        self.assertEqual(list(self.codex.iterdir()), [])
         self.invoke("--skip-persist", command=command)
         self.assertTrue((self.home / ".agents/skills/xpkm/SKILL.md").is_file())
-        self.assertFalse(self.codex.exists())
+        self.assertFalse((self.codex / "agents").exists())
+        self.assertTrue((self.codex / "AGENTS.md").is_file())
 
     def test_default_upgrade_previews_and_backs_up_identical_copies(self):
+        self.prepare_client_roots()
         self.install("--init", "--clients", "agents,codex,cursor", "--with-openspec")
         shared = self.home / ".agents/skills"
         copies = (self.codex / "skills", self.home / ".cursor/skills")
@@ -134,10 +153,13 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual({p: p.read_bytes() for p in before}, before)
         self.assertEqual(state.read_bytes(), baseline)
         self.assertFalse(list(backups.glob("install-*/manifest.json")))
+        self.assertFalse((self.codex / "AGENTS.md").exists())
 
         self.install()
+        self.assertTrue((self.codex / "AGENTS.md").is_file())
         manifest, = backups.glob("install-*/manifest.json")
         records = json.loads(manifest.read_text(encoding="utf-8"))
+        self.assertNotIn(str(self.codex / "AGENTS.md"), {row["destination"] for row in records})
         saved = {Path(row["destination"]): (manifest.parent / row["original"]).read_bytes()
                  for row in records if row["original"] and row["installed_sha256"] is None}
         self.assertEqual(saved, before)
@@ -150,6 +172,7 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("[XPKM] 0 file change(s)", self.install())
 
     def test_default_upgrade_retires_matching_registered_old_version(self):
+        self.prepare_client_roots()
         self.install("--init", "--clients", "agents,codex,cursor")
         shared = self.home / ".agents/skills/xpkm"
         copies = (self.codex / "skills/xpkm", self.home / ".cursor/skills/xpkm")
@@ -176,6 +199,7 @@ class InstallerTest(unittest.TestCase):
 
     def test_codex_home_equal_to_shared_home_keeps_sole_skill(self):
         self.env["CODEX_HOME"] = str(self.home / ".agents")
+        (self.home / ".agents").mkdir(parents=True)
         self.invoke("--skip-persist")
         skill = self.home / ".agents/skills/xpkm"
         original = {p: p.read_bytes() for p in skill.rglob("*") if p.is_file()}
@@ -184,6 +208,7 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual({p: p.read_bytes() for p in original}, original)
 
     def test_default_upgrade_keeps_entire_custom_skill_trees(self):
+        self.prepare_client_roots()
         self.invoke("--skip-persist", "--clients", "agents,codex,cursor")
         codex = self.codex / "skills/xpkm"
         cursor = self.home / ".cursor/skills/xpkm"
@@ -194,6 +219,7 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual({p: p.read_bytes() for p in before}, before)
 
     def test_failed_refresh_restores_retired_copies_and_state(self):
+        self.prepare_client_roots()
         self.install("--init", "--clients", "agents,codex,cursor")
         copies = (self.codex / "skills/xpkm", self.home / ".cursor/skills/xpkm")
         state = self.vault / "@local/backups/install-state.json"
@@ -210,6 +236,7 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("RETIRE", self.install("--dry-run"))
 
     def test_default_upgrade_never_retires_a_linked_copy(self):
+        self.codex.mkdir()
         self.invoke("--skip-persist", "--clients", "agents,codex")
         copy = self.codex / "skills/xpkm"
         item = copy / "workflows/query.md"
@@ -230,7 +257,7 @@ class InstallerTest(unittest.TestCase):
         self.assertNotIn("@example/", (self.vault / "@INDEX.md").read_text(encoding="utf-8"))
         self.assertIn("setup/@INDEX.md", (self.vault / "@INDEX.md").read_text(encoding="utf-8"))
         setup_index = (self.vault / "setup/@INDEX.md").read_text(encoding="utf-8")
-        for name in ("getting-started.md", "usage.md", "troubleshooting.md", "model-access.md",
+        for name in ("getting-started.md", "usage.md", "article-layout.md", "troubleshooting.md", "model-access.md",
                      "obsidian-cli.md", "workspace-tools.md", "nas-retrieval.md"):
             self.assertIn(f"({name})", setup_index)
             self.assertTrue((self.vault / "setup" / name).is_file())
@@ -250,7 +277,7 @@ class InstallerTest(unittest.TestCase):
         self.assertFalse((self.vault / ".stignore").exists())
         self.assertFalse((self.vault / ".gitignore").exists())
         self.assertIn("[XPKM] 0 file change(s)", self.install("--skip-user"))
-        self.codex.mkdir()
+        self.prepare_client_roots()
         rules = self.codex / "AGENTS.md"
         rules.write_text("user rules", encoding="utf-8")
         skill = self.home / ".agents/skills/xpkm/SKILL.md"
@@ -616,7 +643,7 @@ class InstallerTest(unittest.TestCase):
                      for row in records if row["original"]}
         self.assertEqual(originals, {path: b"private or legacy content" for path in old_tools})
         self.assertIn("[XPKM] 0 file change(s)", self.install("--overwrite-tools"))
-        self.assertIn("[XPKM] 0 file change(s)", self.install())
+        self.assertIn("[XPKM] 0 file change(s)", self.install("--skip-rules"))
         for path in personal:
             if path == setup / "@INDEX.md":
                 self.assertNotIn(b"private or legacy content", path.read_bytes())
@@ -701,11 +728,13 @@ class InstallerTest(unittest.TestCase):
         self.assertFalse((self.home / ".config/xpkm").exists())
         self.assertFalse(self.codex.exists())
 
+        self.codex.mkdir()
         if os.name == "nt":
-            self.invoke("-VaultRoot", self.vault.name, "-SkipEnvPersist", "-WithAgents", command=cmd)
+            self.invoke("-VaultRoot", self.vault.name, "-SkipEnvPersist", "-WithAgents", "-SkipRules", command=cmd)
         else:
-            self.invoke("--vault", self.vault.name, "--skip-persist", "--with-agents", command=cmd)
+            self.invoke("--vault", self.vault.name, "--skip-persist", "--with-agents", "--skip-rules", command=cmd)
         self.assertTrue((self.codex / "agents/xpkm-collector.toml").is_file())
+        self.assertFalse((self.codex / "AGENTS.md").exists())
         self.assertTrue((self.home / ".agents/skills/xpkm/SKILL.md").is_file())
         self.assertFalse((self.home / ".agents/skills/openspec-knowledge-bridge").exists())
 

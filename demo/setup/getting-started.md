@@ -40,7 +40,7 @@ python -B setup/tools/xpkm/xpkm.py --vault . read "@INDEX.md"
 
 ## 跨设备同步
 
-- 每台设备排除 `@local`、`_local`、各级 `@INDEX.md` 和根目录 `/Home.md`。Setup 检测到 Syncthing 时合并这些规则。首次共享前可加 `--syncthing`，其他规则参考[完整模板](syncthing.stignore)。已有 Git 跟踪记录不会自动移除。
+- 每台设备排除 `@local`、`_local`、各级 `@INDEX.md` 和根目录 `/Home.md`。Setup 检测到 Syncthing 时合并这些规则。首次共享前可加 `--syncthing`，完整模板在 `setup/syncthing.stignore`。已有 Git 跟踪记录不会自动移除。
 - 独立维护 Obsidian 时也排除 `.obsidian/`。选择同步它时，至少排除窗口状态 `workspace*.json`，避免设备互相改变布局。
 - 受限设备先在同步客户端排除不能落盘的目录，再把下面的示例合并进本机 `@local/config.yaml`。保留原有受限范围。`blocked_paths` 约束 XPKM，其他文件读取工具仍可能看到已同步文件。
 
@@ -86,14 +86,48 @@ python3 -B "$kit" --vault . --dry-run
 python3 -B "$kit" --vault .
 ```
 
-默认只向 `~/.agents/skills/xpkm/` 安装一份共享技能，登记本机默认库，并刷新目录、总览和全文索引。Codex 和 Cursor 共用这份技能。无需专用角色，助手也能直接完成检索、整理和维护。重开终端和 AI 会话后使用。安装器不改全局 `AGENTS.md`。
+默认安装共享技能，登记本机默认库，并刷新目录、总览和全文索引。识别到客户端后，Setup 会配置共享约定，按需添加引用。想保持全局规则原样，给上面的 Python 命令加 `--skip-rules`。安装后重开终端和 AI 会话即可。
 
-需要分工时可选装三个 Codex 角色，分别负责核验、整理和维护，写入 `~/.codex/agents/`。项目已经使用 OpenSpec 时，可单独选装桥接技能 `openspec-knowledge-bridge`，用来对照项目规格和个人经验。桥接技能不会安装 OpenSpec CLI 或初始化项目。
+### 本机技能和全局提示
+
+`~` 表示用户主目录。下图展示默认路径。实际写入范围以 `--dry-run` 的结果为准。
+
+```text
+~/
+├── .agents/
+│   ├── skills/xpkm/SKILL.md        共享技能入口
+│   └── AGENTS.md                   共享全局约定，DeepSeek Harness 直接读取
+├── .codex/AGENTS.md                Codex 引用共享约定
+├── .gemini/config/rules/xpkm.md    Antigravity 引用共享约定
+└── .config/xpkm/
+    ├── root                        默认库路径
+    └── backups/                    全局规则备份
+```
+
+Setup 先检查已有客户端目录，再按需创建共享目录。全局约定只写在 `~/.agents/AGENTS.md`。Codex 的引用请助手在涉及个人知识库时读取共享约定，依赖助手遵循提示。Antigravity 使用 `@[XPKM](~/.agents/AGENTS.md)` 语法，在规则生效时内联共享内容。
+
+技能由各客户端直接发现，不依赖全局指令。默认使用 `~/.agents/skills/xpkm/`，只有需要专属安装时才将完整的 `SKILL.md`、工作流、模板和参考资料安装到客户端技能目录。
+
+| 客户端 | 识别条件和写入位置 |
+| --- | --- |
+| [Codex](https://developers.openai.com/codex/guides/agents-md/) | 已有 `CODEX_HOME` 目录，默认 `~/.codex/`。优先使用其中非空的 `AGENTS.override.md`，否则使用 `AGENTS.md`。 |
+| [Antigravity](https://antigravity.google/docs/rules/) | 已有 `~/.gemini/`，且其中有 `antigravity`、`antigravity-cli`、`antigravity-ide`、`antigravity-cli-acp` 任一目录，或另有 `~/.antigravity/`。引用写入 `~/.gemini/config/rules/xpkm.md`，文件头使用 `trigger: always_on`。已有同名文件或检测到其他 XPKM 规则时保留原样。 |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/context/agent-instructions/README.md) | 已有 `DSH_HOME` 目录，默认 `~/.dsh/`。直接读取共享约定和共享技能。若 `DSH_AGENTS_HOME` 指向其他位置，Setup 额外将完整技能安装到 `DSH_HOME/skills/`。仅在自定义目录已存在时向其 `AGENTS.md` 添加引用。 |
+| [Cursor](https://cursor.com/docs/context/rules) | 已有 `~/.cursor/` 时，桌面端和 CLI 直接复用共享技能。Setup 不写 Cursor 规则文件。需要常驻提示时，可在桌面端手动添加 [User Rules](usage.md#先试三个问题)。 |
+
+仅有 `~/.antigravity/` 且没有 `~/.gemini/` 时会跳过 Antigravity。Setup 不写 `~/.gemini/AGENTS.md`。技能查找路径可参考[共享技能发现机制](https://antigravity.google/docs/customization-discovery/)。
+
+已有规则和手工修改会保留。全局规则备份仅存于 `~/.config/xpkm/backups/`，详见[升级与恢复](troubleshooting.md#升级时保护本机修改)。
+
+### 选择安装范围
+
+无需专用角色，助手也能直接完成检索、整理和维护。需要分工时，可在已有的 Codex 目录下选装核验、整理和维护三个角色。项目已使用 OpenSpec 时，可单独选装桥接技能 `openspec-knowledge-bridge`。它不会安装 OpenSpec CLI 或初始化项目。
 
 | 需要 | PowerShell | Bash / Python |
 | --- | --- | --- |
 | 只部署库内工具，保持用户环境 | `-SkipUser` | `--skip-user` |
-| 安装技能，保留原默认库 | `-SkipEnvPersist` | `--skip-persist` |
+| 安装技能和全局提示，保留原默认库 | `-SkipEnvPersist` | `--skip-persist` |
+| 跳过全局提示，继续安装技能 | `-SkipRules` | `--skip-rules` |
 | 选装 Codex 角色 | `-WithAgents` | `--with-agents` |
 | 选装 OpenSpec 桥接技能 | `-WithOpenSpec` | `--with-openspec` |
 | 显式指定技能目标，例如仅装到 Cursor | `-Clients cursor` | `--clients cursor` |
@@ -102,7 +136,17 @@ python3 -B "$kit" --vault .
 | 检查将要更改的文件 | `-DryRun` | `--dry-run` |
 | 接管旧版工具，保留模板、指南和默认库 | `-OverwriteTools` | `--overwrite-tools` |
 
-`--clients` 只控制技能目录。`agents`、`codex`、`cursor` 分别对应 `~/.agents/skills/`、`~/.codex/skills/`、`~/.cursor/skills/`，可用逗号组合。常规安装省略此项即可。更新前用 `--dry-run` 检查旧副本的处理计划，详见[升级和恢复](troubleshooting.md#升级时保护本机修改)。如需从零安装前端，请保留一份原工程或完整 demo 作为资源来源。
+常规安装省略 `--clients` 即可。若某个客户端的技能列表没有出现 `xpkm`，可显式选择安装目标。例如 `--clients antigravity,dsh` 只向这两个已识别的客户端安装完整技能。需要同时更新共享技能时用 `--clients agents,antigravity,dsh`。共享目录可以新建，客户端专属目录只在对应根目录已存在时使用。
+
+| 目标 | 默认技能目录 |
+| --- | --- |
+| `agents` | `~/.agents/skills/` |
+| `codex` | `~/.codex/skills/`，遵循 `CODEX_HOME` |
+| `cursor` | `~/.cursor/skills/` |
+| `antigravity` | `~/.gemini/config/skills/` |
+| `dsh` | `~/.dsh/skills/`，遵循 `DSH_HOME` |
+
+`--skip-user`、`--github`、`--overwrite-tools` 和显式指定 `--clients` 的安装均跳过全局提示。`--skip-persist` 仍会处理提示，需要同时保留规则时加 `--skip-rules`。如需从零安装前端，请保留一份原工程或完整 demo 作为资源来源。
 
 ## 选择排版与交互示例
 

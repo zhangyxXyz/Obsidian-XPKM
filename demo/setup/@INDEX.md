@@ -10,6 +10,7 @@ tags:
 
 # setup
 
+- [文章排版与 Callout 速查](article-layout.md)
 - [新设备接入与空白库初始化](getting-started.md)
 - [XPKM 知识库架构与检索设计](knowledge-architecture.md)
 - [模型服务的选择与接入](model-access.md)

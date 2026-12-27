@@ -41,13 +41,15 @@ PowerShell 可运行 `./setup/installers/install-xpkm.ps1 -GitHub -Components xp
 
 ## 让本机 AI 使用个人库
 
-在个人库根目录运行[本机安装](guides/getting-started.md#同步后的库安装本机工具)，省略 `--github`。默认将库路径写入 `~/.config/xpkm/root`，Windows 还会登记用户环境变量 `XPKM_ROOT`。Setup 为 Codex 和 Cursor 安装一份共享技能 `~/.agents/skills/xpkm/`，并刷新本机目录、总览和全文索引。库内的 `setup/skills/` 和 `setup/agents/` 供各设备安装时取用。
+在个人库根目录运行[本机安装](guides/getting-started.md#同步后的库安装本机工具)，省略 `--github`。默认将库路径写入 `~/.config/xpkm/root`，Windows 还会登记用户环境变量 `XPKM_ROOT`。Setup 默认将技能安装到 `~/.agents/skills/xpkm/`，并刷新本机目录、总览和全文索引。库内的 `setup/skills/` 和 `setup/agents/` 供各设备安装时取用。
+
+全局约定集中在 `~/.agents/AGENTS.md`。DeepSeek Harness 默认直接读取。Codex 和 Antigravity 在各自的配置目录里引用它，Cursor 可在 User Rules 中自行引用。技能通过客户端原生目录发现，专属安装也会写入完整文件。若 DeepSeek Harness 的 `DSH_AGENTS_HOME` 指向其他目录，Setup 还会将完整技能安装到 `DSH_HOME/skills/`。`--skip-persist` 只保留原默认库，跳过指令需加 `--skip-rules`。详见[本机目录与安装范围](guides/getting-started.md#本机技能和全局提示)。
 
 | 需要 | 本机安装选项 | 安装结果 |
 | --- | --- | --- |
 | 查笔记、写作、整理和维护 | 无需额外参数 | 助手按[共享技能](skills/xpkm/SKILL.md)中的工作流完成 |
-| 在 Codex 中按角色分工 | `--with-agents` | `~/.codex/agents/` 下的核验、整理、维护三个角色 |
-| 项目已使用 OpenSpec，需要对照规格与个人经验 | `--with-openspec` | [桥接技能](skills/openspec-knowledge-bridge/SKILL.md)安装到 `~/.agents/skills/openspec-knowledge-bridge/`，不装 OpenSpec CLI，也不初始化项目 |
+| 在 Codex 中按角色分工 | `--with-agents` | 仅在已有 Codex 配置目录下安装核验、整理、维护三个角色，默认路径为 `~/.codex/agents/` |
+| 项目已使用 OpenSpec，需要对照规格与个人经验 | `--with-openspec` | [桥接技能](skills/openspec-knowledge-bridge/SKILL.md)跟随 `xpkm` 的安装位置，默认在 `~/.agents/skills/openspec-knowledge-bridge/`，不装 OpenSpec CLI，也不初始化项目 |
 
 两个选项可单独使用，也可组合。常规更新保留已安装的角色和独立桥接技能。仅在客户端需要专属路径时用 `--clients` 显式指定技能目标。升级前用 `--dry-run` 核对将清理的重复副本，详见[升级与恢复](guides/troubleshooting.md#升级时保护本机修改)。
 

@@ -2,7 +2,7 @@
 
 > 本机自动生成的知识库总览。编辑笔记后自动更新，也可运行 `xpkm navigation --apply` 刷新。
 
-- **收录正式页**：`50` 篇（另含按月单日日记 `34` 篇） · **分类目录**：`9` 个
+- **收录正式页**：`51` 篇（另含按月单日日记 `34` 篇） · **分类目录**：`9` 个
 - **根目录入口**：[@INDEX.md](@INDEX.md)
 
 ## (root)（1）
@@ -51,10 +51,11 @@
 |---|---|---|
 | [XPKM 知识库维护规范](meta/knowledge-conventions.md) | XPKM 个人知识库唯一权威维护规范：四层 Brain/Domain/Topic 目录模型、中英混合 slug、标准相对链接与 @local 单目录隔离契约。 | 2026-12-27 |
 
-## setup（9）
+## setup（10）
 
 | 页面 | 摘要 / 说明 | 更新日期 |
 |---|---|---|
+| [文章排版与 Callout 速查](setup/article-layout.md) | 根据文章用途选择 Obsidian 原生提示框、XPKM 资料卡、看板与页面布局，附可复制的写法和手机阅读建议。 | 2026-12-27 |
 | [新设备接入与空白库初始化](setup/getting-started.md) | 在 Windows、macOS 和 Linux 接入已有知识库或创建空白库，先离线验证，再选配 Obsidian、Skill 和混合检索。 | 2026-12-27 |
 | [XPKM 知识库架构与检索设计](setup/knowledge-architecture.md) | 从 Obsidian 快搜到全文、向量、混合检索和离线目录检索。说明每个入口使用的数据、排序方法、降级条件，以及新设备如何从 Markdown 重建本机导航和数据库。 | 2026-12-27 |
 | [模型服务的选择与接入](setup/model-access.md) | 为当前设备选择离线、本机或受信任的远端模型服务，核对模型 ID、向量维度和精排能力。 | 2026-12-25 |

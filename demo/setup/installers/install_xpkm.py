@@ -45,9 +45,27 @@ from xpkm_core.yaml_lite import load_yaml_file
 HOME = Path.home().resolve()
 CODEX_PATH = Path(os.environ.get("CODEX_HOME") or HOME / ".codex").expanduser().absolute()
 CODEX = CODEX_PATH.resolve()
-CLIENTS = {"agents": HOME / ".agents", "codex": CODEX, "cursor": HOME / ".cursor"}
+DSH = Path(os.environ.get("DSH_HOME", "").strip() or HOME / ".dsh").expanduser()
+DSH_AGENTS = Path(os.environ.get("DSH_AGENTS_HOME", "").strip() or HOME / ".agents").expanduser()
+CLIENTS = {"agents": HOME / ".agents", "codex": CODEX, "cursor": HOME / ".cursor",
+           "antigravity": HOME / ".gemini/config", "dsh": DSH}
+USER_BACKUPS = HOME / ".config/xpkm/backups"
+XPKM_RULE = """<!-- xpkm:begin -->
+## XPKM 个人知识库
+
+- 涉及个人设备、知识笔记、项目经验或操作手册时，优先使用 `xpkm` 技能检索 `XPKM_ROOT` 指向的知识库。
+- 遵守 `blocked_paths`。遇到退出码 `3` 时停止访问该范围，不绕过 XPKM 直接扫描受限文件。
+<!-- xpkm:end -->"""
+XPKM_REFERENCE = """<!-- xpkm:begin -->
+- 涉及个人知识库时，先读取用户主目录下的 `~/.agents/AGENTS.md`，遵循其中的 XPKM 约定。
+<!-- xpkm:end -->"""
+ANTIGRAVITY_RULE = "---\ntrigger: always_on\n---\n\n@[XPKM](~/.agents/AGENTS.md)"
+# A single surviving marker also protects a hand-edited or incomplete block.
+RULE_MARKER = re.compile(r"<!--\s*xpkm\s*:\s*(?:begin|end)\s*-->", re.I)
+SHARED_REFERENCE = re.compile(r"(?<![\w.-])\.agents[\\/]+AGENTS\.md(?![\w-]|\.\w)", re.I)
+LEGACY_RULE = re.compile(r"(?<![\w-])xpkm(?:_root)?(?![\w-])", re.I)
 SCRIPTS = ("install-xpkm.ps1", "install-xpkm.sh", "install_xpkm.py", "github_assets.py", "github_install.py")
-GUIDES = ("getting-started.md", "usage.md", "troubleshooting.md", "model-access.md",
+GUIDES = ("getting-started.md", "usage.md", "article-layout.md", "troubleshooting.md", "model-access.md",
           "obsidian-cli.md", "workspace-tools.md", "nas-retrieval.md", "knowledge-architecture.md")
 SYNC_TEMPLATE = "syncthing.stignore"
 SYNC_RULES = ("@INDEX.md", "/Home.md", "@local", "_local")
@@ -76,8 +94,10 @@ def arguments():
     parser.add_argument("--dry-run", action="store_true", help="Show planned changes without writing to the vault or user profile.")
     parser.add_argument("--skip-persist", action="store_true", help="Do not change the default vault.")
     parser.add_argument("--skip-user", action="store_true", help="Only deploy the vault kit. Do not install user tools or persist a root.")
-    parser.add_argument("--clients", help="Explicit skill targets: agents,codex,cursor. Default: shared ~/.agents/skills only, retire identical client copies.")
-    parser.add_argument("--with-agents", action="store_true", help="Install three optional Codex roles under CODEX_HOME/agents.")
+    parser.add_argument("--skip-rules", action="store_true", help="Install skills without adding XPKM hints to detected clients' global instructions.")
+    parser.add_argument("--clients", help="Install complete skills in selected roots: " + ",".join(CLIENTS)
+                        + ". By default use shared skills and retire verified duplicate copies.")
+    parser.add_argument("--with-agents", action="store_true", help="Install three optional Codex roles if CODEX_HOME exists.")
     parser.add_argument("--with-openspec", action="store_true", help="Also install the optional OpenSpec bridge skill.")
     examples = parser.add_mutually_exclusive_group()
     examples.add_argument("--with-examples", dest="examples", action="store_const", const=True,
@@ -105,7 +125,7 @@ def arguments():
     if args.github:
         if not args.vault or not args.components:
             parser.error("--github requires --vault and --components")
-        if (args.overwrite or args.install_obsidian or args.with_agents or args.with_openspec or args.clients is not None
+        if (args.overwrite or args.install_obsidian or args.with_agents or args.with_openspec or args.skip_rules or args.clients is not None
                 or args.examples is not None or args.interactive or any(x is not None for x in (
                     args.model_mode, args.model_url, args.embedding_model, args.embedding_dim, args.judge_model))):
             parser.error("--github only accepts component selection, destinations, --init, --syncthing, --dry-run and --overwrite-tools")
@@ -120,7 +140,7 @@ def arguments():
     if args.clients is not None:
         args.clients = {c.strip().lower() for c in args.clients.split(",")}
         if args.clients - CLIENTS.keys():
-            parser.error("--clients must be a comma-separated subset of agents,codex,cursor")
+            parser.error("--clients must be a comma-separated subset of " + ",".join(CLIENTS))
     return args
 
 
@@ -161,7 +181,8 @@ class Plan:
         self.overwrite = overwrite
         self.overwrite_tools = overwrite_tools
         self.blocked = load_xpkm_context(cli_vault=vault, must_exist=False, skip_model_profile=True).blocked_prefixes if vault else []
-        self.base = self.target(vault / "@local/backups") if vault else checked(HOME, HOME / ".config/xpkm/backups")
+        self.instructions: dict[Path, Path] = {}
+        self.base = self.target(vault / "@local/backups") if vault else checked(HOME, USER_BACKUPS)
         self.state = self.target(self.base / "install-state.json")
         self.hashes = json.loads(self.state.read_text(encoding="utf-8")) if self.state.exists() else {}
         if not isinstance(self.hashes, dict):
@@ -175,6 +196,15 @@ class Plan:
     def target(self, path: Path) -> Path:
         if self.vault and path.is_relative_to(self.vault):
             return checked(self.vault, path, self.blocked)
+        if path in self.instructions:
+            root = self.instructions[path]
+            if not safe_profile(root, self.vault):
+                raise ValueError(f"Unsafe instruction directory: {root}")
+            return checked(root, path)
+        if path.is_relative_to(DSH / "skills") and not path.is_relative_to(HOME):
+            if not safe_profile(DSH, self.vault):
+                raise ValueError("Unsafe DeepSeek Harness profile")
+            return checked(DSH, path)
         return checked(CODEX if path.is_relative_to(CODEX) else HOME, path)
 
     def add(self, path: Path, data: bytes, *, kind: str, adopt_untracked: bool = False):
@@ -209,12 +239,19 @@ class Plan:
                         print(f"  KEEP local file {previous}")
 
     def backup(self):
-        if any(old is not None for old, _ in self.changes.values()):
-            backup = self.target(self.base / datetime.now().strftime("install-%Y%m%d-%H%M%S-%f"))
+        groups = {}
+        for path, change in self.changes.items():
+            # A user's global instructions may contain unrelated private material.
+            base = USER_BACKUPS if path in self.instructions else self.base
+            groups.setdefault(base, {})[path] = change
+        for base, changes in groups.items():
+            if not any(old is not None or path in self.instructions for path, (old, _) in changes.items()):
+                continue
+            backup = self.target(base / datetime.now().strftime("install-%Y%m%d-%H%M%S-%f"))
             backup.mkdir(parents=True, exist_ok=False)
             print(f"[XPKM] Backup: {backup}")
             records = []
-            for i, (path, (old, new)) in enumerate(self.changes.items()):
+            for i, (path, (old, new)) in enumerate(changes.items()):
                 filename = f"{i:04d}-{path.name}" if old is not None else None
                 if filename:
                     atomic_write_bytes(backup / filename, old)
@@ -566,7 +603,114 @@ def install_examples(plan: Plan, args, source_policy):
     plan.add(manifest, inventory_bytes, kind="example")
 
 
-def retire_duplicate_skills(plan: Plan, name: str, kit: dict[Path, bytes], baseline: dict):
+def safe_profile(path: Path, vault: Path | None) -> bool:
+    """Never turn a working tree, a redirected profile or a missing client into an install target."""
+    if not path.is_absolute() or path == HOME or path == path.parent or path.is_relative_to(ROOT):
+        return False
+    if vault and path.is_relative_to(vault):
+        return False
+    try:
+        return (path.resolve() == path and not is_reparse_or_symlink(path)
+                and (path.is_dir() or (path == CLIENTS["agents"] and not path.exists())))
+    except (OSError, RuntimeError):
+        return False
+
+
+def detect_clients(plan: Plan) -> dict[str, Path]:
+    """Detect profiles before the first write. Skill and instruction discovery differ."""
+    gemini = HOME / ".gemini"
+    roots = {"codex": CODEX_PATH, "cursor": CLIENTS["cursor"], "dsh": DSH}
+    if any(safe_profile(p, plan.vault) for p in (
+            HOME / ".antigravity", gemini / "antigravity", gemini / "antigravity-cli",
+            gemini / "antigravity-cli-acp", gemini / "antigravity-ide")):
+        roots["antigravity"] = gemini
+    active = {name: p for name, p in roots.items() if safe_profile(p, plan.vault) and p.is_dir()}
+    print("[XPKM] Detected client profiles: " + (", ".join(active) or "none"))
+    return active
+
+
+def read_instructions(root: Path, name: str) -> tuple[bytes | None, str]:
+    path = checked(root, root / name)
+    if not path.exists():
+        return None, ""
+    if not path.is_file():
+        raise ValueError("Not a regular instruction file")
+    data = path.read_bytes()
+    text = data.decode("utf-8-sig")
+    if "\x00" in text:
+        raise ValueError("Not UTF-8 text")
+    return data, text
+
+
+def has_instruction(text: str, *, reference: bool = True) -> bool:
+    return bool(RULE_MARKER.search(text) or LEGACY_RULE.search(text)
+                or (reference and SHARED_REFERENCE.search(text)))
+
+
+def add_instruction(plan: Plan, root: Path, name: str, rule: str, *, create_only=False):
+    path = root / name
+    if path in plan.changes:
+        return
+    old, text = read_instructions(root, name)
+    if (create_only and old is not None) or has_instruction(text, reference=rule != XPKM_RULE):
+        print(f"  KEEP existing instructions {path}")
+        return
+    newline = "\r\n" if "\r\n" in text else "\n"
+    gap = "" if not text else newline if text.endswith("\n") else newline * 2
+    addition = gap + rule.replace("\n", newline) + newline
+    plan.instructions[path] = root
+    plan.changes[path] = (old, (old or b"") + addition.encode("utf-8"))
+
+
+def stage_instructions(plan: Plan, active: dict[str, Path]):
+    # Only one source for user-level policy. Clients that load the shared file
+    # natively do not need a reference. Skills are discovered independently.
+    if not active:
+        return
+    shared = CLIENTS["agents"]
+    try:
+        if not safe_profile(shared, plan.vault):
+            raise ValueError("Unsafe shared directory")
+        add_instruction(plan, shared, "AGENTS.md", XPKM_RULE)
+    except (OSError, ValueError, XpkmError):
+        print("  KEEP unreadable or linked shared instructions; skip references")
+        return
+    for client, root in active.items():
+        if client == "cursor":
+            print("  SHARED cursor: ~/.agents/skills/xpkm (User Rules unchanged)")
+            continue
+        try:
+            name = "AGENTS.md"
+            if client == "codex" and read_instructions(root, "AGENTS.override.md")[1].strip():
+                name = "AGENTS.override.md"
+            if client == "dsh":
+                if DSH_AGENTS == shared:
+                    print("  SHARED dsh: ~/.agents/AGENTS.md")
+                    continue
+                if has_instruction(read_instructions(root, name)[1]):
+                    print("  KEEP existing XPKM instructions in DeepSeek Harness")
+                    continue
+                root = DSH_AGENTS
+                if not safe_profile(root, plan.vault):
+                    print("  SKIP missing or unsafe DSH_AGENTS_HOME")
+                    continue
+            if client == "antigravity":
+                modules = checked(root, root / "config/rules")
+                candidates = ["AGENTS.md", "GEMINI.md", "config/AGENTS.md", "config/GEMINI.md"]
+                if modules.is_dir():
+                    candidates.extend(p.relative_to(root).as_posix() for p in modules.glob("*.md"))
+                if any(has_instruction(read_instructions(root, rel)[1]) for rel in candidates):
+                    print("  KEEP existing XPKM instructions in Antigravity")
+                    continue
+                add_instruction(plan, root, "config/rules/xpkm.md", ANTIGRAVITY_RULE, create_only=True)
+                continue
+            if root != shared or name != "AGENTS.md":
+                add_instruction(plan, root, name, XPKM_REFERENCE)
+        except (OSError, ValueError, XpkmError):
+            print(f"  KEEP unreadable or linked {client} instructions")
+
+
+def retire_duplicate_skills(plan: Plan, name: str, kit: dict[Path, bytes], baseline: dict, selected_roots):
     """Only retire a complete copy of the shared kit, before or after a managed upgrade."""
     shared = CLIENTS["agents"] / "skills" / name
     if Path("SKILL.md") not in kit:
@@ -586,7 +730,7 @@ def retire_duplicate_skills(plan: Plan, name: str, kit: dict[Path, bytes], basel
     dirs = {parent for rel in kit for parent in rel.parents}
     for home in dict.fromkeys((CODEX, CLIENTS["cursor"])):
         root = home / "skills" / name
-        if root == shared or (home == CODEX and CODEX_PATH != CODEX):
+        if home in selected_roots or (home == CODEX and CODEX_PATH != CODEX) or not safe_profile(home, plan.vault):
             continue
         if root.is_relative_to(ROOT) or (plan.vault and root.is_relative_to(plan.vault)):
             continue
@@ -622,6 +766,19 @@ def retire_duplicate_skills(plan: Plan, name: str, kit: dict[Path, bytes], basel
 
 def distribute(plan: Plan, args):
     vault = plan.vault
+    active = {} if args.skip_user else detect_clients(plan)
+    skill_roots = []
+    if not args.skip_user:
+        selected = args.clients or {"agents"}
+        if args.clients is None and "dsh" in active and DSH_AGENTS != CLIENTS["agents"]:
+            # A custom DSH_AGENTS_HOME replaces ~/.agents. Install the complete
+            # skill under the existing harness profile, never a forwarding stub.
+            selected.add("dsh")
+        for client in sorted(selected):
+            if client == "agents" or client in active:
+                skill_roots.append(CLIENTS[client])
+            else:
+                print(f"  SKIP {client} skills: client profile not found or unsafe")
     source_policy = load_xpkm_context(cli_vault=ROOT, skip_model_profile=True).blocked_prefixes if is_vault(ROOT) else []
     install_examples(plan, args, source_policy)
 
@@ -678,9 +835,8 @@ def distribute(plan: Plan, args):
                 raise ValueError(f"Missing {folder / 'SKILL.md'}")
             continue
         targets = [vault / "setup/skills" / name] if vault and vault != ROOT else []
-        if not args.skip_user and (name == "xpkm" or args.with_openspec):
-            targets.extend(home / "skills" / name for client, home in CLIENTS.items()
-                           if client in (args.clients or {"agents"}))
+        if name == "xpkm" or args.with_openspec:
+            targets.extend(home / "skills" / name for home in skill_roots)
         if not targets and not deduplicate:
             continue
         kit = {}
@@ -691,17 +847,23 @@ def distribute(plan: Plan, args):
                 if destination / rel != file:
                     plan.add(destination / rel, kit[rel], kind="tool")
         if deduplicate:
-            retire_duplicate_skills(plan, name, kit, baseline)
+            retire_duplicate_skills(plan, name, kit, baseline, skill_roots)
 
+    if deduplicate and not args.skip_rules and not args.overwrite_tools:
+        stage_instructions(plan, active)
+
+    install_roles = args.with_agents and "codex" in active
+    if args.with_agents and not install_roles:
+        print("  SKIP Codex roles: client profile not found or unsafe")
     for role in ("collector", "curator", "maintainer"):
         file = SETUP / "agents" / f"xpkm-{role}.toml"
         if not file.is_file():
-            if args.with_agents:
+            if install_roles:
                 raise ValueError(f"Missing {file}")
             continue
         if vault and vault != ROOT:
             copy(file, vault / "setup/agents" / file.name)
-        if args.with_agents:
+        if install_roles:
             copy(file, CODEX / "agents" / file.name)
 
 

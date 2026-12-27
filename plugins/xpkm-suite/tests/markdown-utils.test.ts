@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
 import {
   computeEncodedRelativeLink,
   getDayOfYear,
@@ -23,8 +24,8 @@ test("M10 preserves archived timestamps and still tracks edits to working notes 
 
 test("M10 leaves installed guides, skills, template sources and navigation unchanged", () => {
   for (const path of [
-    "setup/getting-started.md", "setup/usage.md", "setup/troubleshooting.md",
-    "setup/model-access.md", "setup/obsidian-cli.md", "setup/workspace-tools.md", "setup/nas-retrieval.md", "setup/knowledge-architecture.md",
+    ...readdirSync(new URL("../../../setup/guides/", import.meta.url))
+      .filter(name => name.endsWith(".md")).map(name => "setup/" + name),
     "setup\\skills\\xpkm\\SKILL.md", "setup/obsidian/templates/diary.md",
     "setup/tools/xpkm/README.md", "@templates/diary.md", "_raw/text.md",
     "@example/02-media-images-and-codeview.md", "@example/sample-cards/card.md", "@example/custom/my-example.md",

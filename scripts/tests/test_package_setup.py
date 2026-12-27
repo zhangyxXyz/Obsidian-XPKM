@@ -31,7 +31,7 @@ class PackageSetupTests(unittest.TestCase):
                 self.assertNotIn("setup/examples/@example/06-legacy-diary-and-timeline.md", names)
                 for path in ("setup/agents/xpkm-collector.toml", "setup/templates/diary.md",
                              "setup/guides/knowledge-architecture.md", "setup/syncthing.stignore",
-                             "setup/guides/usage.md", "setup/obsidian-base/app.json",
+                             "setup/guides/usage.md", "setup/guides/article-layout.md", "setup/obsidian-base/app.json",
                              "setup/obsidian-base/fonts/LICENSES.md", "engine/xpkm/xpkm_core/ops.py"):
                     self.assertIn(path, names)
                 shell = archive.getinfo("xpkm-setup/setup/installers/install-xpkm.sh")

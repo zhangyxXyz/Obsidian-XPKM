@@ -113,7 +113,9 @@ python -B setup/installers/install_xpkm.py --vault ../MyVault --init --install-o
 
 检查目标路径和冲突后，去掉 `--dry-run` 再运行。新库包含主题、插件、字体、模板和工具，示例日记和任务留在示例库里。保留 `--skip-user` 可避免更改用户环境和默认库。升级已有 XPKM 库时省略 `--init`，详见[升级指南](setup/README.md)。
 
-让本机 AI 使用这个库时，去掉 `--skip-user`。Setup 会登记默认库，只在 `~/.agents/skills/xpkm/` 安装一份共享技能，支持检索、写作和维护。需要 Codex 分工时加 `--with-agents`。项目已使用 OpenSpec 时，可独立选装 `--with-openspec` 桥接技能。
+让本机 AI 使用这个库时，去掉 `--skip-user`。Setup 会登记默认库，默认把 `xpkm` 技能安装到 `~/.agents/skills/xpkm/`。需要专属安装的客户端也能获得完整技能。识别到客户端后，Setup 将 XPKM 全局约定集中写在 `~/.agents/AGENTS.md`，按需在客户端中加入一句引用。详见[各端目录与安装选项](setup/guides/getting-started.md#本机技能和全局提示)。加 `--skip-rules` 可保持全局规则原样。
+
+已有 Codex 配置目录时，加 `--with-agents` 可选装三个分工角色。项目已使用 OpenSpec 时，可独立选装 `--with-openspec` 桥接技能。
 
 加上 `--with-examples` 可安装[官方示例](setup/examples/@example/)，以后随升级更新。`--without-examples` 跳过本次更新。官方配图放在 `@example/@attachments/`，个人练习放在 `@example/custom/`。详见[安装与更新](setup/guides/getting-started.md#选择排版与交互示例)。
 

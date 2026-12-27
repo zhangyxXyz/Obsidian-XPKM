@@ -1,10 +1,10 @@
 {
   "files": {
     "@example/00-guide.md": "01c9530f625be61d76c72006c7775671a2def07724fdbe14d63e71436d8793cd",
-    "@example/01-callouts-and-outlines.md": "eb55b7e7cd5bdfad7b4e3044281af4d76b8ab322524a20d1af9b6e1fbdb868ee",
+    "@example/01-callouts-and-outlines.md": "0b9c311dc5167393628ef01078c990576d9f2772fc8a18a10310a1df51eb0c3e",
     "@example/02-media-images-and-codeview.md": "46ea343e9e8d7145cd3671f8a9340c8a00b7f9ddd9287df1873b823b5946525f",
     "@example/03-typography-highlights-and-tables.md": "b3d1af5c62b78064efa9a3ec486906d946f3cea26521e587c2cb0949cc63e9a3",
-    "@example/04-cssclasses-and-layouts.md": "8ef4d08cab4d1cdf9d3f246aef71af158e39eaa8a05e11a51713aeeb5b3b5c35",
+    "@example/04-cssclasses-and-layouts.md": "d2fbc9c520dcddac9511622089791168b8bd46bc854c9868f95df22fb9c7f323",
     "@example/05-dataview-queries-and-cards.md": "46c0fecbb7ea1a1b10729650ba8999278a0fbca713ed3a94ff0c1e324993b127",
     "@example/06-diary-and-timeline.md": "df4d1f0673c802f63999b4a2e95296d4c5c98ad86bec89f1c63d559cd5c3f32c",
     "@example/07-drawio.md": "9246014eaab4fba893940736ee897153c1ed6e12faed9c1732cbdced61e4c318",

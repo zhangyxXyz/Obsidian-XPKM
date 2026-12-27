@@ -21,7 +21,7 @@ INSTALLERS = {
 }
 NAVIGATION_ASSETS = {
     "setup/templates/diary-task.md", "setup/examples/@example/06-diary-and-timeline.md",
-    "setup/syncthing.stignore", "setup/guides/knowledge-architecture.md",
+    "setup/syncthing.stignore", "setup/guides/knowledge-architecture.md", "setup/guides/article-layout.md",
     "engine/xpkm/xpkm_core/references.py", "setup/examples/@example/00-guide.md",
 }
 REQUIRED = {

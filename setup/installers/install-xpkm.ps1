@@ -31,6 +31,7 @@ param(
     [switch]$InstallObsidian,
     [switch]$DryRun,
     [switch]$SkipUser,
+    [switch]$SkipRules,
     [string[]]$Clients,
     [switch]$WithAgents,
     [switch]$WithOpenSpec,
@@ -69,6 +70,7 @@ if ($SkipEnvPersist)  { $Options += "--skip-persist" }
 if ($InstallObsidian) { $Options += "--install-obsidian" }
 if ($DryRun)          { $Options += "--dry-run" }
 if ($SkipUser)        { $Options += "--skip-user" }
+if ($SkipRules)       { $Options += "--skip-rules" }
 if ($Clients)         { $Options += @("--clients", ($Clients -join ",")) }
 if ($WithAgents)      { $Options += "--with-agents" }
 if ($WithOpenSpec)    { $Options += "--with-openspec" }

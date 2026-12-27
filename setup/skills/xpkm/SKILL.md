@@ -1,6 +1,6 @@
 ---
 name: xpkm
-description: 检索和维护 XPKM 个人知识库。用于查已有设备、云资源、项目经验、SOP、图形学笔记、日记和速记，离线沿 @INDEX.md 查正文，核对 Obsidian 双向链接，收集上下文，消化素材，提炼经验、架构、步骤和清单，整理旧文、跨场景复用、补目录及诊断检索。
+description: 检索和维护 XPKM 个人知识库。用于查已有设备、云资源、项目经验、SOP、图形学笔记、日记和速记，离线沿 @INDEX.md 查正文，核对 Obsidian 双向链接，收集上下文，消化素材，新增文章、选择 Callout 与卡片排版，提炼经验、架构、步骤和清单，整理旧文、跨场景复用、补目录及诊断检索。
 ---
 
 # XPKM 个人知识库
@@ -32,7 +32,7 @@ python -B setup/tools/xpkm/xpkm.py --vault . read "@INDEX.md" --json
 | 查以前如何解决问题、找参数或原始依据 | [查询核验](workflows/query.md) · `query` → `read` |
 | 核对笔记的入链和出链 | [关联页](reference/cli.md#核对关联页) · `read --neighbors` 自动选择可用来源。有效 `blocked_paths` 非空时，禁止调用原生 CLI，只用 XPKM 本地结果 |
 | 为方案评审或交接整理最小上下文、跨页总结但不保存 | [收集上下文](workflows/collect-context.md) · `collect-context` |
-| 消化 URL / 本地资料、沉淀对话、保存专题综述 | [知识写入](workflows/write.md) · `ingest` / `capture` / `summary` |
+| 新增文章、消化 URL / 本地资料、沉淀对话、保存专题综述 | [知识写入](workflows/write.md) · `ingest` / `capture` / `summary`。写正文前查看[文章编排与 Callout](reference/article-layout.md)，按用途选择结构与样式 |
 | 整理动态网页、选择 Callout 或卡片、给附件命名 | [核对网页正文](reference/source-tracking.md#核对网页正文) · [文章编排](reference/article-layout.md) · [附件整理](workflows/curate.md#按画面和引用整理附件) |
 | 提炼经验、操作手册、核对清单、系统架构 | [按用途提炼](workflows/distill.md) · `extract-experience` / `generate-sop` / `generate-checklist` / `generate-architecture` |
 | 优化已有文档、将可复用部分提炼到 `shared/` | [整理与复用](workflows/curate.md) · `optimize-doc` / `promote-to-shared` |
