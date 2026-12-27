@@ -24,6 +24,8 @@ A zero-third-party-dependency Python 3.10+ knowledge engine powering [**Obsidian
 
 Run these commands from the repository root. In an installed vault, replace `engine/xpkm/xpkm.py --vault demo` with `setup/tools/xpkm/xpkm.py --vault .`.
 
+The CLI and MCP server use `--vault` first. When omitted, both read the absolute vault path from `~/.config/xpkm/root` on all platforms. They search upwards from the script only when that file is missing. An invalid default path raises an error. To switch vaults, pass `--vault` directly. No environment variable is required.
+
 ```bash
 python engine/xpkm/xpkm.py --vault demo doctor --offline
 python engine/xpkm/xpkm.py --vault demo query "NAS" --domain infra/home-lab/devices --mode tree --json

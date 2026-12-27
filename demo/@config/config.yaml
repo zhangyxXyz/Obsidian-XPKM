@@ -1,7 +1,7 @@
 schema_version: 1
 
 vault:
-  root: ""                         # Resolved via --vault -> XPKM_ROOT -> desktop fallback -> upward discovery
+  root: ""                         # Vault selection: --vault -> ~/.config/xpkm/root -> enclosing vault
   layout_mode: "strict"            # 4-level Brain / Domain / Topic hierarchy enforcement
   blocked_paths: []                # Overridden per machine in @local/config.yaml (see @local/config.company-demo.yaml)
   exclude_dirs:

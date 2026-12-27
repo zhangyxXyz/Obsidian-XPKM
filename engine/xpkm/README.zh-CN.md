@@ -24,6 +24,8 @@
 
 以下命令在原工程根目录执行。若已进入安装好的知识库根目录，将 `engine/xpkm/xpkm.py --vault demo` 替换为 `setup/tools/xpkm/xpkm.py --vault .`。
 
+CLI 和 MCP 优先使用 `--vault`。省略时，两者在各平台都读取 `~/.config/xpkm/root` 中的默认库绝对路径。仅当文件缺失时才从脚本所在位置向上寻找知识库。默认路径无效时会报错。切换库可显式传入 `--vault`，无需设置环境变量。
+
 ```bash
 python engine/xpkm/xpkm.py --vault demo doctor --offline
 python engine/xpkm/xpkm.py --vault demo query "NAS" --domain infra/home-lab/devices --mode tree --json

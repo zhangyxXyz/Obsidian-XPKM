@@ -1,7 +1,7 @@
 schema_version: 1
 
 vault:
-  root: ""                         # Leave empty to resolve via --vault -> XPKM_ROOT -> desktop fallback -> upward discovery
+  root: ""                         # Vault selection: --vault -> ~/.config/xpkm/root -> enclosing vault
   layout_mode: "compat"            # compat = current XContext layout; strict = 4-segment Brain/Domain/Topic layout
   blocked_paths: []                # Brain or Brain/Domain prefixes, e.g. ["life", "infra/home-lab"] or ["work"]
   exclude_dirs:

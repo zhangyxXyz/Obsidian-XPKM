@@ -1287,6 +1287,15 @@ export function shouldSkipCodeblockEnhancement(langClass: string): boolean {
 // M7: XPKM CLI `query --json` Response Normalizer + Privacy Filter
 // ============================================================================
 
+/** Do not forward stale vault selectors to a bundled or custom CLI, even on Windows. */
+export function xpkmCliEnvironment(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env = { ...source };
+  for (const name of Object.keys(env)) {
+    if (/^XPKM_(?:ROOT|CONFIG_DIR|LOCAL_DIR)$/i.test(name)) delete env[name];
+  }
+  return env;
+}
+
 /** Never look outside the active vault unless the user supplied an absolute script path. */
 export function selectXpkmScript(
   vault: string | null,

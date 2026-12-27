@@ -113,11 +113,13 @@ python -B setup/installers/install_xpkm.py --vault ../MyVault --init --install-o
 
 检查目标路径和冲突后，去掉 `--dry-run` 再运行。新库包含主题、插件、字体、模板和工具，示例日记和任务留在示例库里。保留 `--skip-user` 可避免更改用户环境和默认库。升级已有 XPKM 库时省略 `--init`，详见[升级指南](setup/README.md)。
 
-让本机 AI 使用这个库时，去掉 `--skip-user`。Setup 会登记默认库，默认把 `xpkm` 技能安装到 `~/.agents/skills/xpkm/`。需要专属安装的客户端也能获得完整技能。识别到客户端后，Setup 将 XPKM 全局约定集中写在 `~/.agents/AGENTS.md`，按需在客户端中加入一句引用。详见[各端目录与安装选项](setup/guides/getting-started.md#本机技能和全局提示)。加 `--skip-rules` 可保持全局规则原样。
+让本机 AI 使用这个库时，去掉 `--skip-user`。各平台的 Setup 都使用 `~/.config/xpkm/root` 保存默认库路径，将共享技能安装到 `~/.agents/skills/xpkm/`。检索 CLI 优先采用 `--vault`，其次读取默认库文件。仅在文件不存在时从脚本位置向上查找，已登记的路径失效时会报错。
+
+需要专属安装的客户端也能获得完整技能。识别到客户端后，Setup 将 XPKM 全局约定集中写在 `~/.agents/AGENTS.md`，按需在客户端中加入一句引用。详见[各端目录与安装选项](setup/guides/getting-started.md#本机技能和全局提示)。加 `--skip-rules` 可保持全局规则原样。
 
 已有 Codex 配置目录时，加 `--with-agents` 可选装三个分工角色。项目已使用 OpenSpec 时，可独立选装 `--with-openspec` 桥接技能。
 
-加上 `--with-examples` 可安装[官方示例](setup/examples/@example/)，以后随升级更新。`--without-examples` 跳过本次更新。官方配图放在 `@example/@attachments/`，个人练习放在 `@example/custom/`。详见[安装与更新](setup/guides/getting-started.md#选择排版与交互示例)。
+加上 `--with-examples` 可安装[官方示例](setup/examples/@example/)，以后随新版示例源本地升级。`--without-examples` 跳过本次更新。官方配图放在 `@example/@attachments/`，个人练习放在 `@example/custom/`。详见[安装与更新](setup/guides/getting-started.md#选择排版与交互示例)。
 
 ### 4. 从 GitHub 安装或更新指定组件
 
@@ -127,7 +129,7 @@ python -B setup/installers/install_xpkm.py --vault ../MyVault --init --install-o
 python -B setup/installers/install_xpkm.py --github --components xpkm,xpkm-suite --vault ../MyVault --dry-run
 ```
 
-把组件列表换成 `personal` 可更新主题、插件、引擎和配套工具。选 `all` 时还需指定独立的 `--demo-dir ../Demo`。GitHub 模式只更新库内文件。要登记默认库并安装共享技能，在目标库[安装本机工具](setup/guides/getting-started.md#同步后的库安装本机工具)。首次接管旧库的方法见[安装与升级](setup/README.md)。
+把组件列表换成 `personal` 可更新主题、插件、引擎和配套工具。选 `all` 时还需指定独立的 `--demo-dir ../Demo`。GitHub 模式必须指定 `--vault`，只更新库内组件。请从最新解压目录执行，以便识别新增指南。已选装的[官方示例](setup/README.md#可选示例)需在解压目录单独更新。最后在目标库[安装本机工具](setup/guides/getting-started.md#同步后的库安装本机工具)，登记默认库并安装共享技能。首次接管旧库的方法见[安装与升级](setup/README.md)。
 
 ### 参与开发
 

@@ -150,6 +150,40 @@ class ClientRulesTest(unittest.TestCase):
                     installed = root / "skills" / skill / f.relative_to(source)
                     self.assertEqual(installed.read_bytes(), f.read_bytes())
 
+    def test_default_after_explicit_installs_keeps_only_one_shared_copy(self):
+        for profile in (self.codex, self.gemini / "antigravity", self.home / ".cursor", self.home / ".dsh"):
+            profile.mkdir(parents=True)
+        clients = (self.codex, self.home / ".cursor", self.gemini / "config", self.home / ".dsh")
+        options = ("--clients", "agents,codex,cursor,antigravity,dsh", "--with-openspec")
+        self.install(*options)
+        self.assertIn("0 file change(s)", self.install(*options))
+        copies = [client / "skills" / name for client in clients
+                  for name in ("xpkm", "openspec-knowledge-bridge")]
+        preview = self.install("--dry-run")
+        for directory in copies:
+            entry = directory / "SKILL.md"
+            self.assertIn("RETIRE " + str(entry), preview)
+            self.assertEqual(entry.read_bytes(), (self.shared / "skills" / directory.name / "SKILL.md").read_bytes())
+        self.install()
+        for directory in copies:
+            self.assertFalse(directory.exists())
+            self.assertTrue((self.shared / "skills" / directory.name / "SKILL.md").is_file())
+        self.assertIn("0 file change(s)", self.install())
+
+    def test_retirement_skips_custom_skills_and_required_harness_copy(self):
+        agy = self.gemini / "config/skills"
+        dsh = self.home / ".dsh/skills"
+        (self.gemini / "antigravity").mkdir(parents=True)
+        dsh.mkdir(parents=True)
+        self.install("--clients", "agents,antigravity,dsh", "--with-openspec")
+        (agy / "xpkm/workflows/query.md").write_bytes(b"local workflow")
+        (agy / "openspec-knowledge-bridge/.extra").write_bytes(b"local addition")
+        self.env["DSH_AGENTS_HOME"] = str(self.base / "private agents")
+        before = {p: p.read_bytes() for folder in (agy, dsh) for p in folder.rglob("*") if p.is_file()}
+        self.install()
+        self.assertEqual({p: p.read_bytes() for p in before}, before)
+        self.assertIn("0 file change(s)", self.install())
+
     def test_harness_uses_shared_instructions_and_skills_without_forwarding(self):
         (self.home / ".dsh").mkdir(parents=True)
         self.install()

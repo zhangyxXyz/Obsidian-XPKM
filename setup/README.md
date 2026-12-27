@@ -16,6 +16,9 @@
 # 新建个人库，安装四个非 Demo 组件
 python -B setup/installers/install_xpkm.py --github --components personal --vault ../MyVault --init --dry-run
 
+# 升级已有个人库，包含新增的指南和库内安装器
+python -B setup/installers/install_xpkm.py --github --components personal --vault ../MyVault --dry-run
+
 # 只升级插件，或组合升级主题和插件
 python -B setup/installers/install_xpkm.py --github --components xpkm-suite --vault ../MyVault --dry-run
 python -B setup/installers/install_xpkm.py --github --components xpkm,xpkm-suite --vault ../MyVault --dry-run
@@ -37,11 +40,15 @@ python -B setup/installers/install_xpkm.py --github --components all --vault ../
 
 用逗号组合任意组件。只选 Demo 时，`--vault` 指向独立示例库。与其他组件一起选时，`--demo-dir` 和 `--vault` 必须互不包含。手工解压的 Demo 没有安装记录，请先选空目录。安装不更改本机默认库、用户级技能或已有 Obsidian 启用列表。首次安装后，在 Obsidian 设置中手动选择主题、启用插件。
 
-PowerShell 可运行 `./setup/installers/install-xpkm.ps1 -GitHub -Components xpkm,xpkm-suite -VaultRoot ../MyVault -DryRun`，指定 Demo 用 `-DemoDir`。Bash 入口 `bash setup/installers/install-xpkm.sh` 接受相同的 Python 参数。更新 Setup 后，后续可以在目标库内运行新版入口，旧库可能使用 `setup/install_xpkm.py`。
+PowerShell 可运行 `./setup/installers/install-xpkm.ps1 -GitHub -Components xpkm,xpkm-suite -VaultRoot ../MyVault -DryRun`，指定 Demo 用 `-DemoDir`。Bash 入口 `bash setup/installers/install-xpkm.sh` 接受相同的 Python 参数。
+
+GitHub 模式必须指定 `--vault`。升级旧库时从最新解压目录执行，以便识别新增指南。若旧入口已更新但缺少 `setup/article-layout.md`，可从最新解压目录再更新 `xpkm-setup` 组件。已选装[官方示例](#可选示例)的库在这里另跑一次本地示例更新。最后在目标库执行本机安装，旧库的入口可能是 `setup/install_xpkm.py`。
 
 ## 让本机 AI 使用个人库
 
-在个人库根目录运行[本机安装](guides/getting-started.md#同步后的库安装本机工具)，省略 `--github`。默认将库路径写入 `~/.config/xpkm/root`，Windows 还会登记用户环境变量 `XPKM_ROOT`。Setup 默认将技能安装到 `~/.agents/skills/xpkm/`，并刷新本机目录、总览和全文索引。库内的 `setup/skills/` 和 `setup/agents/` 供各设备安装时取用。
+在个人库根目录运行[本机安装](guides/getting-started.md#同步后的库安装本机工具)，省略 `--github`。各平台都只用 `~/.config/xpkm/root` 保存默认库的绝对路径。Setup 默认将技能安装到 `~/.agents/skills/xpkm/`，并刷新本机目录、总览和全文索引。库内的 `setup/skills/` 和 `setup/agents/` 供各设备安装时取用。
+
+本机安装省略 `--vault` 时只选择安装器所在的库。从库外运行独立安装器且未指定目标时，仅部署用户工具。检索 CLI 则优先用 `--vault`，其次读取默认库文件，文件不存在时才从脚本位置向上查找。默认路径失效时会报错，请在正确的库根重新登记。
 
 全局约定集中在 `~/.agents/AGENTS.md`。DeepSeek Harness 默认直接读取。Codex 和 Antigravity 在各自的配置目录里引用它，Cursor 可在 User Rules 中自行引用。技能通过客户端原生目录发现，专属安装也会写入完整文件。若 DeepSeek Harness 的 `DSH_AGENTS_HOME` 指向其他目录，Setup 还会将完整技能安装到 `DSH_HOME/skills/`。`--skip-persist` 只保留原默认库，跳过指令需加 `--skip-rules`。详见[本机目录与安装范围](guides/getting-started.md#本机技能和全局提示)。
 
@@ -94,7 +101,13 @@ python -B engine/xpkm/xpkm.py --vault demo directories
 
 ## 可选示例
 
-首次交互安装可选装 `@example/`。在原工程或完整 demo 运行 `python -B setup/installers/install_xpkm.py --vault ../MyVault --with-examples --skip-user --dry-run` 预演，去掉 `--dry-run` 生效。已选装的库后续升级自动更新，`--without-examples` 跳过一次且保留原文件。PowerShell 对应 `-WithExamples` 和 `-WithoutExamples`。
+首次交互安装可选装 `@example/`。已选装的库在使用新版示例源本地升级时自动更新。GitHub 组件升级和目标库内的安装器不会取回新版示例。请在最新 Setup 解压包、原工程或完整 demo 根目录单独预演，确认示例及库内工具变更后去掉 `--dry-run`。
+
+```bash
+python -B setup/installers/install_xpkm.py --vault ../MyVault --with-examples --skip-user --dry-run
+```
+
+`--without-examples` 跳过一次且保留原文件。PowerShell 对应 `-WithExamples` 和 `-WithoutExamples`。
 
 官方笔记统一维护在 `examples/@example/`，`00-guide.md` 是示例说明，`@INDEX.md` 在本机生成。配图在其下的 `@attachments/`。组装器生成 demo 的对应文件与 `setup/examples.json`。升级保留目标库根目录的附件。个人示例保存在目标库 `@example/custom/`，安装和打包均跳过。详见[选择排版与交互示例](guides/getting-started.md#选择排版与交互示例)。
 

@@ -1,11 +1,15 @@
-"""Tests for yaml_lite.py (PyYAML + zero-dep fallback), 4-step XPKM_ROOT resolution, deep config merge, and aliases."""
+"""Tests for YAML parsing, vault selection, config merging, and aliases."""
 
 from __future__ import annotations
 
+import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from xpkm_core.clients import build_v1_endpoint_url, resolve_inference_api_key
 from xpkm_core.config import deep_merge, load_xpkm_context, resolve_vault_root
@@ -63,87 +67,78 @@ items:
         with self.assertRaises(YamlParseError):
             parse_yaml_lite("vault:\n\tblocked_paths: []\n")
 
-    def test_4step_root_resolution_and_no_xcontext_root_compat(self) -> None:
+    def test_vault_flag_then_default_file_then_enclosing_vault(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            explicit, default, enclosing = base / "explicit", base / "default", base / "enclosing"
+            explicit.mkdir()
+            (default / "@config").mkdir(parents=True)
+            (default / "@config/config.yaml").touch()
+            (enclosing / "@config").mkdir(parents=True)
+            (enclosing / "@config/config.yaml").touch()
+            script = enclosing / "setup/tools/xpkm/xpkm.py"
+            script.parent.mkdir(parents=True)
+            script.touch()
+            root = base / ".config/xpkm/root"
+            root.parent.mkdir(parents=True)
+            root.write_text(str(default), encoding="utf-8-sig")
+            wrong = {"XPKM_ROOT": str(explicit), "XCONTEXT_ROOT": str(explicit)}
+            with patch.dict(os.environ, wrong), patch.object(Path, "home", return_value=base):
+                self.assertEqual(resolve_vault_root(cli_vault=explicit), (explicit, "cli:--vault"))
+                self.assertEqual(resolve_vault_root(env=wrong, script_path=script), (default, f"file:{root}"))
+                self.assertEqual(resolve_vault_root(script_path=script, allow_desktop_fallback=False)[0], enclosing)
+                root.unlink()
+                self.assertEqual(resolve_vault_root(script_path=script), (enclosing, f"upward:{script}"))
+                (enclosing / "INDEX.md").touch()
+                self.assertEqual(resolve_vault_root(script_path=enclosing / "other.py")[0], enclosing)
+                with self.assertRaises(ConfigOrArgError) as cm:
+                    resolve_vault_root(script_path=base / "missing.py")
+                self.assertEqual(cm.exception.exit_code, EXIT_USAGE_OR_CONFIG)
+
+    def test_invalid_default_never_switches_to_another_vault(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
-            v_cli = base / "v_cli"
-            v_env = base / "v_env"
-            v_home = base / "v_home"
-            v_up = base / "v_up"
-            for p in (v_cli, v_env, v_home, v_up):
-                p.mkdir()
+            root = base / ".config/xpkm/root"
+            root.parent.mkdir(parents=True)
+            root.write_text(str(base), encoding="utf-8")
+            for bad_arg in ["", "  ", base / "missing"]:
+                with self.assertRaises(ConfigOrArgError):
+                    resolve_vault_root(cli_vault=bad_arg, home_dir=base)
+            bad_files = [b"", b"\xff", b"bad\x00path", b".", b"$XPKM_ROOT", b"%XPKM_ROOT%",
+                         str(base).encode(), str(base / "missing").encode(), f"{base}\n{base}".encode()]
+            for bad in bad_files:
+                root.write_bytes(bad)
+                with (patch.dict(os.environ, XPKM_ROOT=str(base)),
+                      patch("xpkm_core.config._discover_vault_upward") as discover,
+                      self.assertRaises(ConfigOrArgError)):
+                    resolve_vault_root(home_dir=base)
+                discover.assert_not_called()
 
-            # Step 4 setup: `<v_up>/setup/tools/xpkm/xpkm.py` + `@INDEX.md` + `@config/config.yaml`
-            (v_up / "@INDEX.md").write_text("# Index\n", encoding="utf-8")
-            (v_up / "@config").mkdir()
-            (v_up / "@config" / "config.yaml").write_text("schema_version: 1\n", encoding="utf-8")
-            fake_script = v_up / "setup" / "tools" / "xpkm" / "xpkm.py"
-            fake_script.parent.mkdir(parents=True)
-            fake_script.write_text("# stub\n", encoding="utf-8")
-
-            # Fake home desktop fallback `~/.config/xpkm/root`
-            fake_home = base / "home"
-            (fake_home / ".config" / "xpkm").mkdir(parents=True)
-            (fake_home / ".config" / "xpkm" / "root").write_text(str(v_home) + "\n", encoding="utf-8")
-
-            # 1. CLI `--vault` beats everything
-            r1, s1 = resolve_vault_root(
-                cli_vault=v_cli,
-                env={"XPKM_ROOT": str(v_env)},
-                script_path=fake_script,
-                allow_desktop_fallback=False,
-            )
-            self.assertEqual(r1, v_cli.resolve())
-            self.assertEqual(s1, "cli:--vault")
-
-            # 2. Process env `XPKM_ROOT` beats desktop & upward
-            r2, s2 = resolve_vault_root(
-                cli_vault=None,
-                env={"XPKM_ROOT": str(v_env)},
-                script_path=fake_script,
-                allow_desktop_fallback=False,
-            )
-            self.assertEqual(r2, v_env.resolve())
-            self.assertEqual(s2, "env:XPKM_ROOT")
-
-            # Legacy `XCONTEXT_ROOT` is intentionally ignored!
-            r4, s4 = resolve_vault_root(
-                cli_vault=None,
-                env={"XCONTEXT_ROOT": str(v_env)},
-                script_path=fake_script,
-                allow_desktop_fallback=False,
-            )
-            self.assertEqual(r4, v_up.resolve())
-            self.assertTrue(s4.startswith("upward:"))
-
-            (v_up / "@INDEX.md").rename(v_up / "INDEX.md")
-            legacy, _ = resolve_vault_root(
-                cli_vault=None, env={}, script_path=fake_script, allow_desktop_fallback=False
-            )
-            self.assertEqual(legacy, v_up.resolve())
-
-            # 3. Desktop file fallback (`~/.config/xpkm/root`) when no env set (if winreg XPKM_ROOT unset)
-            if os.name != "nt":  # pragma: no cover
-                r3, s3 = resolve_vault_root(
-                    cli_vault=None,
-                    env={},
-                    script_path=base / "isolated" / "xpkm.py",
-                    allow_desktop_fallback=True,
-                    home_dir=fake_home,
-                )
-                self.assertEqual(r3, v_home.resolve())
-                self.assertTrue(s3.startswith("file:"))
-
-            # 5. All miss -> raises ConfigOrArgError (exit code 2) without creating directory
-            missing_script = base / "nowhere" / "xpkm.py"
-            with self.assertRaises(ConfigOrArgError) as cm:
-                resolve_vault_root(
-                    cli_vault=None,
-                    env={},
-                    script_path=missing_script,
-                    allow_desktop_fallback=False,
-                )
-            self.assertEqual(cm.exception.exit_code, EXIT_USAGE_OR_CONFIG)
+    def test_cli_and_mcp_ignore_stale_vault_environment(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            tools = Path(__file__).resolve().parents[1]
+            default, explicit, stale = base / "default", base / "other", base / "stale"
+            for vault in (default, explicit, stale):
+                (vault / "@config").mkdir(parents=True)
+                (vault / "@config/config.yaml").touch()
+            root = base / ".config/xpkm/root"
+            root.parent.mkdir(parents=True)
+            root.write_text(str(default), encoding="utf-8")
+            (stale / "@config/config.yaml").write_text("vault:\n  blocked_paths: [unrelated]\n", encoding="utf-8")
+            env = dict(os.environ, HOME=str(base), USERPROFILE=str(base), XPKM_ROOT=str(stale),
+                       XPKM_LOCAL_DIR=str(stale / "@local"), XPKM_CONFIG_DIR=str(stale / "@config"), PYTHONUTF8="1")
+            rpc = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "xpkm_status"}})
+            for args, expected in [([], default), ([f"--vault={explicit}"], explicit)]:
+                cli = subprocess.run([sys.executable, "-B", tools / "xpkm.py", *args, "status", "--json"],
+                                     env=env, capture_output=True, check=True, timeout=30)
+                mcp = subprocess.run([sys.executable, "-B", tools / "mcp_server.py", *args], env=env,
+                                     input=(rpc + "\n").encode(), capture_output=True, check=True, timeout=30)
+                result = json.loads(mcp.stdout)["result"]
+                for status in (json.loads(cli.stdout), json.loads(result["content"][0]["text"])):
+                    self.assertEqual(status["vault_root"], str(expected))
+                    self.assertEqual(status["blocked_paths"], [])
+                    self.assertEqual(Path(status["db_path"]).parent, expected / "@local")
 
     def test_deep_merge_fail_closed_local_config_and_aliases_merge(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

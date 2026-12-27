@@ -323,9 +323,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise ConfigOrArgError("Missing subcommand. Run `xpkm --help` for available commands.")
 
         script_file = Path(__file__).resolve()
+        if getattr(args, "vault", None) is not None and not args.vault.strip():
+            raise ConfigOrArgError("--vault needs a non-empty directory")
 
         if cmd == "init":
-            # Section 3.1 Step 5: ONLY explicit `xpkm init --vault <path>` may create a new vault root directory!
+            # Only an explicit --vault may create a new vault root directory.
             if getattr(args, "vault", None):
                 target_vault = Path(str(args.vault).strip())
             else:

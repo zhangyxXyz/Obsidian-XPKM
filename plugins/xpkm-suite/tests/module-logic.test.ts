@@ -33,6 +33,7 @@ import {
   normalizeLegacyAdSource,
   normalizeXpkmQueryJson,
   selectXpkmScript,
+  xpkmCliEnvironment,
   offsetToEditorPos,
   paginateItems,
   buildPaginationTokens,
@@ -114,6 +115,15 @@ test("M6 normalizeLegacyAdSource unindents nested SVG lines and skips ad-*/datav
   assert.equal(shouldSkipCodeblockEnhancement("ad-flex"), true);
   assert.equal(shouldSkipCodeblockEnhancement("mermaid"), true);
   assert.equal(shouldSkipCodeblockEnhancement("typescript"), false);
+});
+
+test("M7 drops inherited vault selectors without changing model settings or the parent process", () => {
+  const retained = { PATH: "tools", XPKM_LOCAL_EMBEDDING_API_KEY: "fixture" };
+  const inherited = Object.freeze({
+    ...retained, XPKM_ROOT: "other", Xpkm_Root: "other", XPKM_CONFIG_DIR: "old", xpkm_local_dir: "old",
+  });
+  assert.deepEqual(xpkmCliEnvironment(inherited), retained);
+  assert.equal(inherited.XPKM_ROOT, "other");
 });
 
 test("M7 discovers only vault CLI scripts unless an external path was explicitly configured", () => {

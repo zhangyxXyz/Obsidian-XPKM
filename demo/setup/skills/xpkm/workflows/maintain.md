@@ -28,7 +28,7 @@
 - 示例首页同级笔记写 `./@attachments/…`，`sample-cards/` 内写 `../@attachments/…`。属性 `banner`、`cover_local` 和 YAML 教学片段都用 `@example/@attachments/…`。`example-link` 提示引用越界或无效，即使根目录存在同名图片也要修正来源。检查示例须同时核对正文、封面墙、横幅和 Draw.io 的实际打开路径。
 - 升级时保留库根 `@attachments/`。用户要求清理旧副本时，先核对散列、其他笔记的引用、配置里的图库和个人练习。只处理已确认无人使用且有备份的旧副本，受阻断或归属不明的文件原地保留。
 - 个人练习写在目标库 `@example/custom/`，保留用户自己的目录结构。复制官方页后校准相对链接，准备改动的图片也复制到个人目录并更新引用。旧文件先核对用途，勿自动搬移或删除。
-- 从原工程或完整 demo 执行 `python -B setup/installers/install_xpkm.py --vault <目标库> --with-examples --skip-user --dry-run`。核对目标和备份范围后按授权执行。官方同名笔记更新前备份，`--without-examples` 仅跳过本次。个人目录不随包分发。
+- 从最新 Setup 解压包、原工程或完整 demo 执行 `python -B setup/installers/install_xpkm.py --vault <目标库> --with-examples --skip-user --dry-run`。GitHub 组件升级后也需单独执行这一步。核对目标、库内工具变更和备份范围后按授权执行。官方同名笔记更新前备份，`--without-examples` 仅跳过本次。个人目录不随包分发。
 - 在目标库用 `xpkm lint --strict --check --json` 验收。`example-location` 提醒个人文件放错位置，`example-modified` 表示文件与清单不符，`example-missing` 表示缺少文件，`example-manifest` 表示清单异常。保留个人改动后再从可信的完整来源更新。外部同步冲突或受阻断的路径按原有边界处理。
 
 ### 选择本机模型

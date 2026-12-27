@@ -3,7 +3,7 @@ import type { XpkmSuiteHost } from "../context.ts";
 import { privacyStatus } from "../services/local-config.ts";
 import type { XpkmModule } from "../types.ts";
 import { assertVaultRealpathBoundary } from "../services/font-loader.ts";
-import { normalizeXpkmQueryJson, selectXpkmScript } from "../utils/module-logic.ts";
+import { normalizeXpkmQueryJson, selectXpkmScript, xpkmCliEnvironment } from "../utils/module-logic.ts";
 import { runLocalQuickSearch } from "./home-dashboard.ts";
 import { div, el, halt, mkBtn, mountOuterCornerModalClose, on, openGuardedModal, qs, qsa, span, stripNativeModalClose, toast, setTip } from "../utils/ui.ts";
 
@@ -637,9 +637,7 @@ export class XpkmBridgeModule implements XpkmModule {
     const policy = crypto.createHash("sha256").update(
       [...new Set(h.cfg.getBlockedPaths().map(p => p.toLowerCase()))].sort().join("\n"),
     ).digest("hex");
-    const env: NodeJS.ProcessEnv = { ...process.env, XPKM_ROOT: base };
-    delete env.XPKM_CONFIG_DIR;
-    delete env.XPKM_LOCAL_DIR;
+    const env = xpkmCliEnvironment(process.env);
     await new Promise<void>((resolve, reject) => cp.execFile(python,
       ["-I", "-S", "-B", "-X", "utf8", "-c", __XPKM_INDEX_BOOTSTRAP__, __XPKM_ENGINE_DIGEST__, base, policy],
       { env, signal, cwd: path.dirname(python), windowsHide: true, timeout: 600_000, maxBuffer: 8 * 1024 * 1024 },
@@ -666,60 +664,36 @@ export class XpkmBridgeModule implements XpkmModule {
       host.st.getState().cliOverrides.pythonPath?.trim() ||
       (Platform.isWin ? "python" : "python3");
 
-    const cleanEnv: NodeJS.ProcessEnv = { ...process.env };
-    delete cleanEnv.XPKM_CONFIG_DIR;
-    delete cleanEnv.XPKM_LOCAL_DIR;
-    cleanEnv.XPKM_ROOT = vaultBase;
+    const cleanEnv = xpkmCliEnvironment(process.env);
     cleanEnv.PYTHONIOENCODING = "utf-8";
     cleanEnv.PYTHONUTF8 = "1";
     // The engine lives inside the synced vault. Do not create machine-specific
     // __pycache__ files next to the managed Python sources on every refresh.
     cleanEnv.PYTHONDONTWRITEBYTECODE = "1";
 
-    const runOnce = (cliArgs: string[]): Promise<CliExecOutcome> =>
-      new Promise((resolve) => {
-        cp.execFile(
-          pythonBin,
-          [scriptPath, ...cliArgs],
-          {
-            cwd: vaultBase,
-            windowsHide: true,
-            timeout: subArgs[0] === "index" ? 600_000 : 65_000,
-            maxBuffer: 8 * 1024 * 1024,
-            signal,
-            env: cleanEnv,
-          },
-          (err, stdout, stderr) => {
-            if (!err) {
-              resolve({ exitCode: 0, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") });
-              return;
-            }
-            const code =
-              typeof (err as { code?: unknown }).code === "number"
-                ? (err as { code: number }).code
-                : 2;
-            resolve({
-              exitCode: code,
-              stdout: String(stdout ?? ""),
-              stderr: String(stderr ?? err.message ?? ""),
-            });
-          },
-        );
-      });
-
-    const primary = await runOnce([
-      "--vault",
-      vaultBase,
-      "--config-dir",
-      path.join(vaultBase, "@config"),
-      "--local-dir",
-      path.join(vaultBase, "@local"),
-      ...subArgs,
-    ]);
-    return primary.exitCode === 2 &&
-      /unrecognized arguments:\s*--(?:vault|config-dir|local-dir)/i.test(primary.stderr)
-      ? await runOnce(subArgs)
-      : primary;
+    // An incompatible CLI must fail here. Retrying without --vault could use another vault.
+    return new Promise((resolve) => {
+      cp.execFile(
+        pythonBin,
+        [scriptPath, "--vault", vaultBase, "--config-dir", path.join(vaultBase, "@config"),
+          "--local-dir", path.join(vaultBase, "@local"), ...subArgs],
+        {
+          cwd: vaultBase,
+          windowsHide: true,
+          timeout: subArgs[0] === "index" ? 600_000 : 65_000,
+          maxBuffer: 8 * 1024 * 1024,
+          signal,
+          env: cleanEnv,
+        },
+        (err, stdout, stderr) => {
+          resolve({
+            exitCode: !err ? 0 : typeof err.code === "number" ? err.code : 2,
+            stdout: String(stdout ?? ""),
+            stderr: String(stderr ?? err?.message ?? ""),
+          });
+        },
+      );
+    });
   }
 
   #sb(): void {

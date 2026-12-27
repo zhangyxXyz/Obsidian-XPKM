@@ -1,4 +1,4 @@
-"""4-step XPKM_ROOT resolution chain, Fail-Closed privacy config merge, endpoint origin trust, and aliases loading."""
+"""Vault selection, fail-closed privacy config merge, endpoint origin trust, and aliases loading."""
 
 from __future__ import annotations
 
@@ -156,40 +156,26 @@ def deep_merge(base: dict[str, Any], override: Mapping[str, Any]) -> dict[str, A
 
 
 def _read_desktop_fallback_root(home_dir: Path | None = None) -> tuple[str | None, str | None]:
-    """
-    Step 3: Platform-specific desktop fallback:
-    - Windows (`os.name == 'nt'`): User environment variable `HKCU\\Environment\\XPKM_ROOT`
-    - macOS / Linux (or explicit `home_dir` test injection): `~/.config/xpkm/root`
-    """
-    if os.name == "nt" and home_dir is None:
-        try:
-            import winreg
-
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
-                val, _ = winreg.QueryValueEx(key, "XPKM_ROOT")
-                if isinstance(val, str) and val.strip():
-                    expanded = os.path.expandvars(val.strip())
-                    return (expanded, "winreg:HKCU\\Environment\\XPKM_ROOT")
-        except OSError:
-            pass
-        return (None, None)
-
+    """Only a missing default file allows automatic discovery of a different vault."""
     base_home = home_dir or Path.home()
     cfg_file = base_home / ".config" / "xpkm" / "root"
-    if cfg_file.is_file():
-        try:
-            for line in cfg_file.read_text(encoding="utf-8").splitlines():
-                s = line.strip()
-                if s and not s.startswith("#"):
-                    return (os.path.expanduser(os.path.expandvars(s)), f"file:{cfg_file}")
-        except OSError:
-            pass
-    return (None, None)
+    try:
+        lines = cfg_file.read_text(encoding="utf-8-sig").splitlines()
+    except FileNotFoundError as exc:
+        if cfg_file.is_symlink():
+            raise ConfigOrArgError(f"Broken default vault file link: {cfg_file}") from exc
+        return (None, None)
+    except (OSError, UnicodeError) as exc:
+        raise ConfigOrArgError(f"Cannot read default vault path from {cfg_file}") from exc
+    paths = [line.strip() for line in lines if line.strip() and not line.lstrip().startswith("#")]
+    if len(paths) != 1:
+        raise ConfigOrArgError(f"Expected one default vault path in {cfg_file}")
+    return (paths[0], f"file:{cfg_file}")
 
 
 def _discover_vault_upward(script_path: Path) -> tuple[Path | None, str | None]:
     """
-    Step 4: Upward discovery from `xpkm.py` location (`<vault>/setup/tools/xpkm/xpkm.py`),
+    Upward discovery from `xpkm.py` location (`<vault>/setup/tools/xpkm/xpkm.py`),
     with a regular `@config/config.yaml`. A fresh sync has no derived
     navigation files. Keep the old marker requirement for arbitrary scripts.
     """
@@ -218,23 +204,17 @@ def resolve_vault_root(
     must_exist: bool = True,
 ) -> tuple[Path, str]:
     """
-    4-step XPKM_ROOT resolution chain (does NOT accept legacy XCONTEXT_ROOT):
-    1. CLI `--vault <path>`
-    2. Process env `XPKM_ROOT`
-    3. Desktop fallback: Windows user env `XPKM_ROOT` (`HKCU\\Environment`) / POSIX `~/.config/xpkm/root`
-    4. Script upward discovery (installed engine or legacy navigation + shared config)
-    5. Otherwise exit code 2 (`ConfigOrArgError`) without creating an empty vault.
+    CLI and MCP both prefer --vault, then ~/.config/xpkm/root, then the enclosing
+    vault. The optional env keyword has no effect on vault selection.
     """
-    environ = os.environ if env is None else env
     raw_root: str | None = None
     source: str | None = None
 
-    if cli_vault is not None and str(cli_vault).strip():
+    if cli_vault is not None:
         raw_root = str(cli_vault).strip()
+        if not raw_root:
+            raise ConfigOrArgError("--vault needs a non-empty directory")
         source = "cli:--vault"
-    elif environ.get("XPKM_ROOT", "").strip():
-        raw_root = environ["XPKM_ROOT"].strip()
-        source = "env:XPKM_ROOT"
     elif allow_desktop_fallback:
         raw_root, source = _read_desktop_fallback_root(home_dir=home_dir)
 
@@ -246,13 +226,21 @@ def resolve_vault_root(
 
     if raw_root is None or source is None:
         raise ConfigOrArgError(
-            "Unable to locate XPKM vault root. Pass `--vault <path>`, set environment variable `XPKM_ROOT`, "
+            "Unable to locate XPKM vault root. Pass `--vault <path>`, "
             "configure `~/.config/xpkm/root`, or place `xpkm.py` under `<vault>/setup/tools/xpkm/`."
         )
 
-    vault_path = Path(os.path.expanduser(os.path.expandvars(raw_root))).resolve()
+    try:
+        vault_path = Path(raw_root).expanduser()
+        if cli_vault is None and not vault_path.is_absolute():
+            raise ConfigOrArgError(f"Expected an absolute vault path from {source}")
+        vault_path = vault_path.resolve()
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise ConfigOrArgError(f"Invalid vault root from {source}") from exc
     if must_exist and not vault_path.is_dir():
         raise ConfigOrArgError(f"Vault root directory does not exist: {vault_path} (from {source})")
+    if source.startswith("file:") and not (vault_path / "@config/config.yaml").is_file():
+        raise ConfigOrArgError(f"Default vault has no @config/config.yaml: {vault_path} (from {source})")
     return (vault_path, source)
 
 
@@ -578,21 +566,17 @@ def load_xpkm_context(
     and union any vault-resident `<vault_root>/@local/config.yaml` `blocked_paths` so `--local-dir`
     can NEVER bypass a vault's own privacy policy!
     """
-    environ = os.environ if env is None else env
     vault_root, root_source = resolve_vault_root(
         cli_vault=cli_vault,
-        env=environ,
         script_path=script_path,
         allow_desktop_fallback=allow_desktop_fallback,
         home_dir=home_dir,
         must_exist=must_exist,
     )
 
-    cfg_dir_override = cli_config_dir or environ.get("XPKM_CONFIG_DIR", "").strip() or None
-    local_dir_override = cli_local_dir or environ.get("XPKM_LOCAL_DIR", "").strip() or None
-
-    config_dir = Path(cfg_dir_override).resolve() if cfg_dir_override else (vault_root / "@config")
-    local_dir = Path(local_dir_override).resolve() if local_dir_override else (vault_root / "@local")
+    # Keep all three paths bound to the same vault unless explicitly overridden.
+    config_dir = Path(cli_config_dir).resolve() if cli_config_dir else (vault_root / "@config")
+    local_dir = Path(cli_local_dir).resolve() if cli_local_dir else (vault_root / "@local")
     _validate_local_dir_boundary(vault_root, local_dir)
 
     merged_cfg = copy.deepcopy(DEFAULT_CONFIG)

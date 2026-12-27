@@ -27,6 +27,6 @@ aliases:
 
 ## 二、用户目录与 SSH 别名约定
 
-- **Windows**：用户配置统一落在 `%USERPROFILE%\.ssh\config` 与用户级环境变量 `XPKM_ROOT`。
-- **macOS / Linux**：用户配置统一落在 `$HOME/.ssh/config` 与 `~/.config/xpkm/root`。
+- Windows 的 SSH 配置保存在 `%USERPROFILE%\.ssh\config`，macOS 和 Linux 使用 `~/.ssh/config`。
+- XPKM 在三个平台都用 `~/.config/xpkm/root` 保存默认库路径。临时查询其他库时显式传入 `--vault`。
 - SSH `Host` 别名统一与设备页短名对齐（`nsc-compute` → `172.29.40.10`、`nas-gateway` → `172.29.40.20`），外网漫游时借助 [Headscale 异地组网](headscale-derp-组网指南.md) 无感复用同一套别名。

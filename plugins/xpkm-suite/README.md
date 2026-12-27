@@ -111,7 +111,7 @@ XPKM skips blocked paths during indexing and search. The plugin also hides those
 
 ### Desktop advanced search (M7)
 
-Press `Ctrl+Alt+K` (`Cmd+Option+K` on macOS) to open advanced search. The bridge tries the configured local script first, then `setup/tools/xpkm/xpkm.py` and `xpkm.py` in the active vault. Relative overrides resolve from that vault. To use a trusted external script, specify its absolute path. Requests target the open vault. Discovery skips sibling workspaces. Quick search remains available when no suitable script is found.
+Press `Ctrl+Alt+K` (`Cmd+Option+K` on macOS) to open advanced search. The bridge tries the configured local script first, then `setup/tools/xpkm/xpkm.py` and `xpkm.py` in the active vault. Relative overrides resolve from that vault. To use a trusted external script, specify its absolute path. The bridge passes the active vault through `--vault` and strips inherited vault selectors. If a script rejects the explicit paths, the request stops. Discovery skips sibling workspaces. Quick search remains available when no suitable script is found.
 
 Advanced search displays explicit links separately from semantic recommendations. The latter are grouped by Topic and Domain when the engine returns `related_pages`. Hover over a recommendation to see its path and query similarity.
 

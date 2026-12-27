@@ -259,7 +259,11 @@ def serve_stdio(cli_vault: str | None = None) -> None:
 
 
 if __name__ == "__main__":
-    vault_arg: str | None = None
-    if len(sys.argv) >= 3 and sys.argv[1] == "--vault":
-        vault_arg = sys.argv[2]
-    serve_stdio(cli_vault=vault_arg)
+    import argparse
+
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--vault", help="Explicit vault. Otherwise use ~/.config/xpkm/root or the enclosing vault.")
+    args = parser.parse_args()
+    if args.vault is not None and not args.vault.strip():
+        parser.error("--vault needs a non-empty directory")
+    serve_stdio(cli_vault=args.vault)

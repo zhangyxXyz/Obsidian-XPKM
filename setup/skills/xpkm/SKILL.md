@@ -13,7 +13,7 @@ description: 检索和维护 XPKM 个人知识库。用于查已有设备、云�
 
 ## 先定位目标
 
-1. 使用用户明确指定的库。未指定时，依次查进程环境变量 `XPKM_ROOT`、Windows 用户级同名变量或 macOS/Linux 的 `~/.config/xpkm/root`、随库脚本向上探测。不要沿用旧的 `XCONTEXT_ROOT`。
+1. 使用用户明确指定的库。未指定时，所有平台都读取用户主目录下 `~/.config/xpkm/root` 中的库根绝对路径。仅在该文件不存在时，从随库脚本所在位置向上查找。文件损坏或路径失效时停止并报告，避免误查其他库。
 2. 切到确认过的库根后执行下面的命令。Windows 用 `python`，macOS/Linux 可换成 `python3`。显式 `--vault .` 优先级最高，避免同时打开 demo 和个人库时串库。后文的 `xpkm` 是 `python -B setup/tools/xpkm/xpkm.py --vault .` 的简写。
 3. 项目自身的实现和约束优先查目标项目的代码、测试、`context/` 或正式规格。需要个人经验时再查询 XPKM。两个范围分别标注来源。
 

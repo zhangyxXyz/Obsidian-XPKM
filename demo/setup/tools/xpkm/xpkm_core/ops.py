@@ -1499,7 +1499,7 @@ def _sanitize_effective_config(cfg: dict[str, Any]) -> dict[str, Any]:
 def run_doctor(ctx: XpkmContext, *, offline: bool = False) -> dict[str, Any]:
     """
     Full-chain read-only diagnostics (`xpkm doctor`):
-    - `XPKM_ROOT` source, sanitized effective merged config, `blocked_paths` & hash
+    - Selected vault and source, sanitized effective merged config, `blocked_paths` & hash
     - Python, PyYAML / `yaml_lite`, SQLite & FTS5 check
     - `.machine-id`, `wiki.db` `PRAGMA quick_check` + actual `build_meta` versions, sync conflicts
     - `19292` 3-model registry (`qwen3-embedding-4b`, `d3-nano`, `hy-mt3-1.8b`) + latency + `fallback_urls`

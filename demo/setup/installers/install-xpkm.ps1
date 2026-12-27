@@ -27,7 +27,8 @@ param(
     [string]$VaultRoot,
     [switch]$InitVault,
     [switch]$Syncthing,
-    [switch]$SkipEnvPersist,
+    [Alias("SkipEnvPersist")]
+    [switch]$SkipPersist,
     [switch]$InstallObsidian,
     [switch]$DryRun,
     [switch]$SkipUser,
@@ -66,7 +67,7 @@ if ($PSBoundParameters.ContainsKey("DemoDir")) {
 }
 if ($InitVault)       { $Options += "--init" }
 if ($Syncthing)       { $Options += "--syncthing" }
-if ($SkipEnvPersist)  { $Options += "--skip-persist" }
+if ($SkipPersist)     { $Options += "--skip-persist" }
 if ($InstallObsidian) { $Options += "--install-obsidian" }
 if ($DryRun)          { $Options += "--dry-run" }
 if ($SkipUser)        { $Options += "--skip-user" }
@@ -99,12 +100,3 @@ foreach ($Python in (Get-Command -Name python,py,python3 -CommandType Applicatio
 if (-not $Interpreter) { throw "XPKM needs Python 3.10+ on PATH." }
 & $Interpreter @Prefix @Options
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-if (-not $GitHub -and -not $DryRun -and -not $SkipUser -and -not $OverwriteTools) {
-    if ($VaultRoot) { $env:XPKM_ROOT = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($VaultRoot) }
-    elseif (-not $SkipEnvPersist) {
-        $RootFile = Join-Path $HOME ".config\xpkm\root"
-        if (Test-Path -LiteralPath $RootFile -PathType Leaf) {
-            $env:XPKM_ROOT = [System.IO.File]::ReadAllText($RootFile).Trim()
-        }
-    }
-}

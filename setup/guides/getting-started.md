@@ -14,17 +14,18 @@ aliases: [新设备接入, 快速上手]
 
 ## 从 GitHub 按需获取组件
 
-使用 Python 3.10+，从[发布页](https://github.com/zhangyxXyz/Obsidian-XPKM/releases)取最新的 `xpkm-setup-*.zip`，解压后进入 `xpkm-setup/`。新建库可选 `personal` 并加 `--init`，已有库只写目标组件。先预演，确认目标后去掉 `--dry-run`。
+使用 Python 3.10+，从[发布页](https://github.com/zhangyxXyz/Obsidian-XPKM/releases)取最新的 `xpkm-setup-*.zip`，解压后进入 `xpkm-setup/`。GitHub 模式必须显式指定 `--vault`。新建库可选 `personal` 并加 `--init`，已有库省略 `--init`。先预演，确认目标后去掉 `--dry-run`。
 
 ```bash
 python -B setup/installers/install_xpkm.py --github --components personal --vault ../MyVault --init --dry-run
+python -B setup/installers/install_xpkm.py --github --components personal --vault ../MyVault --dry-run
 python -B setup/installers/install_xpkm.py --github --components xpkm-suite,xpkm-engine --vault ../MyVault --dry-run
 python -B setup/installers/install_xpkm.py --github --components all --vault ../MyVault --demo-dir ../Demo --dry-run
 ```
 
 `personal` 包含 `xpkm`、`xpkm-suite`、`xpkm-engine`、`xpkm-setup`。单选 `xpkm-demo` 时把 `--vault` 指向空目录或此前由 GitHub 模式安装的 Demo。与其他组件组合时单独指定 `--demo-dir`。这种方式保留用户笔记、配置和启用列表，首次安装后需手动启用主题或插件。冲突时会停止，先核对本地修改。旧库接管与备份规则见[独立 Setup 指南](https://github.com/zhangyxXyz/Obsidian-XPKM/blob/main/setup/README.md)。
 
-GitHub 模式只更新库内文件。想让本机 AI 默认查询这个库，请在个人库根目录继续[安装本机工具](#同步后的库安装本机工具)。
+GitHub 模式只更新库内组件。升级旧库时请使用最新解压包里的入口，以便识别新增指南。若用旧入口升级后缺少[文章排版与 Callout](article-layout.md)，可在解压目录用 `--github --components xpkm-setup --vault ../MyVault` 再更新一次。已选装 `@example/` 的库还需在解压目录[单独更新示例](#选择排版与交互示例)。最后在目标库根目录[安装本机工具](#同步后的库安装本机工具)，让 AI 使用新版技能和默认库。
 
 ## 已有库先查一篇
 
@@ -36,7 +37,7 @@ python -B setup/tools/xpkm/xpkm.py --vault . query "知识库" --mode tree --top
 python -B setup/tools/xpkm/xpkm.py --vault . read "@INDEX.md"
 ```
 
-第二条命令直接读 Markdown。查询结果带路径和行号，目录链接只用于定位笔记。空库可以先读 `meta/knowledge-conventions.md`。如果同时打开多个库，保留 `--vault .`，防止环境变量指向另一个库。
+第二条命令直接读 Markdown。查询结果带路径和行号，目录链接只用于定位笔记。空库可以先读 `meta/knowledge-conventions.md`。同时使用多个库时保留 `--vault .`，确保命令在当前目录的库上执行。
 
 ## 跨设备同步
 
@@ -86,7 +87,9 @@ python3 -B "$kit" --vault . --dry-run
 python3 -B "$kit" --vault .
 ```
 
-默认安装共享技能，登记本机默认库，并刷新目录、总览和全文索引。识别到客户端后，Setup 会配置共享约定，按需添加引用。想保持全局规则原样，给上面的 Python 命令加 `--skip-rules`。安装后重开终端和 AI 会话即可。
+默认安装共享技能，并刷新目录、总览和全文索引。Windows、macOS 和 Linux 都只用 `~/.config/xpkm/root` 登记默认库，文件中保存一行库根绝对路径。识别到客户端后，Setup 会配置共享约定，按需添加引用。加 `--skip-rules` 可保持全局规则原样。重新打开 AI 会话即可加载新技能。
+
+安装器省略 `--vault` 时只使用脚本所属的库。在原工程或独立解压包中省略目标时，仅部署用户工具，保留默认库。日常检索的 CLI 优先使用 `--vault`，其次读取默认库文件，文件不存在时才从脚本位置向上查找。若默认库路径失效，请回到正确的库根，用上面的命令重新登记。
 
 ### 本机技能和全局提示
 
@@ -126,7 +129,7 @@ Setup 先检查已有客户端目录，再按需创建共享目录。全局约�
 | 需要 | PowerShell | Bash / Python |
 | --- | --- | --- |
 | 只部署库内工具，保持用户环境 | `-SkipUser` | `--skip-user` |
-| 安装技能和全局提示，保留原默认库 | `-SkipEnvPersist` | `--skip-persist` |
+| 安装技能和全局提示，保留原默认库 | `-SkipPersist` | `--skip-persist` |
 | 跳过全局提示，继续安装技能 | `-SkipRules` | `--skip-rules` |
 | 选装 Codex 角色 | `-WithAgents` | `--with-agents` |
 | 选装 OpenSpec 桥接技能 | `-WithOpenSpec` | `--with-openspec` |
@@ -150,9 +153,9 @@ Setup 先检查已有客户端目录，再按需创建共享目录。全局约�
 
 ## 选择排版与交互示例
 
-首次交互安装可选择是否加入 `@example/`，默认跳过。选装后，从新版原工程或完整 demo 升级时会按 `setup/examples.json` 更新。仅在目标库运行自己的安装器无法取回新版内容。
+首次交互安装可选择是否加入 `@example/`，默认跳过。选装后，安装器依据 `setup/examples.json` 识别已安装的示例。GitHub 组件更新和目标库内的安装器都不会取回新版示例。
 
-从原工程或完整 demo 预演安装，确认路径后去掉 `--dry-run`。下面的命令保持用户级工具和默认库不变。
+在最新解压包、原工程或完整 demo 根目录预演安装。确认目标和库内工具的变更后去掉 `--dry-run`。这个命令保持用户级工具和默认库不变。
 
 ```bash
 python -B setup/installers/install_xpkm.py --vault ../MyVault --with-examples --skip-user --dry-run

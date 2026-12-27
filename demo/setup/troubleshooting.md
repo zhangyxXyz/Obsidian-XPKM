@@ -20,7 +20,9 @@ python -B setup/tools/xpkm/xpkm.py --vault . doctor --offline
 python -B setup/tools/xpkm/xpkm.py --vault . query "知识库" --mode tree --top-k 2
 ```
 
-`status` 显示实际路径、数据库可信状态和待补向量数。显式 `--vault` 优先，其次是进程 `XPKM_ROOT`、本机默认路径，最后才是从脚本位置向上发现。新终端和新 AI 会话会重新读环境。分享诊断结果前，删去本机路径、受限范围和私有配置。
+`status` 显示实际路径、数据库可信状态和待补向量数。要核对默认库，另跑一次 `python -B setup/tools/xpkm/xpkm.py status`。CLI 优先采用显式 `--vault`，其次读取 `~/.config/xpkm/root`，只有文件不存在时才从脚本位置向上查找。各平台查库均不读取环境变量或注册表。
+
+默认文件需包含一行库根绝对路径，目标目录需有 `@config/config.yaml`。文件损坏、目录失效或缺少配置时，CLI 会报错并停止。迁移后在新库根目录[重新登记默认库](getting-started.md#同步后的库安装本机工具)，再对照两次 `status` 的库路径。临时指定配置或索引目录请用 `--config-dir` 或 `--local-dir`。分享诊断结果前，删去本机路径、受限范围和私有配置。
 
 ## 按症状处理
 

@@ -92,7 +92,7 @@ class GitHubInstallerTest(unittest.TestCase):
             plan.add(current, b'new', kind='example')
             self.assertTrue(previous.exists())
             self.assertEqual(plan.changes[previous], (b'official\r\n', None))
-            plan.apply(False)
+            plan.apply()
             self.assertFalse(previous.exists())
             self.assertEqual(current.read_bytes(), b'new')
             backup = next(plan.base.glob('install-*/*-' + previous.name))
@@ -141,6 +141,20 @@ class GitHubInstallerTest(unittest.TestCase):
         result = subprocess.run([sys.executable, "-B", launcher, "--help"], cwd=self.vault, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(b"--github", result.stdout)
+
+    def test_plugin_mirror_follows_same_version_rebuild_without_copying_settings(self):
+        mirror = "setup/obsidian/plugins/xpkm-suite/"
+        self.install("xpkm-suite")
+        self.assertFalse((self.vault / mirror).exists())
+        settings = self.write(mirror + "data.json", b"local")
+        self.write(mirror + "main.js", b"previous build")
+        with self.assertRaisesRegex(ValueError, "No changes applied"):
+            self.install("xpkm-suite")
+        self.install("xpkm-suite", "--overwrite-tools")
+        for name in ("manifest.json", "main.js", "styles.css"):
+            self.assertEqual((self.vault / mirror / name).read_bytes(), (self.vault / SUITE / name).read_bytes())
+        self.assertEqual(settings.read_bytes(), b"local")
+        self.assertIn("0 file change(s)", self.install("xpkm-suite"))
 
     def test_theme_upgrade_keeps_existing_offline_kit_in_sync(self):
         mirror = "setup/obsidian/themes/XPKM/"

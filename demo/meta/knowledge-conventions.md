@@ -58,7 +58,7 @@ source: []
 
 ## 四、可移植路径与单目录隐私隔离
 
-- **禁止硬编码单机个人路径**：通用手册与配置示例中不得写死个人工作站用户名或固定盘符；统一使用环境变量与占位符（Windows 写 `%USERPROFILE%`，macOS / Linux 写 `$HOME` 或 `~`，工具根目录写 `<XPKM_ROOT>` 或 `<LLAMA_SWAP_ROOT>`）。
+- **通用手册使用路径占位符**。用户主目录在 Windows 写作 `%USERPROFILE%`，在 macOS / Linux 写作 `$HOME` 或 `~`。知识库根目录写作 `<vault>`，工具目录可用 `<LLAMA_SWAP_ROOT>`。
 - **设备独立维护导航和索引**。同步文章和附件，各端排除 `@INDEX.md`、`/Home.md`、`@local` 和旧的 `_local`。`@local/` 存放本机数据库、配置、私人同义词、工作台状态和备份。参见[知识库架构与检索设计](../setup/knowledge-architecture.md)和[跨设备同步与隐私阻断策略](../shared/conventions/cross-device-sync-policy.md)。
 
 ## 导航与检索的配合

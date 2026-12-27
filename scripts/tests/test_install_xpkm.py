@@ -627,7 +627,7 @@ class InstallerTest(unittest.TestCase):
         self.install(code=2)
         preview = self.install("--overwrite-tools", "--with-agents", "--dry-run")
         self.assertIn("KEEP", preview)
-        self.assertNotIn("XPKM_ROOT =", preview)
+        self.assertNotIn("DEFAULT ~/.config/xpkm/root", preview)
         self.assertFalse((setup / SCRIPT.name).exists())
         self.assertFalse((self.vault / "@local/backups/install-state.json").exists())
         self.install("--overwrite-tools", "--with-agents")
@@ -730,7 +730,7 @@ class InstallerTest(unittest.TestCase):
 
         self.codex.mkdir()
         if os.name == "nt":
-            self.invoke("-VaultRoot", self.vault.name, "-SkipEnvPersist", "-WithAgents", "-SkipRules", command=cmd)
+            self.invoke("-VaultRoot", self.vault.name, "-SkipPersist", "-WithAgents", "-SkipRules", command=cmd)
         else:
             self.invoke("--vault", self.vault.name, "--skip-persist", "--with-agents", "--skip-rules", command=cmd)
         self.assertTrue((self.codex / "agents/xpkm-collector.toml").is_file())
@@ -830,10 +830,59 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual((obs / "workspace.json").read_bytes(), b'{"myWorkspace": "untouched"}')
         self.assertIn("[XPKM] 0 file change(s)", self.install("--skip-user", "--install-obsidian"))
 
-    @unittest.skipIf(os.name == "nt", "Windows user registry must remain unchanged")
+    def test_local_upgrade_updates_existing_private_installer_runtime(self):
+        self.install("--init", "--skip-user")
+        setup = self.vault / "setup"
+        cli = setup / "tools/xpkm"
+        private = setup / "installers/runtime"
+        self.assertFalse(private.exists())
+        shutil.copytree(cli, private)
+        config = private / "xpkm_core/config.py"
+        config.write_bytes(b"local changes")
+        self.install("--skip-user", code=2)
+        self.assertEqual(config.read_bytes(), b"local changes")
+        self.install("--skip-user", "--overwrite-tools")
+        self.assertEqual(config.read_bytes(), (cli / "xpkm_core/config.py").read_bytes())
+        self.assertIn("0 file change(s)", self.install("--skip-user"))
+
     def test_persist_after_success_only(self):
         root_file = self.home / ".config/xpkm/root"
+        self.env["XPKM_ROOT"] = str(self.base / "wrong vault")
+        self.assertIn("user tools only", self.invoke("--dry-run"))
         self.invoke("--vault", self.vault, code=2)
         self.assertFalse(root_file.exists())
         self.invoke("--vault", self.vault, "--init")
         self.assertEqual(root_file.read_text(encoding="utf-8").strip(), str(self.vault.resolve()))
+        self.assertIn("0 file change(s)", self.invoke("--vault", self.vault))
+        self.assertIn("user tools only", self.invoke("--dry-run"))
+        # Bootstrap from outside a vault must never implicitly deploy to the default.
+        second = self.base / "another"
+        self.invoke("--vault", second, "--init", "--skip-persist")
+        self.assertEqual(root_file.read_text(encoding="utf-8").strip(), str(self.vault.resolve()))
+
+    def test_migrate_only_stock_shared_rule_once(self):
+        self.prepare_client_roots()
+        rules = self.home / ".agents/AGENTS.md"
+        rules.parent.mkdir()
+        original = (
+            "\ufeff# 保留\r\n\r\n<!-- xpkm:begin -->\r\n## XPKM 个人知识库\r\n\r\n"
+            "- 涉及个人设备、知识笔记、项目经验或操作手册时，优先使用 `xpkm` 技能检索 `XPKM_ROOT` 指向的知识库。\r\n"
+            "- 遵守 `blocked_paths`。遇到退出码 `3` 时停止访问该范围，不绕过 XPKM 直接扫描受限文件。\r\n"
+            "<!-- xpkm:end -->\r\n附注"
+        ).encode()
+        rules.write_bytes(original)
+        self.invoke("--skip-persist", "--dry-run")
+        self.assertEqual(rules.read_bytes(), original)
+        self.invoke("--skip-persist")
+        updated = rules.read_bytes()
+        self.assertTrue(updated.startswith("\ufeff# 保留\r\n\r\n".encode()))
+        self.assertTrue(updated.endswith("\r\n附注".encode()))
+        self.assertNotIn(b"XPKM_ROOT", updated)
+        self.assertEqual(updated.count(b"~/.config/xpkm/root"), 1)
+        self.assertEqual(updated.count(b"<!-- xpkm:begin -->"), 1)
+        self.assertEqual(updated.count(b"\r\n"), updated.count(b"\n"))
+        self.assertIn("0 file change(s)", self.invoke("--skip-persist"))
+        manual = original.replace(b"blocked_paths", b"my custom rules")
+        rules.write_bytes(manual)
+        self.invoke("--skip-persist")
+        self.assertEqual(rules.read_bytes(), manual)

@@ -53,9 +53,14 @@ USER_BACKUPS = HOME / ".config/xpkm/backups"
 XPKM_RULE = """<!-- xpkm:begin -->
 ## XPKM 个人知识库
 
-- 涉及个人设备、知识笔记、项目经验或操作手册时，优先使用 `xpkm` 技能检索 `XPKM_ROOT` 指向的知识库。
+- 涉及个人设备、知识笔记、项目经验或操作手册时，优先使用 `xpkm` 技能。默认库路径保存在 `~/.config/xpkm/root`，指定其他库时使用 `--vault`。
 - 遵守 `blocked_paths`。遇到退出码 `3` 时停止访问该范围，不绕过 XPKM 直接扫描受限文件。
 <!-- xpkm:end -->"""
+# Match only the previous stock block. Never replace custom instructions.
+PREVIOUS_RULE = XPKM_RULE.replace(
+    "技能。默认库路径保存在 `~/.config/xpkm/root`，指定其他库时使用 `--vault`。",
+    "技能检索 `XPKM_ROOT` 指向的知识库。",
+)
 XPKM_REFERENCE = """<!-- xpkm:begin -->
 - 涉及个人知识库时，先读取用户主目录下的 `~/.agents/AGENTS.md`，遵循其中的 XPKM 约定。
 <!-- xpkm:end -->"""
@@ -84,7 +89,7 @@ TEMPLATES = (
 
 def arguments():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--vault", help="Explicit destination. Defaults to the enclosing vault, then XPKM_ROOT.")
+    parser.add_argument("--vault", help="Explicit destination. Defaults to the enclosing vault or user tools only.")
     parser.add_argument("--github", action="store_true", help="Install or update selected GitHub releases in an explicit vault only.")
     parser.add_argument("--components", help="Comma-separated xpkm,xpkm-suite,xpkm-engine,xpkm-setup,xpkm-demo, or personal / all.")
     parser.add_argument("--demo-dir", help="Separate demo destination, required when combining xpkm-demo with other components.")
@@ -284,7 +289,7 @@ class Plan:
                 self.created_dirs.append(folder)
         atomic_write_bytes(path, new)
 
-    def apply(self, persist: bool, *, init: bool = False, refresh: bool = False):
+    def apply(self, *, init: bool = False, refresh: bool = False):
         written = []
         try:
             # Protect @local before creating even an installer backup. Original
@@ -302,10 +307,6 @@ class Plan:
                 run_cli(self.vault, "init")
             if refresh:
                 refresh_local(self.vault, TOOLS)
-            if persist and os.name == "nt":
-                import winreg
-                with winreg.CreateKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
-                    winreg.SetValueEx(key, "XPKM_ROOT", 0, winreg.REG_SZ, str(self.vault))
         except (Exception, KeyboardInterrupt):
             self.rollback(written)
             raise
@@ -652,6 +653,13 @@ def add_instruction(plan: Plan, root: Path, name: str, rule: str, *, create_only
     if path in plan.changes:
         return
     old, text = read_instructions(root, name)
+    if rule == XPKM_RULE and old and len(RULE_MARKER.findall(text)) == 2:
+        for eol in ("\n", "\r\n"):
+            previous = PREVIOUS_RULE.replace("\n", eol).encode()
+            if previous in old:
+                plan.instructions[path] = root
+                plan.changes[path] = (old, old.replace(previous, rule.replace("\n", eol).encode(), 1))
+                return
     if (create_only and old is not None) or has_instruction(text, reference=rule != XPKM_RULE):
         print(f"  KEEP existing instructions {path}")
         return
@@ -710,7 +718,8 @@ def stage_instructions(plan: Plan, active: dict[str, Path]):
             print(f"  KEEP unreadable or linked {client} instructions")
 
 
-def retire_duplicate_skills(plan: Plan, name: str, kit: dict[Path, bytes], baseline: dict, selected_roots):
+def retire_duplicate_skills(plan: Plan, name: str, kit: dict[Path, bytes], baseline: dict,
+                            selected_roots, active: dict[str, Path]):
     """Only retire a complete copy of the shared kit, before or after a managed upgrade."""
     shared = CLIENTS["agents"] / "skills" / name
     if Path("SKILL.md") not in kit:
@@ -728,9 +737,13 @@ def retire_duplicate_skills(plan: Plan, name: str, kit: dict[Path, bytes], basel
         return
 
     dirs = {parent for rel in kit for parent in rel.parents}
-    for home in dict.fromkeys((CODEX, CLIENTS["cursor"])):
+    # Only inspect detected clients. Antigravity detects ~/.gemini but installs
+    # skills in ~/.gemini/config. Custom DSH profiles can require a local copy.
+    for home in dict.fromkeys(CLIENTS[client] for client in active):
         root = home / "skills" / name
-        if home in selected_roots or (home == CODEX and CODEX_PATH != CODEX) or not safe_profile(home, plan.vault):
+        if home in selected_roots or home == DSH_AGENTS:
+            continue
+        if (home == CODEX and CODEX_PATH != CODEX) or not safe_profile(home, plan.vault):
             continue
         if root.is_relative_to(ROOT) or (plan.vault and root.is_relative_to(plan.vault)):
             continue
@@ -805,13 +818,18 @@ def distribute(plan: Plan, args):
             copy(SETUP / SYNC_TEMPLATE, dest / SYNC_TEMPLATE, kind="content")
         # Some migrated vaults kept both launchers. Avoid a stale second entry point.
         launchers = [d for d in (dest, dest / "installers") if any((d / name).is_file() for name in SCRIPTS)]
+        runtimes = [dest / "tools/xpkm"]
         for folder in launchers or [dest / "installers"]:
             for name in SCRIPTS:
                 copy(HERE / name, folder / name)
-        for name in ("xpkm.py", "mcp_server.py"):
-            copy(TOOLS / name, dest / "tools/xpkm" / name)
-        for file in files(TOOLS / "xpkm_core", (".py",)):
-            copy(file, dest / "tools/xpkm" / file.relative_to(TOOLS))
+            # A GitHub installation may have a private runtime ahead of the CLI
+            # on the launcher's search path. Keep it aligned on local upgrades.
+            private = plan.target(folder / "runtime")
+            if private.is_dir() and plan.target(private / "xpkm.py").is_file():
+                runtimes.append(private)
+        for file in (TOOLS / "xpkm.py", TOOLS / "mcp_server.py", *files(TOOLS / "xpkm_core", (".py",))):
+            for runtime in runtimes:
+                copy(file, runtime / file.relative_to(TOOLS))
         if (SETUP / "templates").is_dir():
             templates = SETUP / "templates"
             pages = files(templates, (".md", ".js"))
@@ -847,7 +865,7 @@ def distribute(plan: Plan, args):
                 if destination / rel != file:
                     plan.add(destination / rel, kit[rel], kind="tool")
         if deduplicate:
-            retire_duplicate_skills(plan, name, kit, baseline, skill_roots)
+            retire_duplicate_skills(plan, name, kit, baseline, skill_roots, active)
 
     if deduplicate and not args.skip_rules and not args.overwrite_tools:
         stage_instructions(plan, active)
@@ -867,10 +885,16 @@ def distribute(plan: Plan, args):
             copy(file, CODEX / "agents" / file.name)
 
 
-def stage_theme_mirror(plan: Plan, files, *, adopt_untracked=False):
-    """Keep an existing offline theme kit paired with its installed theme."""
-    folder = "setup/obsidian/themes/XPKM"
-    names = ("manifest.json", "theme.css")
+OFFLINE_FRONTENDS = {
+    "xpkm": ("themes/XPKM", ("manifest.json", "theme.css")),
+    "xpkm-suite": ("plugins/xpkm-suite", ("manifest.json", "main.js", "styles.css")),
+}
+
+
+def stage_frontend_mirror(plan: Plan, component, files, *, adopt_untracked=False):
+    """Update only existing offline kits. Never mirror workspace or plugin settings."""
+    relative, names = OFFLINE_FRONTENDS[component]
+    folder = "setup/obsidian/" + relative
     if any(is_rel_path_blocked(f"{folder}/{name}", plan.blocked) for name in names):
         return
     mirror = plan.target(plan.vault / folder)
@@ -881,10 +905,10 @@ def stage_theme_mirror(plan: Plan, files, *, adopt_untracked=False):
     else:
         import github_install
     current = plan.target(mirror / "manifest.json")
-    incoming = github_install.manifest_version("xpkm", files["manifest.json"])
+    incoming = github_install.manifest_version(component, files["manifest.json"])
     if current.is_file():
-        previous = github_install.manifest_version("xpkm", current.read_bytes())
-        github_install.check_upgrade("xpkm", previous, incoming)
+        previous = github_install.manifest_version(component, current.read_bytes())
+        github_install.check_upgrade(component, previous, incoming)
     for name in names:
         plan.add(mirror / name, files[name], kind="tool", adopt_untracked=adopt_untracked)
 
@@ -923,9 +947,10 @@ def stage_obsidian(plan: Plan):
                      "themes/XPKM/theme.css", "themes/XPKM/manifest.json", "fonts/*.woff2", "snippets/*.css"):
             for file in obs.glob(glob):
                 plan.add(destination / file.relative_to(obs), file.read_bytes(), kind="frontend")
-        theme = obs / "themes/XPKM"
-        if theme.is_dir() and any(theme.iterdir()):
-            stage_theme_mirror(plan, {name: (theme / name).read_bytes() for name in ("manifest.json", "theme.css")})
+        for component, (relative, names) in OFFLINE_FRONTENDS.items():
+            source = obs / relative
+            if source.is_dir() and any(source.iterdir()):
+                stage_frontend_mirror(plan, component, {name: (source / name).read_bytes() for name in names})
 
 
 def run_cli(vault: Path, *args):
@@ -944,8 +969,6 @@ def main() -> int:
         raise ValueError("The standalone Setup ZIP does not bundle the theme or plugin. "
                          "Replace --install-obsidian with --github --components personal and specify --vault.")
     vault = Path(args.vault) if args.vault else ROOT if is_vault(ROOT) else None
-    if vault is None and os.environ.get("XPKM_ROOT"):
-        vault = Path(os.environ["XPKM_ROOT"])
     if vault:
         vault = vault.expanduser().resolve()
         if vault == ROOT and (ROOT / "engine/xpkm").is_dir():
@@ -967,7 +990,7 @@ def main() -> int:
         plan.add(plan.state, encoded(plan.hashes), kind="merged")
     if persist:
         plan.add(HOME / ".config/xpkm/root", (str(vault) + "\n").encode(), kind="merged")
-        print(f"  XPKM_ROOT = {vault}")
+        print(f"  DEFAULT ~/.config/xpkm/root -> {vault}")
     if initialize:
         print(f"  INIT {vault}")
     if vault:
@@ -981,7 +1004,7 @@ def main() -> int:
         return 0
     if plan.conflicts:
         raise ValueError("No changes applied. Review conflicts. Use --overwrite-tools for tools only or --overwrite for all kit files.")
-    plan.apply(persist, init=initialize, refresh=bool(vault))
+    plan.apply(init=initialize, refresh=bool(vault))
     if vault:
         print("[XPKM] Exclude @local/, _local/, @INDEX.md and /Home.md on every device. "
               "Use setup/syncthing.stignore as a reference. Git ignores do not untrack existing files.")

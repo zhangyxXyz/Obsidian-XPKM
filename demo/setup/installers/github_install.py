@@ -257,8 +257,8 @@ def install(args, kit):
                     continue
                 # Explicit migration applies only to legacy, untracked tool files.
                 plan.add(path, data, kind=kind, adopt_untracked=args.overwrite_tools)
-            if component == "xpkm":
-                kit.stage_theme_mirror(plan, files, adopt_untracked=args.overwrite_tools)
+            if component in FRONTEND:
+                kit.stage_frontend_mirror(plan, component, files, adopt_untracked=args.overwrite_tools)
             versions[component] = asset.version
         if args.init and DEMO not in components and not kit.is_vault(plan.vault):
             scaffold(plan, kit)
@@ -280,7 +280,7 @@ def install(args, kit):
     try:
         with kit.trusted_runtime([plan for plan, *_ in plans]) as runtime:
             for plan, *_ in plans:
-                plan.apply(False)
+                plan.apply()
                 completed.append(plan)
                 for path, (_, expected) in plan.changes.items():
                     target = plan.target(path)

@@ -112,11 +112,13 @@ python -B setup/installers/install_xpkm.py --vault ../MyVault --init --install-o
 
 Review the paths and conflicts, then remove `--dry-run` to install. The new vault includes the theme, plugin, fonts, templates and tools. Demo diaries and tasks stay in the demo. Keep `--skip-user` to leave your user profile and default vault unchanged. For an existing XPKM vault, omit `--init` and consult the [upgrade guide](setup/README.md).
 
-To use this vault with a local assistant, omit `--skip-user`. Setup registers the default vault and installs the XPKM skill in `~/.agents/skills/xpkm/` by default. Clients that need their own installation get the full skill. For detected clients, Setup keeps the XPKM rules in `~/.agents/AGENTS.md` and adds a short reference where needed. See [client paths and options](setup/guides/getting-started.md#本机技能和全局提示). Use `--skip-rules` to leave global rules unchanged.
+To use this vault with a local assistant, omit `--skip-user`. On every platform, Setup saves the default vault path in `~/.config/xpkm/root` and installs the shared skill in `~/.agents/skills/xpkm/`. The CLI honors `--vault` first, then reads the default path. It searches upward from the script only if the file is absent. An invalid saved path stops the command.
+
+Clients that need their own installation get the full skill. For detected clients, Setup keeps the XPKM rules in `~/.agents/AGENTS.md` and adds a short reference where needed. See [client paths and options](setup/guides/getting-started.md#本机技能和全局提示). Use `--skip-rules` to leave global rules unchanged.
 
 Add `--with-agents` for three optional roles in an existing Codex profile. If your project uses OpenSpec, you can independently add the bridge with `--with-openspec`.
 
-Add `--with-examples` to install the [example pack](setup/examples/@example/) and receive updates during upgrades. Use `--without-examples` to skip one update. Official images live under `@example/@attachments/`. Keep personal examples in `@example/custom/`. The installer and release builder leave this folder alone.
+Add `--with-examples` to install the [example pack](setup/examples/@example/) and receive updates from subsequent local kits. Use `--without-examples` to skip one update. Official images live under `@example/@attachments/`. Keep personal examples in `@example/custom/`. The installer and release builder leave this folder alone.
 
 ### 4. Install or update selected components from GitHub
 
@@ -126,7 +128,7 @@ Extract the latest `xpkm-setup-*.zip`. From inside `xpkm-setup/`, preview the th
 python -B setup/installers/install_xpkm.py --github --components xpkm,xpkm-suite --vault ../MyVault --dry-run
 ```
 
-Use `personal` for the theme, plugin, engine and setup kit. Use `all` with a separate `--demo-dir ../Demo` for all five. GitHub mode only updates vault files. To register a personal vault and install the shared skill, run the [local installer](setup/guides/getting-started.md#同步后的库安装本机工具) from that vault. See the [upgrade guide](setup/README.md) before adopting legacy files.
+Use `personal` for the theme, plugin, engine and setup kit. Use `all` with a separate `--demo-dir ../Demo` for all five. GitHub mode requires `--vault` and updates only vault components. Use the latest extracted installer to pick up new guides. If you use the example pack, [update it separately](setup/README.md#可选示例) from the extracted kit. Then run the [local installer](setup/guides/getting-started.md#同步后的库安装本机工具) from the target vault to set the default and install the shared skill. See the [upgrade guide](setup/README.md) before adopting legacy files.
 
 ### For contributors
 
