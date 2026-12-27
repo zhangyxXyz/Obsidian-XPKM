@@ -50,7 +50,8 @@ function clean(value: unknown): string {
     : "";
 }
 
-const cell = (s: string) => s.replace(/\|/g, "\\|");
+// Match the CLI's Home table whitespace after checking the original links.
+const cell = (s: string) => s.replace(/\s+/g, " ").trim().replace(/\|/g, "\\|");
 const count = (n: number) => "`" + n + "`";
 
 // Do not let an alias of a derived file redirect an automatic write through
